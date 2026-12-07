@@ -1,5 +1,61 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-07, a review-and-fix pass; the owner's new goal; nothing committed yet)
+
+- **The owner's new goal.** The tool is to become a product any company can adopt: a Databricks App that customers install from Databricks Marketplace and run in their own workspace, built for 10,000+ users, with an enterprise-grade UI. The owner is opening a Databricks account so that cloud sessions can develop against a real workspace. What comes next is the owner's choice: 8c as planned, Stage 9 (the UI), or Stage 10 (Databricks wiring).
+- **Fixed in this session, each with a regression test.** This was a fix pass, not a stage, so no gate ran.
+  - Afterwards these passed: lint, typecheck, unit (534), reference (97), platform (85), app (227, plus 1 known xfail), emulator (21), Spark (48, plus 4 known xfails), and end-to-end on a fresh stack (54).
+  - **Linux** (Docker Desktop on the Mac hid both):
+    - SeaweedFS could not read its 0600 credentials file. This also broke two CI jobs.
+    - The jobs container (uid 10001) could not write pause-point markers in `.local/faults`, so every job in the end-to-end suite failed.
+  - **Configurations:** an author in one entity could take over another entity's match set or recurring journal by reusing its id.
+  - **Run coordinator:**
+    - A finished job's output that could briefly not be read failed the run, although its work was committed. Posting would then send posted journals back to approved.
+    - One bad attempt stopped every poll.
+    - Runs beyond the oldest 100 in flight were never observed.
+    - An unbuildable job spec looped for ever with its lease.
+    - A run cancelled before submission was still submitted.
+    - A NUL character in a job's message failed every poll.
+  - **App:**
+    - Lock timeouts and deadlocks: 503 with Retry-After, not 500.
+    - An Idempotency-Key duplicate still in flight: 409.
+    - NUL in text: 422.
+    - Batches are capped at the 500 journals one posting run takes.
+    - A write-back that names a journal twice: 422.
+    - Import and ERP-upload parsers:
+      - exact, ASCII-only amounts;
+      - malformed CSV becomes a stored rejection;
+      - issues name the right file line.
+    - Audit verify no longer raises a false tamper alarm when an event is appended during the scan.
+    - devseed needs CLOSE_ENV=local set explicitly.
+    - The revoke event carries its request id.
+    - An unreachable Spark Connect: 503.
+    - The roll-forward reads activity in slices under the 1,000-group limit.
+  - **Contracts and engine:**
+    - Rows sharing a source identity: identical copies collapse into one, and conflicting copies fail the run, naming the table and the identity. The ADRs say nothing on this, so it is a judgement for the owner to confirm.
+    - A currency missing from `ref.currencies` fails the run, as a missing rate does, and FX conversion is exact past 28 digits.
+    - `business_days_between` outside its calendar is a DSL error, and a timing rule then leaves the item open.
+    - DSL decimal arithmetic is exact, and values outside DECIMAL(38,12) reject the row.
+    - DSL literals, casts and regex repeat counts take ASCII digits only.
+    - A null journal description falls back to the definition's name.
+    - A lookup column may not shadow a source column or another lookup's.
+    - `ddl_apply`'s ADD COLUMNS can be repeated after a crash.
+    - Still open: a DSL error in a filter, lookup key, pairwise condition or timing `when` fails the whole run. The ADRs define only mapping errors as rejected rows.
+- **Found, not fixed (owner decisions or larger changes).**
+  - The global audit-chain head serializes every audited write, and its lock order can deadlock (now a 503, still to redesign).
+  - Automatic reversals are lost when the next period is soft-closed.
+  - The batch ETag ignores member changes.
+  - Periods can close out of order.
+  - Close-task dependencies are not rechecked on reopen.
+  - Write skew between concurrent activations.
+  - Gate markers are stamped at insert, not commit.
+  - Integers above 2^53-1 in configurations give a 500.
+  - Regex backtracking: the real fix is RE2, a new package.
+  - CI's Docker floor (29.0.0) is above the GitHub runner's 28.0.4.
+- **This cloud container** has 15 GB of memory, 4 CPUs, Java and Docker 29. Start dockerd by hand first.
+  - Every tier passes here, including a fresh full stack and the whole end-to-end suite (54 of 54).
+  - For tier 4, the image build has to trust the session's TLS-inspecting proxy. Build a local base image from the pinned Python image plus `/root/.ccr/ca-bundle.crt`, with `SSL_CERT_FILE` pointing at it. Then run `make up BUILD_FLAGS="--build-arg PYTHON_IMAGE=<that image>"`. No repository file changes, and the stack is healthy in about 100 seconds.
+
 ## Progress checkpoint (2026-10-03, Stage 8b signed off; 8c on sample inputs next, in Claude Code in the cloud)
 
 - **Signed off:**
