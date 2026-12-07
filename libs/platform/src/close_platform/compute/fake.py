@@ -30,6 +30,7 @@ class FakeComputeBackend(ComputeBackend):
 
     unavailable: bool = False
     fail_submit: bool = False
+    result_unavailable: bool = False  # get-output fails (a throttled or briefly unreachable Jobs API)
     runs: dict[int, FakeRun] = field(default_factory=dict)
     by_token: dict[str, int] = field(default_factory=dict)
     submit_calls: int = 0
@@ -99,6 +100,8 @@ class FakeComputeBackend(ComputeBackend):
 
     @override
     def result(self, observation: RunObservation) -> Mapping[str, object] | None:
+        if self.unavailable or self.result_unavailable:
+            raise ConnectionError("jobs api unavailable")
         return self.runs[observation.external_run_id].result
 
     @override

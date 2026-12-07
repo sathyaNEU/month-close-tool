@@ -16,10 +16,12 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import Any, TypeVar
 
-from close_platform.query.engine import QueryBusyError, QueryTimeoutError
+from close_platform.query.engine import QueryBusyError, QueryTimeoutError, QueryUnavailableError
 
 T = TypeVar("T")
 _SESSION_GONE = ("INVALID_HANDLE", "SESSION_CLOSED", "SESSION_NOT_FOUND", "session_id is not valid")
+# gRPC status and socket errors of a server that is down or restarting (the client has already retried them).
+_UNREACHABLE = ("StatusCode.UNAVAILABLE", "UNAVAILABLE", "Connection refused", "failed to connect to all addresses")
 
 
 class ConnectSessions:
@@ -58,7 +60,10 @@ class ConnectSessions:
             raise QueryBusyError("every query slot is busy; retry shortly")
         try:
             for attempt in (1, 2):
-                session = self._current()
+                try:
+                    session = self._current()
+                except Exception as exc:
+                    raise QueryUnavailableError(f"the query server cannot be reached: {exc}") from exc
                 try:
                     return self._run_tagged(session, work)
                 except QueryTimeoutError:
@@ -67,6 +72,9 @@ class ConnectSessions:
                     if attempt == 1 and any(marker in str(exc) for marker in _SESSION_GONE):
                         self._discard(session)
                         continue
+                    if any(marker in str(exc) for marker in _UNREACHABLE):
+                        self._discard(session)  # the next query builds a fresh session
+                        raise QueryUnavailableError(f"the query server cannot be reached: {exc}") from exc
                     raise
             raise RuntimeError("unreachable")  # pragma: no cover
         finally:

@@ -12,7 +12,12 @@ Flow for every run:
    recorded in one transaction together with the run outcome and, unless the attempt is quarantined
    after an INTERNAL_ERROR or CLOUD_FAILURE, the lease release.
 4. ``request_cancel`` publishes ``run.cancel``, and ``handle_cancel`` asks the Jobs API to cancel.
-   The run finishes through ``poll`` like any other.
+   The run finishes through ``poll`` like any other. A run cancelled before its first submission
+   was tried is never submitted.
+
+A succeeded job whose output cannot be read yet (a throttled or briefly unreachable Jobs API) is
+read again on later polls for ``result_patience`` before the run is recorded as failed: its work
+is committed, so recording it failed at once would undo the bookkeeping of work that happened.
 """
 
 from __future__ import annotations
@@ -28,7 +33,7 @@ from uuid import UUID
 from sqlalchemy import Connection, Engine
 
 from close_contracts.enums import Env, JobStatus
-from close_platform.compute.base import ComputeBackend, JobSpec, RunObservation
+from close_platform.compute.base import ComputeBackend, InvalidResultError, JobSpec, RunObservation
 from close_platform.db.engine import db_now
 from close_platform.leases import Grant, LeaseManager
 from close_platform.outbox import Outbox, OutboxEvent
@@ -67,6 +72,8 @@ class RunCoordinator:
         build_params: ParamBuilder,
         quarantine: timedelta = timedelta(minutes=10),
         token_window: timedelta = timedelta(hours=1),
+        result_patience: timedelta = timedelta(minutes=15),
+        poll_batch: int = 100,
     ) -> None:
         self._engine = engine
         self._compute = compute
@@ -75,6 +82,9 @@ class RunCoordinator:
         self._build_params = build_params
         self._quarantine = quarantine
         self._token_window = token_window
+        self._result_patience = result_patience
+        self._poll_batch = poll_batch
+        self._cursor: tuple[datetime, UUID, int] | None = None  # round-robin position of poll()
         self.runs = RunsRepository()
         self.leases = LeaseManager(actor)
         self.outbox = Outbox()
@@ -148,12 +158,23 @@ class RunCoordinator:
             raise LookupError(f"run {run_id} attempt {n} not found")
         if attempt.external_run_id is not None or attempt.state != "pending":
             return  # already submitted (redelivery)
-        spec = self._spec(run, attempt)
+        cancelled = run.state == RunState.CANCEL_REQUESTED
+        if cancelled and event.delivery == 1:  # no earlier delivery can have started it: never submit it
+            self._end_unsubmitted(run, attempt, "cancelled before submission", RunState.CANCELLED)
+            return
+        try:
+            spec = self._spec(run, attempt)
+        except (KeyError, ValueError) as exc:  # this instance lacks the job id, or the parameters are invalid
+            if now - run.created_at > self._token_window:
+                self._end_unsubmitted(run, attempt, f"job specification unavailable: {exc!r}"[:2000])
+                return
+            raise  # retried: another instance (or this one after a deploy) may have the configuration
         since = run.created_at - timedelta(minutes=5)
         if now - run.created_at > self._token_window:
             found = self._compute.find(spec, since=since)
             if found is None:
-                self._submit_failed(run, attempt, "token window passed and no run was found")
+                reason = "token window passed and no run was found"
+                self._end_unsubmitted(run, attempt, reason, RunState.CANCELLED if cancelled else RunState.SUBMIT_FAILED)
                 return
             external = found
         elif event.delivery > 1:
@@ -165,16 +186,25 @@ class RunCoordinator:
         with self._engine.begin() as tx:
             if self.runs.mark_submitted(tx, run_id, n, external):
                 self.runs.transition(tx, run_id, expected={RunState.REQUESTED}, to=RunState.SUBMITTED)
+            current = self.runs.get_run(tx, run_id)
+        if current is not None and current.state == RunState.CANCEL_REQUESTED:
+            # Cancelled while it was being submitted (or after an earlier delivery may have submitted it): it is
+            # submitted, so watched, and cancelled at once rather than when the cancel event's retry comes round.
+            self._compute.cancel(external)
 
-    def _submit_failed(self, run: Run, attempt: Attempt, reason: str) -> None:
+    def _end_unsubmitted(self, run: Run, attempt: Attempt, reason: str, to: RunState = RunState.SUBMIT_FAILED) -> None:
         with self._engine.begin() as tx:
             if self.runs.mark_submit_failed(tx, run.run_id, attempt.attempt, reason):
                 self.runs.transition(
-                    tx, run.run_id, expected=ACTIVE_RUN_STATES, to=RunState.SUBMIT_FAILED, error=reason
+                    tx,
+                    run.run_id,
+                    expected=ACTIVE_RUN_STATES,
+                    to=to,
+                    error=reason if to == RunState.SUBMIT_FAILED else None,
                 )
                 holder = self.leases.holder(tx, run.lease_resource)
                 if holder is not None and holder.run_id == run.run_id and holder.attempt == attempt.attempt:
-                    self.leases.release(tx, holder, reason="submit_failed")
+                    self.leases.release(tx, holder, reason=to.value)
 
     def handle_cancel(self, event: OutboxEvent) -> None:
         run_id, n = UUID(str(event.payload["run_id"])), int(str(event.payload["attempt"]))
@@ -194,26 +224,43 @@ class RunCoordinator:
     # ------------------------------------------------------------------ scheduler tasks
 
     def poll(self) -> int:
-        """Observe active attempts and record progress. Returns the number of attempts that finished."""
+        """Observe up to ``poll_batch`` active attempts, continuing where the last poll stopped, and record progress.
+        Returns the number of attempts that finished."""
+        n = self._poll_batch
         with self._engine.connect() as conn:
-            attempts = self.runs.attempts_to_observe(conn)
+            attempts = self.runs.attempts_to_observe(conn, n, after=self._cursor)
+            if len(attempts) < n and self._cursor is not None:  # reached the end: go on from the start
+                seen = {(a.run_id, a.attempt) for a in attempts}
+                head = self.runs.attempts_to_observe(conn, n - len(attempts))
+                attempts += [a for a in head if (a.run_id, a.attempt) not in seen]
+        if attempts:
+            last = attempts[-1]
+            ts = last.first_submitted_at
+            self._cursor = None if ts is None else (ts, last.run_id, last.attempt)
         finished = 0
-        for attempt in attempts:
-            if attempt.external_run_id is None:  # attempts_to_observe only returns submitted attempts
-                continue
-            obs = self._compute.observe(attempt.external_run_id)
-            if obs.status == JobStatus.UNKNOWN:
-                continue  # nothing is known: no transition, the lease stays held
-            if not obs.status.is_terminal:
-                if obs.status == JobStatus.RUNNING:
-                    with self._engine.begin() as tx:
-                        if self.runs.mark_running(tx, attempt.run_id, attempt.attempt, obs.as_dict()):
-                            self.runs.transition(tx, attempt.run_id, expected={RunState.SUBMITTED}, to=RunState.RUNNING)
-                continue
-            if self._finish(attempt, obs):
-                finished += 1
-        self.release_quarantined()
+        try:
+            for attempt in attempts:
+                try:
+                    finished += self._observe(attempt)
+                except Exception:  # isolated: one bad attempt must not stall every other run and lease
+                    log.exception("observing run %s attempt %s failed", attempt.run_id, attempt.attempt)
+        finally:
+            self.release_quarantined()
         return finished
+
+    def _observe(self, attempt: Attempt) -> int:
+        if attempt.external_run_id is None:  # attempts_to_observe only returns submitted attempts
+            return 0
+        obs = self._compute.observe(attempt.external_run_id)
+        if obs.status == JobStatus.UNKNOWN:
+            return 0  # nothing is known: no transition, the lease stays held
+        if not obs.status.is_terminal:
+            if obs.status == JobStatus.RUNNING:
+                with self._engine.begin() as tx:
+                    if self.runs.mark_running(tx, attempt.run_id, attempt.attempt, _storable(obs.as_dict())):
+                        self.runs.transition(tx, attempt.run_id, expected={RunState.SUBMITTED}, to=RunState.RUNNING)
+            return 0
+        return 1 if self._finish(attempt, obs) else 0
 
     def _finish(self, attempt: Attempt, obs: RunObservation) -> bool:
         result: Mapping[str, object] | None = None
@@ -221,7 +268,12 @@ class RunCoordinator:
         if obs.status in {JobStatus.SUCCEEDED, JobStatus.FAILED}:  # a failed job may say why (fenced)
             try:
                 result = self._compute.result(obs)
-            except Exception as exc:  # output unavailable: a success without its result is a failure
+            except InvalidResultError as exc:  # read, but not a result object: reading it again changes nothing
+                if obs.status == JobStatus.SUCCEEDED:
+                    error = f"invalid result line: {exc}"[:2000]
+            except Exception as exc:  # output unavailable
+                if obs.status == JobStatus.SUCCEEDED and not self._out_of_patience(attempt, obs, exc):
+                    return False  # read again on the next poll; the run stays active and keeps its lease
                 if obs.status == JobStatus.SUCCEEDED:
                     error = f"result unavailable: {type(exc).__name__}: {exc}"[:2000]
         outcome = {
@@ -241,9 +293,18 @@ class RunCoordinator:
             error = obs.message or obs.termination_code or "job failed"
         quarantine = self._quarantine if obs.termination_type in QUARANTINE_TYPES else None
         with self._engine.begin() as tx:
-            if not self.runs.mark_terminated(tx, attempt.run_id, attempt.attempt, obs.as_dict(), quarantine=quarantine):
+            if not self.runs.mark_terminated(
+                tx, attempt.run_id, attempt.attempt, _storable(obs.as_dict()), quarantine=quarantine
+            ):
                 return False  # another instance recorded it first
-            self.runs.transition(tx, attempt.run_id, expected=ACTIVE_RUN_STATES, to=outcome, result=result, error=error)
+            self.runs.transition(
+                tx,
+                attempt.run_id,
+                expected=ACTIVE_RUN_STATES,
+                to=outcome,
+                result=_storable(dict(result)) if result is not None else None,
+                error=_storable(error),
+            )
             run = self.runs.get_run(tx, attempt.run_id)
             if run is None:  # the attempt row references its run, so this cannot happen
                 raise LookupError(f"run {attempt.run_id} vanished")
@@ -258,6 +319,18 @@ class RunCoordinator:
                 )
             ):
                 self.leases.release(tx, holder, reason=f"attempt {outcome.value}")
+        return True
+
+    def _out_of_patience(self, attempt: Attempt, obs: RunObservation, exc: Exception) -> bool:
+        """A succeeded job's output could not be read. Usually transient, and its work is committed, so it is read
+        again on later polls; True once that has failed for ``result_patience`` (the clock is in the database)."""
+        with self._engine.begin() as tx:
+            waited = self.runs.note_unreadable_result(tx, attempt.run_id, attempt.attempt, _storable(obs.as_dict()))
+        if waited is None:
+            return True  # no longer active: _finish's compare-and-set finds it recorded
+        if waited < self._result_patience:
+            log.warning("run %s attempt %s: output not readable yet: %r", attempt.run_id, attempt.attempt, exc)
+            return False
         return True
 
     def release_quarantined(self) -> int:
@@ -278,3 +351,14 @@ class RunCoordinator:
 
 def utcnow() -> datetime:
     return datetime.now(tz=UTC)
+
+
+def _storable[T](value: T) -> T:
+    """Postgres text and jsonb cannot hold NUL, which a job's message or result line may contain: drop it."""
+    if isinstance(value, str):
+        return value.replace("\x00", "")  # type: ignore[return-value]
+    if isinstance(value, dict):
+        return {_storable(k): _storable(v) for k, v in value.items()}  # type: ignore[return-value]
+    if isinstance(value, list):
+        return [_storable(v) for v in value]  # type: ignore[return-value]
+    return value

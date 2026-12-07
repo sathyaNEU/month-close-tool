@@ -6,7 +6,7 @@ app instances (and retries) can poll and deliver concurrently without double-tra
 
 Run states:     requested -> submitted -> running -> succeeded | failed | cancelled
                 (any active) -> cancel_requested -> cancelled | succeeded | failed
-                requested -> submit_failed
+                requested -> submit_failed;  cancel_requested -> cancelled (cancelled before it was submitted)
 Attempt states: pending -> submitted -> running -> terminated;  pending -> submit_failed
 """
 
@@ -267,15 +267,41 @@ class RunsRepository:
         ).first()
         return row is not None
 
-    def attempts_to_observe(self, conn: Connection, limit: int = 100) -> list[Attempt]:
+    def attempts_to_observe(
+        self, conn: Connection, limit: int = 100, *, after: tuple[datetime, UUID, int] | None = None
+    ) -> list[Attempt]:
+        """Active attempts in submission order, starting just after ``after`` (the poller's round-robin cursor), so
+        that more than ``limit`` active attempts are all observed in turn rather than the oldest ones only."""
+        where = "" if after is None else "AND (first_submitted_at, run_id, attempt) > (:t, :r, :a) "
         rows = conn.execute(
             text(
                 f"SELECT {_ATTEMPT_COLUMNS} FROM run_attempts WHERE state IN ('submitted', 'running') "
-                "AND external_run_id IS NOT NULL ORDER BY first_submitted_at NULLS FIRST LIMIT :n"
+                f"AND external_run_id IS NOT NULL {where}ORDER BY first_submitted_at, run_id, attempt LIMIT :n"
             ),
-            {"n": limit},
+            {"n": limit} | ({} if after is None else {"t": after[0], "r": after[1], "a": after[2]}),
         ).all()
         return [_attempt(r) for r in rows]
+
+    def note_unreadable_result(
+        self, tx: Connection, run_id: UUID, attempt: int, status: Mapping[str, Any]
+    ) -> timedelta | None:
+        """Record that a finished attempt's output could not be read yet, and return for how long that has been so
+        (the first such poll starts the clock, on the database's time, so every app instance shares it). None if the
+        attempt is no longer active."""
+        row = tx.execute(
+            text(
+                """
+                UPDATE run_attempts
+                   SET last_status = CAST(:s AS jsonb) || jsonb_build_object(
+                         'result_unreadable_since',
+                         COALESCE(last_status->>'result_unreadable_since', CAST(now() AS text)))
+                 WHERE run_id = :id AND attempt = :a AND state IN ('submitted', 'running')
+                RETURNING now() - CAST(last_status->>'result_unreadable_since' AS timestamptz)
+                """
+            ),
+            {"s": json.dumps(dict(status), sort_keys=True), "id": run_id, "a": attempt},
+        ).first()
+        return None if row is None else row[0]
 
     def quarantine_elapsed(self, conn: Connection) -> list[Attempt]:
         """Terminated attempts whose quarantine is over but which still hold their lease."""

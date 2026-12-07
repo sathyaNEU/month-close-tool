@@ -21,7 +21,13 @@ from databricks.sdk.errors import Unauthenticated
 from databricks.sdk.mixins.jobs import JobsExt
 
 from close_contracts.enums import Env, JobStatus
-from close_platform.compute.base import ComputeBackend, JobSpec, NotTerminalError, RunObservation
+from close_platform.compute.base import (
+    ComputeBackend,
+    InvalidResultError,
+    JobSpec,
+    NotTerminalError,
+    RunObservation,
+)
 
 log = logging.getLogger(__name__)
 
@@ -85,7 +91,12 @@ def parse_result(logs: str | None) -> dict[str, object] | None:
     lines = [ln for ln in logs.splitlines() if ln.startswith(RESULT_PREFIX)]
     if len(lines) != 1:
         return None
-    parsed: dict[str, object] = json.loads(lines[0][len(RESULT_PREFIX) :])
+    try:
+        parsed = json.loads(lines[0][len(RESULT_PREFIX) :])
+    except (ValueError, RecursionError) as exc:
+        raise InvalidResultError(f"the result line is not valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise InvalidResultError(f"the result line is a JSON {type(parsed).__name__}, not an object")
     return parsed
 
 

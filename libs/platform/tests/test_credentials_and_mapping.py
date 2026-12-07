@@ -9,7 +9,7 @@ import pytest
 from databricks.sdk.service.jobs import Run
 
 from close_contracts.enums import Env, JobStatus
-from close_platform.compute.base import JobSpec
+from close_platform.compute.base import InvalidResultError, JobSpec
 from close_platform.compute.databricks import DatabricksJobsBackend, observation_from_run, parse_result
 from close_platform.db.credentials import CredentialError, LakebaseOAuthProvider, StaticCredentialProvider
 
@@ -95,6 +95,14 @@ def test_result_line_parsing() -> None:
     assert parse_result("no result here") is None
     assert parse_result('CLOSE_JOB_RESULT {"a": 1}\nCLOSE_JOB_RESULT {"a": 2}') is None  # ambiguous
     assert parse_result(None) is None
+    for line in (
+        "CLOSE_JOB_RESULT [1, 2]",
+        "CLOSE_JOB_RESULT 7",
+        "CLOSE_JOB_RESULT {not json",
+        "CLOSE_JOB_RESULT " + "[" * 100_000,
+    ):
+        with pytest.raises(InvalidResultError):  # read, but not a result object: not worth reading again
+            parse_result(line)
 
 
 def test_idempotency_token_shape() -> None:

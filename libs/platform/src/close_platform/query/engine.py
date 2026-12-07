@@ -29,7 +29,7 @@ class QueryBusyError(RuntimeError):
     """Every query slot is taken; the caller should retry shortly (a 503)."""
 
 
-class QueryUnavailableError(RuntimeError):
+class QueryUnavailableError(QueryBusyError):
     """The backend cannot be reached right now (for example the Spark Connect server is restarting);
     the caller should retry shortly (a 503)."""
 

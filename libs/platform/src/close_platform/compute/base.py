@@ -30,6 +30,11 @@ class NotTerminalError(RuntimeError):
     """A run could not be confirmed terminal (timeout or unknown status)."""
 
 
+class InvalidResultError(ValueError):
+    """The run's output was read, but its result line is not a JSON object. Not transient: reading it again gives the
+    same answer, so the coordinator records it at once instead of retrying."""
+
+
 @dataclass(frozen=True)
 class JobSpec:
     job_key: str

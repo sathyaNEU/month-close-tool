@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from collections.abc import Mapping
 from datetime import timedelta
@@ -10,6 +11,7 @@ import pytest
 from sqlalchemy import Engine, text
 
 from close_contracts.enums import Env, JobStatus
+from close_platform.compute.base import InvalidResultError, RunObservation
 from close_platform.compute.fake import FakeComputeBackend
 from close_platform.coordinator import DURABLE_TOPICS, RunCoordinator
 from close_platform.leases import LeaseBusyError
@@ -244,18 +246,186 @@ def test_a_redelivery_looks_for_the_run_before_submitting_again(engine: Engine) 
     assert _run(engine, coord, run_id).state == RunState.SUBMITTED
 
 
-def test_cancel_after_submit_failed_is_a_no_op(engine: Engine) -> None:
+def test_a_run_cancelled_before_submission_is_never_submitted(engine: Engine) -> None:
+    fake = FakeComputeBackend()
+    coord = _coordinator(engine, fake)
+    run_id = _start(engine, coord)
+    with engine.begin() as tx:
+        coord.request_cancel(tx, run_id)
+    relay = Relay(engine, coord.handlers(), instance_id="app1", never_dead_letter=DURABLE_TOPICS)
+    assert relay.run_once() == 1  # the submit ends the run, unsubmitted (FIFO: the cancel waits for it)
+    assert relay.run_once() == 1  # the cancel has nothing left to do
+    assert (fake.submit_calls, fake.cancel_calls) == (0, 0)
+    run = _run(engine, coord, run_id)
+    assert (run.state, run.error) == (RunState.CANCELLED, None)
+    assert _holder(engine, coord) is None
+
+
+def test_a_redelivered_submit_for_a_cancelled_run_submits_once_and_cancels_at_once(engine: Engine) -> None:
+    fake = FakeComputeBackend()
+    coord = _coordinator(engine, fake)
+    run_id = _start(engine, coord)
+    with engine.begin() as tx:
+        coord.request_cancel(tx, run_id)
+    payload = {"run_id": str(run_id), "attempt": 1}
+    # An earlier delivery may have started it before it crashed: submitted (idempotently), so watched, and cancelled.
+    coord.handle_submit(OutboxEvent(uuid.uuid4(), "run.submit", f"run:{run_id}", payload, delivery=2))
+    assert (len(fake.runs), fake.cancel_calls) == (1, 1)
+    coord.poll()
+    assert _run(engine, coord, run_id).state == RunState.CANCELLED
+    assert _holder(engine, coord) is None
+
+
+def test_a_cancelled_run_that_is_not_found_after_the_token_window_ends_cancelled(engine: Engine) -> None:
     fake = FakeComputeBackend()
     coord = _coordinator(engine, fake, token_window=timedelta(seconds=0))
     run_id = _start(engine, coord)
     with engine.begin() as tx:
         coord.request_cancel(tx, run_id)
-    relay = Relay(engine, coord.handlers(), instance_id="app1", never_dead_letter=DURABLE_TOPICS)
-    assert relay.run_once() == 1  # submit ends submit_failed (FIFO: the cancel waits for it)
-    assert relay.run_once() == 1  # the cancel has nothing left to do
-    assert fake.cancel_calls == 0
-    assert _run(engine, coord, run_id).state == RunState.SUBMIT_FAILED
+    payload = {"run_id": str(run_id), "attempt": 1}
+    coord.handle_submit(OutboxEvent(uuid.uuid4(), "run.submit", f"run:{run_id}", payload, delivery=3))
+    assert fake.submit_calls == 0
+    assert _run(engine, coord, run_id).state == RunState.CANCELLED
     assert _holder(engine, coord) is None
+
+
+def test_a_job_that_cannot_be_specified_is_retried_then_ends_after_the_token_window(engine: Engine) -> None:
+    fake = FakeComputeBackend()
+
+    def unbuildable(run: Run, attempt: Attempt) -> Mapping[str, str]:
+        raise ValueError("a parameter is too long")
+
+    coord = RunCoordinator(engine, fake, env=Env.LOCAL, actor="app1", job_ids={"smoke": 1001}, build_params=unbuildable)
+    run_id = _start(engine, coord)
+    event = OutboxEvent(uuid.uuid4(), "run.submit", f"run:{run_id}", {"run_id": str(run_id), "attempt": 1})
+    with pytest.raises(ValueError, match="too long"):
+        coord.handle_submit(event)  # the relay retries it while the token window lasts
+    assert _run(engine, coord, run_id).state == RunState.REQUESTED
+    with engine.begin() as tx:
+        tx.execute(text("UPDATE runs SET created_at = created_at - interval '2 hours'"))
+    coord.handle_submit(event)  # then it ends, instead of being retried for ever with the lease held
+    run = _run(engine, coord, run_id)
+    assert run.state == RunState.SUBMIT_FAILED
+    assert (run.error or "").startswith("job specification unavailable: ValueError")
+    assert fake.submit_calls == 0
+    assert _holder(engine, coord) is None
+
+
+def _submitted(engine: Engine, coord: RunCoordinator, *resources: str) -> list[uuid.UUID]:
+    run_ids = [_start(engine, coord, r) for r in resources]
+    relay = Relay(engine, coord.handlers(), instance_id="app1", never_dead_letter=DURABLE_TOPICS)
+    while relay.run_once():
+        pass
+    return run_ids
+
+
+def test_a_succeeded_job_whose_output_cannot_be_read_yet_stays_active_with_its_lease(engine: Engine) -> None:
+    fake = FakeComputeBackend()
+    coord = _coordinator(engine, fake)
+    (run_id,) = _submitted(engine, coord, "smoke:default")
+    (ext,) = fake.runs
+    fake.advance(ext, JobStatus.SUCCEEDED, result={"rows": 10, "fenced": False})
+    fake.result_unavailable = True  # the job's work is committed; only reading its output fails
+    assert coord.poll() == 0
+    assert coord.poll() == 0
+    assert _run(engine, coord, run_id).state == RunState.SUBMITTED
+    assert _holder(engine, coord) is not None
+    fake.result_unavailable = False
+    assert coord.poll() == 1
+    run = _run(engine, coord, run_id)
+    assert (run.state, run.result) == (RunState.SUCCEEDED, {"rows": 10, "fenced": False})
+    assert _holder(engine, coord) is None
+
+
+def test_an_output_that_stays_unreadable_fails_the_run_after_the_patience(engine: Engine) -> None:
+    fake = FakeComputeBackend()
+    coord = _coordinator(engine, fake, result_patience=timedelta(minutes=15))
+    (run_id,) = _submitted(engine, coord, "smoke:default")
+    (ext,) = fake.runs
+    fake.advance(ext, JobStatus.SUCCEEDED, result={"rows": 10, "fenced": False})
+    fake.result_unavailable = True
+    assert coord.poll() == 0
+    with engine.begin() as tx:  # the clock is in the database, shared by every app instance: move it back
+        tx.execute(
+            text(
+                "UPDATE run_attempts SET last_status = last_status || jsonb_build_object("
+                "'result_unreadable_since', CAST(now() - interval '16 minutes' AS text))"
+            )
+        )
+    assert coord.poll() == 1
+    run = _run(engine, coord, run_id)
+    assert run.state == RunState.FAILED
+    assert (run.error or "").startswith("result unavailable: ConnectionError")
+    assert _holder(engine, coord) is None
+
+
+def test_an_invalid_result_line_fails_the_run_at_once(engine: Engine) -> None:
+    fake = FakeComputeBackend()
+    coord = _coordinator(engine, fake)
+    (run_id,) = _submitted(engine, coord, "smoke:default")
+    (ext,) = fake.runs
+    fake.advance(ext, JobStatus.SUCCEEDED)
+
+    def invalid(observation: RunObservation) -> Mapping[str, object] | None:
+        raise InvalidResultError("the result line is a JSON list, not an object")
+
+    fake.result = invalid  # type: ignore[method-assign]
+    assert coord.poll() == 1
+    run = _run(engine, coord, run_id)
+    assert (run.state, run.error) == (
+        RunState.FAILED,
+        "invalid result line: the result line is a JSON list, not an object",
+    )
+
+
+def test_one_attempt_that_cannot_be_observed_does_not_stall_the_others(engine: Engine) -> None:
+    fake = FakeComputeBackend()
+    coord = _coordinator(engine, fake)
+    broken_run, healthy_run = _submitted(engine, coord, "smoke:a", "smoke:b")
+    broken, healthy = fake.runs
+    real_observe = fake.observe
+
+    def observe(external_run_id: int) -> RunObservation:
+        if external_run_id == broken:
+            raise RuntimeError("an unexpected response")
+        return real_observe(external_run_id)
+
+    fake.observe = observe  # type: ignore[method-assign]
+    fake.advance(healthy, JobStatus.SUCCEEDED, result={"rows": 1, "fenced": False})
+    assert coord.poll() == 1
+    assert _run(engine, coord, healthy_run).state == RunState.SUCCEEDED
+    assert _run(engine, coord, broken_run).state == RunState.SUBMITTED
+
+
+def test_a_job_message_with_a_nul_character_is_still_recorded(engine: Engine) -> None:
+    fake = FakeComputeBackend()
+    coord = _coordinator(engine, fake)
+    (run_id,) = _submitted(engine, coord, "smoke:default")
+    (ext,) = fake.runs
+    real_observe = fake.observe
+
+    def observe(external_run_id: int) -> RunObservation:
+        return dataclasses.replace(real_observe(external_run_id), message="driver\x00 crashed")
+
+    fake.observe = observe  # type: ignore[method-assign]
+    fake.advance(ext, JobStatus.FAILED, result={"fenced": False, "note": "a\x00b"})
+    assert coord.poll() == 1  # Postgres text and jsonb cannot hold NUL: it is dropped, not a poll that fails forever
+    run = _run(engine, coord, run_id)
+    assert (run.state, run.error, run.result) == (RunState.FAILED, "driver crashed", {"fenced": False, "note": "ab"})
+
+
+def test_more_active_runs_than_one_poll_observes_are_all_observed_in_turn(engine: Engine) -> None:
+    fake = FakeComputeBackend()
+    coord = _coordinator(engine, fake, poll_batch=2)
+    run_ids = _submitted(engine, coord, *(f"smoke:r{i}" for i in range(5)))
+    exts = list(fake.runs)
+    for ext in exts[:2]:  # the two oldest keep running: they must not hide the others
+        fake.advance(ext, JobStatus.RUNNING)
+    for ext in exts[2:]:
+        fake.advance(ext, JobStatus.SUCCEEDED, result={"rows": 1, "fenced": False})
+    assert sum(coord.poll() for _ in range(3)) == 3
+    states = [_run(engine, coord, r).state for r in run_ids]
+    assert states == [RunState.RUNNING] * 2 + [RunState.SUCCEEDED] * 3
 
 
 def test_a_failed_job_that_was_fenced_says_so(engine: Engine) -> None:
