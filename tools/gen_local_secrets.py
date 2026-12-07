@@ -40,13 +40,21 @@ MASTER = SECRETS / "master.json"
 JOBS_URL = "http://jobs:8080"
 S3_INTERNAL = "http://seaweedfs:8333"
 S3_HOST = "http://127.0.0.1:8333"
+# Bind-mounted into a container whose entrypoint drops root (SeaweedFS runs as its `seaweed` user), so the file must
+# be readable by that user on a Linux host (Docker Desktop's file sharing hid this on macOS). The 0700 directory
+# still keeps every other host user out.
+CONTAINER_READABLE = frozenset({"seaweedfs-s3.json"})
+
+
+def _mode(path: Path) -> int:
+    return 0o644 if path.name in CONTAINER_READABLE else 0o600
 
 
 def _write_once(path: Path, content: str) -> bool:
     if path.exists():
         return False
     path.write_text(content, encoding="utf-8")
-    path.chmod(0o600)
+    path.chmod(_mode(path))
     return True
 
 
@@ -242,6 +250,11 @@ def main() -> int:
         ),
     }
     created += [name for name, content in files.items() if _write_or_extend(SECRETS / name, content)]
+    for name in sorted(CONTAINER_READABLE):  # files written before the mode rule existed (idempotent)
+        path = SECRETS / name
+        if path.stat().st_mode & 0o777 != _mode(path):
+            path.chmod(_mode(path))
+            created.append(f"{name} (mode)")
     print(f"local secrets: {', '.join(created) if created else 'already present, nothing changed'}")
     return 0
 

@@ -120,7 +120,7 @@ images: secrets app-dist spark-dist ## Build the close-app and close-spark image
 	$(STACK) build $(BUILD_FLAGS) app jobs
 
 up: images ## Start the local stack and wait until healthy (devproxy: http://127.0.0.1:8088)
-	mkdir -p .local/faults
+	mkdir -p .local/faults && chmod 1777 .local/faults  # the jobs container (uid 10001) writes pause-point markers here; a Linux host enforces that
 	$(STACK) up -d --wait
 
 down: ## Stop the local stack, keeping its data volumes
@@ -133,7 +133,7 @@ smoke: ## One smoke run through devproxy as alice (make up first)
 	$(RUN) python tools/stack_smoke.py
 
 test-e2e: ## Fault-injection suite against the stack, with the e2e timing overrides (compose.e2e.yaml)
-	mkdir -p .local/faults
+	mkdir -p .local/faults && chmod 1777 .local/faults  # the jobs container (uid 10001) writes pause-point markers here; a Linux host enforces that
 	$(E2E_STACK) up -d --wait
 	CLOSE_E2E=1 $(RUN) pytest tests/e2e -q -m stack --timeout 1800 -p no:cacheprovider -rA $(PYTEST_ARGS)
 
