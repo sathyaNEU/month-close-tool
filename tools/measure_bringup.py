@@ -15,6 +15,7 @@ JSON document and exits 1 if a budget is missed (cold 600 s, warm 120 s).
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -73,7 +74,9 @@ def main() -> int:
         ["docker", "image", "rm", "-f", "close-app:local", "close-spark:local"], capture_output=True, check=False
     )
     rx_before = _vm_rx_bytes()
-    result["cold_s"] = round(_run(["make", "up"], BUILD_FLAGS="--no-cache"), 1)
+    # --no-cache added to the caller's own flags (a cloud session passes a base image that trusts its TLS proxy)
+    flags = " ".join(f for f in ("--no-cache", os.environ.get("BUILD_FLAGS", "")) if f)
+    result["cold_s"] = round(_run(["make", "up"], BUILD_FLAGS=flags), 1)
     result["cold_downloaded_mb"] = round((_vm_rx_bytes() - rx_before) / 1e6, 1)
     result["after_cold"] = _healthy()
     smoke = subprocess.run(SMOKE, cwd=REPO, capture_output=True, text=True, check=False)

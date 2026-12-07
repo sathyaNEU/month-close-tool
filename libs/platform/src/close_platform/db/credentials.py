@@ -3,17 +3,21 @@
 Locally it is a static password from ``PGPASSWORD``. On Databricks, Lakebase uses short-lived OAuth
 tokens (about one hour, checked only at login), so :class:`LakebaseOAuthProvider` keeps a cached token
 and refreshes it in the background well before it expires. A refresh never blocks a request, and an
-already-open connection keeps working after its token expires.
+already-open connection keeps working after its token expires. :func:`lakebase_minter` mints them for
+the process's Databricks identity.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Protocol, runtime_checkable
+from typing import Any, Final, Protocol, runtime_checkable
+
+_ENDPOINT: Final = re.compile(r"projects/[a-z0-9-]+/branches/[a-z0-9-]+/endpoints/[a-z0-9-]+")
 
 
 class CredentialError(RuntimeError):
@@ -62,7 +66,31 @@ class StaticCredentialProvider:
 
 
 TokenMinter = Callable[[], tuple[str, datetime]]
-"""Returns (token, expires_at). Stage 10 supplies the real Lakebase minting call."""
+"""Returns (token, expires_at)."""
+
+
+def lakebase_minter(endpoint: str, client: Callable[[], Any] | None = None) -> TokenMinter:
+    """Mints a Lakebase Autoscaling token for this process's Databricks identity: an app's service principal, or a
+    job's run-as identity (ADR-0021). ``endpoint`` is ``projects/<p>/branches/<b>/endpoints/<e>``. The workspace
+    client is built on first use and kept; ``client`` lets tests pass a fake."""
+    if not _ENDPOINT.fullmatch(endpoint):
+        raise CredentialError(f"not a Lakebase endpoint name: {endpoint!r}")
+    workspace: list[Any] = []
+
+    def mint() -> tuple[str, datetime]:
+        if not workspace:
+            if client is None:
+                from databricks.sdk import WorkspaceClient  # a late import: local runs never need the SDK here
+
+                workspace.append(WorkspaceClient())
+            else:
+                workspace.append(client())
+        credential = workspace[0].postgres.generate_database_credential(endpoint=endpoint)
+        if not credential.token or credential.expire_time is None:
+            raise CredentialError("Lakebase returned no token or no expiry")
+        return credential.token, credential.expire_time.ToDatetime(tzinfo=UTC)
+
+    return mint
 
 
 class LakebaseOAuthProvider:

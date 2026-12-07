@@ -634,6 +634,8 @@ This stage needs the signed-off policy sheet, your chart of accounts and your di
 - Playwright tests and WCAG 2.1 AA.
 
 ### Stage 10: AWS and Databricks infrastructure, CI/CD
+
+> **Re-scoped on 2026-12-07** ([stage-10-plan.md](../stages/stage-10-plan.md)). ADR-0006 replaced the Terraform, EKS and Argo CD below with a Databricks App, Lakebase and Lakeflow Jobs, and the Marketplace goal adds installing into a customer's workspace. The four parts are 10a (the app and Lakebase on a workspace), 10b (the engine on serverless jobs and Unity Catalog), 10c (the read path on a SQL warehouse) and 10d (installing: bootstrap, packaging, CI/CD). The original text is kept for the record.
 - **Terraform, AWS:** VPC, EKS, Aurora (or Lakebase, by ADR), S3, KMS, IAM (Pod Identity), ECR, ALB, Route53/ACM and Secrets Manager with External Secrets.
 - **Terraform, Databricks:** UC catalogs, schemas and grants (only the job service principal writes `match` and `ledger`), plus service principals, the SQL warehouse, bundle targets and a UC Volume with Object Lock for config snapshots.
 - Temporal prod ADR.
@@ -906,3 +908,16 @@ def lower(ir: RuleIR) -> CompiledRule: ...                              # close_
   - **The sign-off accepts** ADR-0020 (the soft close, the close checklist and flux rules as configuration, flux explanations bound to the server's amounts, and the hard close), and the contract changes (the `close_checklist` and `flux_rules` kinds, `soft_closed`, and the `close.prepare` and `close.review` actions).
   - **The repository moves to GitHub,** and development continues in Claude Code in the cloud. [CLAUDE.md](../../CLAUDE.md) carries the standing rules.
   - **Next, by your choice:** 8c on sample inputs, account reconciliations.
+- **2026-12-07.** A review-and-fix pass, and a new goal.
+  - **The fixes:** each has a regression test, every suite passed afterwards, and the whole end-to-end suite ran on a fresh stack in the cloud container. They are recorded in the resume note.
+  - **The new goal:** a product any company installs from Databricks Marketplace into its own workspace, for 10,000+ users, with an enterprise-grade UI.
+  - **The development workspace:** you set one up.
+  - **Stage 10 was re-scoped and planned** ([docs/stages/stage-10-plan.md](../stages/stage-10-plan.md), approved automatically): 10a, 10b, 10c and 10d, each with its own gate.
+  - **10a, the app and its database on the workspace:**
+    - Lakebase Autoscaling, since Provisioned can no longer be created;
+    - the local three-role design as group roles;
+    - migrations as a serverless job under `close_migrator`;
+    - per-instance token renewal;
+    - a uv-built artifact on Python 3.12;
+    - the first-admin bootstrap ([ADR-0021](../adr/0021-the-app-and-lakebase-on-databricks.md)).
+

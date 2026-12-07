@@ -13,7 +13,9 @@ These apply to every session, local or in the cloud.
 3. **No new third-party package without the owner's approval.** List a package you want under "Needs your decision" in the stage summary.
    - Approved so far: `openpyxl` (and `et-xmlfile` with it), and `psycopg[binary]` in the engine.
    - Not approved: `defusedxml`.
-4. **Commit and push only when the owner asks.**
+4. **Commit and push at good checkpoints.** On 2026-12-07 the owner delegated this: "you own the project end to end, whenever is a good time to commit you can".
+   - Commit and push to the session's branch, without asking, whenever the work is at a good point: a part built with its tests passing, before a long run, or before handing back.
+   - Secrets, `reports/` and `research_notes/` never go in.
 5. **The research stays private.** `reports/` and `research_notes/` are kept out of this public repository.
 6. **Don't mark the policy sheet "Confirmed"** ([docs/domain/policy-sheet-status.md](docs/domain/policy-sheet-status.md)).
 7. **ADR status lines stay "proposed with Stage N".** The stage's sign-off document records the acceptance.

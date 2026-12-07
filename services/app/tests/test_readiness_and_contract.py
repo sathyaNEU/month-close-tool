@@ -7,20 +7,25 @@ import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic.config import Config as AlembicConfig
 from alembic.script import ScriptDirectory
+from apptestkit import GRANTS, assign, who
 from fastapi.testclient import TestClient
 from pgtestkit import ALEMBIC_INI, REPO
 
 import close_app.context as context_module
 from close_app import devseed
-from close_app.context import AppContext, smoke_params
+from close_app.context import AppContext, configured_jobs, credential_provider, smoke_params
 from close_app.logs import JsonFormatter, request_id_var
+from close_app.main import create_app
 from close_app.settings import Settings
 from close_engine.jobs import smoke
 from close_jobs_emulator.bundle import load_bundle
+from close_platform.compute.fake import FakeComputeBackend
+from close_platform.db.credentials import CredentialError, LakebaseOAuthProvider, StaticCredentialProvider
 from close_platform.runs import Attempt, AttemptState, Run, RunState
 
 
@@ -101,12 +106,11 @@ def test_request_ids_the_engine_would_reject_become_none(request_id: str | None)
     assert smoke_params(Settings(job_id_smoke=1))(run, attempt)["request_id"] == "none"
 
 
-def test_settings_require_the_job_id(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_jobs_are_optional_until_stage_10b(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CLOSE_JOB_ID_SMOKE", raising=False)
-    with pytest.raises(ValueError, match="job_id_smoke"):
-        Settings()  # type: ignore[call-arg]
+    assert configured_jobs(Settings()) == {}  # a Databricks deployment without jobs yet (ADR-0021)
     monkeypatch.setenv("CLOSE_JOB_ID_SMOKE", "1001")
-    assert Settings().job_id_smoke == 1001  # type: ignore[call-arg]
+    assert configured_jobs(Settings(job_id_post_journals=7)) == {"smoke": 1001, "post_journals": 7}
 
 
 def test_devseed_refuses_outside_local(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -160,3 +164,29 @@ def test_log_levels_can_be_raised_per_logger() -> None:
         logger.setLevel(before)
         root.handlers[:] = handlers
         root.setLevel(level)
+
+
+ENDPOINT = "projects/close-dev/branches/production/endpoints/primary"
+
+
+def test_inside_a_databricks_app_the_password_is_a_lakebase_token_never_a_static_one() -> None:
+    app_env = {"DATABRICKS_APP_NAME": "close", "PGPASSWORD": "never-used-in-an-app"}
+    with pytest.raises(CredentialError, match="LAKEBASE_ENDPOINT"):
+        credential_provider(app_env)
+    assert isinstance(credential_provider(app_env | {"LAKEBASE_ENDPOINT": ENDPOINT}), LakebaseOAuthProvider)
+    assert isinstance(credential_provider({"PGPASSWORD": "local"}), StaticCredentialProvider)
+
+
+@pytest.mark.pg
+def test_a_deployment_without_jobs_is_ready_and_answers_503_for_runs(engine: Any, settings: Settings) -> None:
+    no_jobs = settings.model_copy(
+        update={"job_id_smoke": None, "job_id_post_journals": None, "job_id_journal_ref": None}
+    )
+    for user_id, entity in GRANTS:
+        assign(engine, user_id, "match_preparer", entity)
+    ctx = context_module.build_context(no_jobs, engine=engine, compute=FakeComputeBackend())
+    assert [name for name, _ in ctx.readiness] == ["database"]  # nothing to ask the Jobs API about yet
+    with TestClient(create_app(context=ctx)) as client:
+        headers = who("alice", **{"Idempotency-Key": f"key-{uuid.uuid4()}"})
+        r = client.post("/api/v1/smoke/runs", json={"rows": 10}, headers=headers)
+    assert (r.status_code, r.json()["title"]) == (503, "Smoke runs aren't configured")

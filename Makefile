@@ -31,7 +31,7 @@ S3_ENV := .local/secrets/s3.env
 # containers mid-test and breaks the wall-clock checks (it happened in the fourth Stage 4 gate run).
 KEEP_AWAKE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -i)
 GITLEAKS_IMAGE := ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
-TRIVY_IMAGE := aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
+TRIVY_IMAGE ?= aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
 ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
 .PHONY: gate-8b gate-8a gate-7c gate-7b gate-7a gate-6-ref gate-4 gate-3-ref gate-2b gate-2a datagen-determinism datagen-stack test-reference help bootstrap secrets check-versions lint format typecheck vectors test-unit test-spark \
@@ -169,6 +169,9 @@ datagen-determinism: ## Gate 2b: seeds 11/23/47 x 3 runs, local[1] vs local[4], 
 
 gate-8b: ## Stage 8b: every 8a step as regression + the soft close, the close checklist, flux, the hard close, stack
 	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 8b
+
+gate-10a: ## Stage 10a: every 8b step as regression + the app on Lakebase in the dev workspace (needs DATABRICKS_HOST)
+	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 10a
 
 gate-8a: ## Stage 8a: every 7c step as regression + the journaling stand-in, balances, the ERP tie-out, stack
 	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 8a

@@ -2342,6 +2342,116 @@ def _gate_8b() -> Gate:
 
 GATES["8b"] = _gate_8b()
 
+# ---------------------------------------------------------------- Stage 10a: the app and Lakebase on a workspace
+_DEV_WORKSPACE = "dev workspace: migration job checks, app running behind its health check"
+
+
+def _dev_workspace(r: dict[str, StepResult]) -> tuple[bool, str]:
+    step = r[_DEV_WORKSPACE]
+    lines = [ln for ln in step.output.splitlines() if ln.startswith("CLOSE_DEV_VERIFY ")]
+    if not lines:
+        return False, "no CLOSE_DEV_VERIFY line (is DATABRICKS_HOST set, and the app deployed?)"
+    data = json.loads(lines[-1].split(" ", 1)[1])
+    checks = data.get("checks", {})
+    passed = sum(1 for ok in checks.values() if ok)
+    failed = sorted(name for name, ok in checks.items() if not ok)
+    detail = (
+        f"migration job checks {passed}/{len(checks)} passed{f' (failed: {failed})' if failed else ''}; "
+        f"app {data.get('app')}, active deployment {data.get('deployment')}, "
+        f"database resources {data.get('database_resources')}"
+    )
+    return step.ok and bool(data.get("ok")), detail
+
+
+def _adrs_10a(_: dict[str, StepResult]) -> tuple[bool, str]:
+    names = [f"{n:04d}-" for n in range(1, 22)]
+    present = [n for n in names if list((REPO / "docs/adr").glob(f"{n}*.md"))]
+    return len(present) == len(
+        names
+    ), f"{len(present)}/{len(names)} ADRs present (0001-0021, incl. the app on Lakebase)"
+
+
+_10A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "Lakebase credentials: the minter asks for the named endpoint with the process's identity and returns an "
+        "aware expiry; inside a Databricks App the password is always a Lakebase token, never a static one",
+        lambda _: _combine(
+            _tests("platform", "test_the_lakebase_minter_asks_for_the_named_endpoint_and_returns_an_aware_expiry"),
+            _tests("app", "test_inside_a_databricks_app_the_password_is_a_lakebase_token_never_a_static_one"),
+        ),
+    ),
+    (
+        "No jobs until 10b: the job ids are optional, a deployment without jobs is ready without asking the Jobs "
+        "API, and a route that would start a job answers 503",
+        lambda _: _tests(
+            "app",
+            "test_the_jobs_are_optional_until_stage_10b",
+            "test_a_deployment_without_jobs_is_ready_and_answers_503_for_runs",
+            at_least=2,
+        ),
+    ),
+    (
+        "The role design on Lakebase: the group roles and a close schema owned by close_migrator, migrations under "
+        "SET ROLE, an app role that writes data and the audit log but can't create objects or update or delete "
+        "audit events; the setup is idempotent and refuses role names it can't quote",
+        lambda _: _tests(
+            "app",
+            "test_the_setup_gives_lakebase_the_local_role_design",
+            "test_the_statements_quote_identities_and_refuse_anything_else",
+            at_least=2,
+        ),
+    ),
+    (
+        "The first platform admin: the named email only, once, audited, never while an admin exists, and one "
+        "grant when first requests race",
+        lambda _: _tests(
+            "app",
+            "test_the_named_email_becomes_the_first_admin_once_and_it_is_audited",
+            "test_nobody_else_and_never_while_an_admin_exists",
+            "test_two_racing_first_requests_grant_once",
+            at_least=3,
+        ),
+    ),
+    (
+        "The Databricks artifact: Python 3.12 through the Apps runtime's uv (no requirements.txt), every dependency "
+        "pinned at its locked version, our wheels as path sources, and an app.yaml rendered with the endpoint and "
+        "the /readyz health check",
+        lambda _: _tests(
+            "unit",
+            "test_the_databricks_pyproject_pins_everything_and_sources_our_wheels",
+            "test_the_app_yaml_renders_every_value_quoted",
+            "test_the_migration_job_gets_its_endpoint_role_and_migrations",
+            "test_the_setup_result_is_one_line_or_nothing",
+            at_least=4,
+        ),
+    ),
+    (
+        "On the dev workspace: the migration job (serverless, as the deploying identity) passes its privilege, "
+        "schema and audit-chain checks, and the app runs with the Lakebase database attached, its deployment live "
+        "behind /readyz",
+        _dev_workspace,
+    ),
+    ("ADRs written (0001-0021)", _adrs_10a),
+]
+
+
+def _gate_10a() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (8b): {name}", check)
+        for name, check in GATES["8b"].criteria
+        if not name.startswith("ADRs written")
+    ]
+    steps = [*_6ref_steps("10a"), (_DEV_WORKSPACE, [*RUN, "python", "tools/databricks_dev.py", "verify"], 0)]
+    return Gate(
+        number="10a",
+        title="Stage 10a: the app and its database on a Databricks workspace (Lakebase, the migration job, the App)",
+        steps=steps,
+        criteria=[*_10A_CRITERIA, *regression],
+    )
+
+
+GATES["10a"] = _gate_10a()
+
 
 def _environment() -> list[tuple[str, str]]:
     def sh(argv: list[str]) -> str:

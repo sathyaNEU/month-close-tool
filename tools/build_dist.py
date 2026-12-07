@@ -3,11 +3,15 @@
     dist/app/    the Databricks App deploy artifact: app.yaml, migrations, our wheels, hashed
                  requirements for everything else, a pyproject and .python-version pinning 3.12,
                  and MANIFEST.json (sha256 of every file). The close-app image installs exactly this.
+    dist/app-databricks/  what a Databricks App installs (Stage 10a, ADR-0021): our wheels, a pyproject.toml that
+                 pins Python 3.12 and every dependency at its locked version, its uv.lock, the app.yaml template and
+                 the migrations. There is no requirements.txt: the Apps runtime uses pip on Python 3.11 whenever one
+                 exists, and uv on the project's Python otherwise.
     dist/spark/  the engine runtime for the local Lakeflow Jobs stand-in: hashed requirements
                  (engine + jobs emulator + the DBR-parity ``local`` group), wheels, the bundle and the
                  spark-submit launcher. The close-spark image installs exactly this.
 
-    uv run python tools/build_dist.py app|spark|all
+    uv run python tools/build_dist.py app|app-databricks|spark|all
 
 Wheels are built with a fixed SOURCE_DATE_EPOCH so unchanged code gives byte-identical files (and
 cached image layers). The app requirements are checked to contain no Spark, data or test packages.
@@ -118,14 +122,7 @@ def _fresh(path: Path) -> Path:
 def build_app() -> Path:
     out = _fresh(DIST / "app")
     _wheels(out / "wheels", "close-contracts", "close-platform", "close-app")
-    reqs = _uv(
-        "export", "--frozen", "--no-default-groups", "--package", "close-app", "--extra", "connect",
-        "--no-emit-workspace", "--no-header", "--format", "requirements-txt",
-    )  # fmt: skip
-    names = set(requirement_blocks(reqs))
-    leaked, missing = APP_FORBIDDEN & names, APP_REQUIRED - names
-    if leaked or missing:
-        raise SystemExit(f"app requirements: must not contain {sorted(leaked)}, must contain {sorted(missing)}")
+    reqs = _app_requirements()
     out.joinpath("requirements.txt").write_text(merge(reqs))
     shutil.copy2(REPO / "services" / "app" / "app.yaml", out / "app.yaml")
     shutil.copytree(
@@ -134,6 +131,51 @@ def build_app() -> Path:
     out.joinpath(".python-version").write_text("3.12\n")
     out.joinpath("pyproject.toml").write_text(
         '[project]\nname = "close-app-deploy"\nversion = "0.1.0"\nrequires-python = "==3.12.*"\n'
+    )
+    _manifest(out)
+    return out
+
+
+def _app_requirements() -> str:
+    reqs = _uv(
+        "export", "--frozen", "--no-default-groups", "--package", "close-app", "--extra", "connect",
+        "--no-emit-workspace", "--no-header", "--format", "requirements-txt",
+    )  # fmt: skip
+    names = set(requirement_blocks(reqs))
+    leaked, missing = APP_FORBIDDEN & names, APP_REQUIRED - names
+    if leaked or missing:
+        raise SystemExit(f"app requirements: must not contain {sorted(leaked)}, must contain {sorted(missing)}")
+    return reqs
+
+
+def databricks_pyproject(requirements: str, wheels: list[Path]) -> str:
+    """A pyproject for the Apps runtime's uv: every locked dependency pinned (with its marker), and our wheels as
+    path sources. The project itself is not a package (uv installs its dependencies only)."""
+    pins = []
+    for block in requirement_blocks(requirements).values():
+        requirement, marker, _ = _pin(block)
+        pins.append(f"{requirement} ; {marker}" if marker else requirement)
+    ours = {w.name.split("-", 1)[0].replace("_", "-"): w for w in wheels}
+    deps = "".join(f"  {json.dumps(d)},\n" for d in sorted(pins) + sorted(ours))
+    sources = "".join(f'{name} = {{ path = "wheels/{wheel.name}" }}\n' for name, wheel in sorted(ours.items()))
+    return (
+        '[project]\nname = "close-app-databricks"\nversion = "0.1.0"\nrequires-python = "==3.12.*"\n'
+        f"dependencies = [\n{deps}]\n\n[tool.uv]\npackage = false\n\n[tool.uv.sources]\n{sources}"
+    )
+
+
+def build_app_databricks() -> Path:
+    out = _fresh(DIST / "app-databricks")
+    _wheels(out / "wheels", "close-contracts", "close-platform", "close-app")
+    pyproject = databricks_pyproject(_app_requirements(), sorted((out / "wheels").glob("*.whl")))
+    out.joinpath("pyproject.toml").write_text(pyproject)
+    out.joinpath(".python-version").write_text("3.12\n")
+    proc = subprocess.run(["uv", "lock", "--quiet"], cwd=out, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise SystemExit(f"uv lock for the Databricks artifact failed:\n{proc.stderr}")
+    shutil.copy2(REPO / "services" / "app" / "app.databricks.yaml", out / "app.yaml")
+    shutil.copytree(
+        REPO / "services" / "app" / "migrations", out / "migrations", ignore=shutil.ignore_patterns("__pycache__")
     )
     _manifest(out)
     return out
@@ -161,9 +203,14 @@ def build_spark() -> Path:
 
 
 def main(argv: list[str]) -> int:
-    targets = {"app": [build_app], "spark": [build_spark], "all": [build_app, build_spark]}
+    targets = {
+        "app": [build_app],
+        "app-databricks": [build_app_databricks],
+        "spark": [build_spark],
+        "all": [build_app, build_app_databricks, build_spark],
+    }
     if len(argv) != 1 or argv[0] not in targets:
-        raise SystemExit("usage: build_dist.py app|spark|all")
+        raise SystemExit("usage: build_dist.py app|app-databricks|spark|all")
     for build in targets[argv[0]]:
         out = build()
         files = sum(1 for p in out.rglob("*") if p.is_file())

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import os
 import re
 import threading
 from collections.abc import Callable, Mapping
@@ -26,8 +28,10 @@ from close_platform.compute.databricks import DatabricksJobsBackend
 from close_platform.coordinator import DURABLE_TOPICS, RunCoordinator
 from close_platform.db.credentials import (
     CredentialError,
+    LakebaseOAuthProvider,
     PgCredentialProvider,
     StaticCredentialProvider,
+    lakebase_minter,
     running_in_databricks_app,
 )
 from close_platform.db.engine import make_engine
@@ -40,14 +44,21 @@ from close_platform.scheduler import PeriodicTask, Scheduler
 
 SCHEMA_HEAD = "0008"  # must equal the Alembic head; asserted by tests/test_migrations.py
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+CREDENTIAL_REFRESH_S: Final = 60  # each instance checks its Lakebase token this often; it renews 10 min before expiry
 
 ReadinessCheck = Callable[[], tuple[bool, str]]
+log = logging.getLogger(__name__)
 
 
-def credential_provider() -> PgCredentialProvider:
-    if running_in_databricks_app():
-        raise CredentialError("Lakebase OAuth credentials are wired in Stage 10")
-    return StaticCredentialProvider.from_env()
+def credential_provider(environ: Mapping[str, str] = os.environ) -> PgCredentialProvider:
+    """A static password locally; in a Databricks App, a Lakebase token for the app's service principal, minted for the
+    endpoint that ``app.yaml`` names in ``LAKEBASE_ENDPOINT`` (ADR-0021)."""
+    if running_in_databricks_app(environ):
+        endpoint = environ.get("LAKEBASE_ENDPOINT")
+        if not endpoint:
+            raise CredentialError("LAKEBASE_ENDPOINT is not set: app.yaml names the Lakebase endpoint")
+        return LakebaseOAuthProvider(lakebase_minter(endpoint))
+    return StaticCredentialProvider.from_env(environ)
 
 
 _ENTITY_RE: Final = re.compile(r"^[A-Z0-9]{2,16}$")
@@ -100,13 +111,24 @@ def jobs_backend(*, retry_timeout_s: int, http_timeout_s: int) -> DatabricksJobs
     return DatabricksJobsBackend(factory)
 
 
-def jobs_readiness(settings: Settings) -> ReadinessCheck:
+def jobs_readiness(job_id: int) -> ReadinessCheck:
     probe = jobs_backend(retry_timeout_s=2, http_timeout_s=3)  # own short budget: readiness must answer quickly
 
     def check() -> tuple[bool, str]:
-        return True, probe.describe_job(settings.job_id_smoke)
+        return True, probe.describe_job(job_id)
 
     return check
+
+
+def configured_jobs(settings: Settings) -> dict[str, int]:
+    """The jobs this deployment has, by key. Until Stage 10b a Databricks deployment has none, and a route that would
+    start one answers 503 (ADR-0021)."""
+    found = {
+        "smoke": settings.job_id_smoke,
+        "post_journals": settings.job_id_post_journals,
+        "journal_ref": settings.job_id_journal_ref,
+    }
+    return {key: job_id for key, job_id in found.items() if job_id is not None}
 
 
 @dataclass
@@ -119,10 +141,15 @@ class AppContext:
     rates: RateLookup | None = None  # Stage 7c: the narrow FX rate lookup, over the same Spark Connect pool
     calendars: CalendarLookup | None = None  # Stage 8b: the narrow business-calendar lookup, over the same pool
     readiness: list[tuple[str, ReadinessCheck]] = field(default_factory=list)
+    credentials: PgCredentialProvider | None = None  # renewed on every instance, whatever the scheduler does
     _stop: threading.Event = field(default_factory=threading.Event)
     _thread: threading.Thread | None = None
+    _refresher: threading.Thread | None = None
 
     def start_background(self) -> None:
+        if isinstance(self.credentials, LakebaseOAuthProvider):
+            self._refresher = threading.Thread(target=self._refresh_credentials, daemon=True, name="pg-credentials")
+            self._refresher.start()
         if not self.settings.scheduler_enabled:
             return
         relay = Relay(
@@ -164,8 +191,19 @@ class AppContext:
 
     def stop_background(self) -> None:
         self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=10)
+        for thread in (self._thread, self._refresher):
+            if thread is not None:
+                thread.join(timeout=10)
+
+    def _refresh_credentials(self) -> None:
+        """Renew this instance's Lakebase token before it expires. Postgres checks it only at login, so a failed
+        renewal is retried here while open connections keep working (ADR-0021)."""
+        while not self._stop.wait(CREDENTIAL_REFRESH_S):
+            try:
+                if self.credentials is not None:
+                    self.credentials.refresh_if_needed()
+            except Exception:
+                log.exception("renewing the database credential failed; retrying")
 
 
 def read_path(settings: Settings) -> tuple[QueryEngine, RateLookup, CalendarLookup, ReadinessCheck]:
@@ -198,13 +236,18 @@ def build_context(
     rates: RateLookup | None = None,
     calendars: CalendarLookup | None = None,
 ) -> AppContext:
-    engine = engine or make_engine(credential_provider())
+    credentials = None
+    if engine is None:
+        credentials = credential_provider()
+        engine = make_engine(credentials)
     readiness: list[tuple[str, ReadinessCheck]] = []
+    job_ids = configured_jobs(settings)
     if compute is None:
         compute = jobs_backend(
             retry_timeout_s=settings.jobs_retry_timeout_s, http_timeout_s=settings.jobs_http_timeout_s
         )
-        readiness.append(("jobs_api", jobs_readiness(settings)))
+        if job_ids:  # a deployment without jobs (Stage 10a) has no Jobs API dependency to check
+            readiness.append(("jobs_api", jobs_readiness(next(iter(job_ids.values())))))
     if query is None and settings.spark_remote:
         query, found_rates, found_calendars, spark_ready = read_path(settings)
         rates = rates or found_rates
@@ -215,14 +258,12 @@ def build_context(
         compute,
         env=settings.env,
         actor=settings.instance_id,
-        job_ids={"smoke": settings.job_id_smoke}
-        | ({"post_journals": settings.job_id_post_journals} if settings.job_id_post_journals else {})
-        | ({"journal_ref": settings.job_id_journal_ref} if settings.job_id_journal_ref else {}),
+        job_ids=job_ids,
         build_params=job_params(settings),
         quarantine=timedelta(seconds=settings.quarantine_s),
         token_window=timedelta(seconds=settings.token_window_s),
     )
-    ctx = AppContext(settings, engine, compute, coordinator, query, rates, calendars)
+    ctx = AppContext(settings, engine, compute, coordinator, query, rates, calendars, credentials=credentials)
 
     def database() -> tuple[bool, str]:
         with engine.connect() as conn:

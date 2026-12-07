@@ -72,6 +72,8 @@ def start_smoke_run(
                 request_id=request_id_var.get(),
                 params={"rows": body.rows},
             )
+        except KeyError:
+            raise Problem(503, "Smoke runs aren't configured", "the smoke job id is not set") from None
         except LeaseBusyError as busy:
             holder = busy.holder
             raise Problem(

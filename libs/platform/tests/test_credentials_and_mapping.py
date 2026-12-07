@@ -11,7 +11,12 @@ from databricks.sdk.service.jobs import Run
 from close_contracts.enums import Env, JobStatus
 from close_platform.compute.base import InvalidResultError, JobSpec
 from close_platform.compute.databricks import DatabricksJobsBackend, observation_from_run, parse_result
-from close_platform.db.credentials import CredentialError, LakebaseOAuthProvider, StaticCredentialProvider
+from close_platform.db.credentials import (
+    CredentialError,
+    LakebaseOAuthProvider,
+    StaticCredentialProvider,
+    lakebase_minter,
+)
 
 
 def test_static_credentials_refuse_to_run_inside_a_databricks_app(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -139,3 +144,46 @@ def test_lazy_client_is_built_on_first_use_and_a_failed_build_is_retried() -> No
     assert "boom" in (second.message or "")
     backend.observe(7)
     assert len(builds) == 2  # built once successfully, then reused
+
+
+class _Credential:
+    def __init__(self, token: str, expires: datetime) -> None:
+        from google.protobuf.timestamp_pb2 import Timestamp
+
+        self.token, self.expire_time = token, Timestamp()
+        self.expire_time.FromDatetime(expires)
+
+
+class _Postgres:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def generate_database_credential(self, *, endpoint: str) -> _Credential:
+        self.calls.append(endpoint)
+        return _Credential(f"token-{len(self.calls)}", datetime(2026, 12, 7, 13, 0, tzinfo=UTC))
+
+
+class _Workspace:
+    def __init__(self) -> None:
+        self.postgres = _Postgres()
+
+
+def test_the_lakebase_minter_asks_for_the_named_endpoint_and_returns_an_aware_expiry() -> None:
+    workspace = _Workspace()
+    built: list[_Workspace] = []
+
+    def client() -> _Workspace:
+        built.append(workspace)
+        return workspace
+
+    endpoint = "projects/close-dev/branches/production/endpoints/primary"
+    mint = lakebase_minter(endpoint, client)
+    assert mint() == ("token-1", datetime(2026, 12, 7, 13, 0, tzinfo=UTC))
+    assert mint()[0] == "token-2"
+    assert (workspace.postgres.calls, len(built)) == ([endpoint, endpoint], 1)  # one client, kept
+    provider = LakebaseOAuthProvider(mint, clock=lambda: datetime(2026, 12, 7, 12, 0, tzinfo=UTC))
+    assert provider.password() == "token-3"
+    provider.refresh_if_needed()  # an hour left: nothing to do
+    assert provider.password() == "token-3"
+    with pytest.raises(CredentialError, match="not a Lakebase endpoint"):
+        lakebase_minter("ep-example-1234.database.us-west-2.cloud.databricks.com")  # a host, not an endpoint name

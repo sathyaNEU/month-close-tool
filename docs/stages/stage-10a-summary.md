@@ -1,0 +1,57 @@
+## What this part delivers
+
+On 2026-12-07 you set a new goal: a product any company installs from Databricks Marketplace into its own workspace, for 10,000+ users. You set up a development workspace and asked to start building the app in the recommended order. This part runs the app for real on that workspace. The plan is the "10a decisions" in [stage-10-plan.md](stage-10-plan.md), and the decisions are in [ADR-0021](../adr/0021-the-app-and-lakebase-on-databricks.md).
+
+- **The app is a Databricks App on the dev workspace.** It runs on Python 3.12, connects to Lakebase with its own service principal, and goes live only when `/readyz` finds the schema at the app's head. URL: `https://close-dev-<workspace id>.aws.databricksapps.com`.
+- **Lakebase Autoscaling**, project `close-dev`. Lakebase Provisioned can no longer be created. The project suspends after 5 idle minutes; its default was 24 hours.
+- **No passwords anywhere.**
+  - The app mints a Lakebase token for its service principal and renews it on every instance before it expires.
+  - The migration job mints one for whoever runs it.
+  - A static password is still refused inside an app.
+- **The local role design holds on Lakebase.**
+  - `close_migrator` owns the `close` schema and every table.
+  - The app's service principal is a member of `close_app` only, so it reads and writes data, appends to the audit log, and can't create objects or update or delete audit events.
+  - A migration job does the setup and the migrations inside Databricks, as the deploying identity, and checks all of this, the schema version and the audit chain on every run.
+- **No jobs yet.** The engine's jobs come with 10b. Until then a run answers 503, and readiness doesn't ask the Jobs API.
+- **The first platform admin.** The dev target names your email. The first time you open the app, with no admin existing yet, you become `platform_admin` at `GLOBAL`, once, with an `access.bootstrap` audit event.
+- **Deploying, and keeping the cost down.**
+  - `tools/databricks_dev.py deploy` builds the artifact, uploads it, makes sure the app has its database, runs the migration job and deploys behind the health check.
+  - A running app bills by the hour even when idle, so development stays local and the app runs only for checks.
+  - `verify` re-runs the checks for this gate. It starts a stopped app for the check and stops it again afterwards. `start` and `stop` do the rest.
+
+## Results
+
+| Check | Result |
+|---|---|
+| Migration job on the workspace | 8 of 8 checks: app role in `close_app` only, not in `close_migrator`, no `CREATE` on `close`, can append to the audit log, can't update or delete audit events, `close_migrator` owns every table, schema at 0008, audit chain verifies |
+| App on the workspace | deployment SUCCEEDED behind `/readyz`, RUNNING, Lakebase attached as `postgres` |
+| New tests | the minter and its refresh; the app's credential choice; optional jobs and the 503; the Lakebase role design on a fresh local database (twice, idempotent); the first-admin bootstrap (once, audited, never while an admin exists, one grant under a race); the artifact's pyproject, the rendered `app.yaml`, the job's parameters and libraries, the result line |
+| Security | trivy PASS on both images after upgrading `certifi` and `pyasn1`; pip-audit clean after upgrading three development packages; gitleaks clean |
+
+## Found and fixed while building
+
+1. **Your workspace refused our lock.** Workspaces enforce minimum package versions, and `certifi` 2026.7.22 was under the floor (`>=2026.10.19`), for a critical CVE. The lock now has 2026.11.20.
+2. **Two months of new CVEs.** trivy found four high ones in `pyasn1` 0.6.4 (now 0.6.5). pip-audit found advisories in three development-only packages: `filelock` (now 4.3.3), `virtualenv` (now 21.16.0) and `msgpack` (now 1.2.4). All are version bumps of existing dependencies, with no new packages.
+3. **Builds behind a TLS-inspecting proxy.**
+   - In this cloud session, image builds and trivy could not verify certificates. The gate now keeps the caller's `BUILD_FLAGS` in its cold bring-up, and the trivy image can be overridden (`TRIVY_IMAGE ?=`), so a session can pass images that trust its proxy.
+   - On a Mac nothing changes.
+4. **The cloud container's `uv` was older than the project's floor** (0.11.32 against 0.12.0). It is upgraded in the container only.
+5. **The job's libraries took a `.gitignore`.** `uv build` leaves one in the wheels folder, and the job passed every file there as a library. It now passes wheels only, with a test.
+
+## Where the build differs from the plan
+
+1. **The audit chain is checked by the migration job** on every run, not by hand.
+2. **The deploy script, not a bundle.** Bundles and the Databricks CLI wait for 10d and your go-ahead on the CLI.
+3. **The hello-world app** from the first workspace check showed the identity headers the Apps proxy sends. It has been deleted, at your request.
+
+## Needs your decision
+
+1. **Accept ADR-0021.**
+2. **Check two things in your browser.** Open the app at `/api/v1/whoami`:
+   - it should show your identity from the Apps headers, and `platform_admin` at `GLOBAL` from the first-admin bootstrap;
+   - tell me what `user_id` looks like. ADR-0021 records the real format of `X-Forwarded-User`.
+3. **Commit and push.** This session's permission check refused my commit of the 10a work. It is on disk, uncommitted, until you commit it or tell me to and approve the prompt.
+4. **Costs.**
+   - `close-dev` is stopped between checks, and the hello-world app is deleted.
+   - Lakebase scales to zero after 5 idle minutes.
+   - The SQL warehouse stops after 10.

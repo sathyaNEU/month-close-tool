@@ -32,7 +32,7 @@ from close_app.settings import Settings
 def create_app(settings: Settings | None = None, *, context: AppContext | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        ctx = context or build_context(settings or Settings())  # type: ignore[call-arg]
+        ctx = context or build_context(settings or Settings())
         app.state.ctx = ctx
         ctx.start_background()
         try:

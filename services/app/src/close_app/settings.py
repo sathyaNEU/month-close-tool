@@ -17,7 +17,9 @@ class Settings(BaseSettings):
 
     env: Env = Env.LOCAL
     instance_id: str = socket.gethostname()
-    job_id_smoke: int
+    # Stage 10a (ADR-0021): while no platform_admin exists, the caller whose proxy email this is becomes one, once.
+    bootstrap_admin_email: str | None = None
+    job_id_smoke: int | None = None  # the app's smoke-job resource; optional until Stage 10b wires the jobs (ADR-0021)
     job_id_post_journals: int | None = None  # Stage 7b; the app's job resource in production
     job_id_journal_ref: int | None = None  # Stage 8a: the journaling stand-in
     lake_root: str = "s3a://close-lake/local"
