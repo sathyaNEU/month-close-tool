@@ -112,6 +112,8 @@ def test_settings_require_the_job_id(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_devseed_refuses_outside_local(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLOSE_ENV", "prod")
     assert devseed.main() == 2
+    monkeypatch.delenv("CLOSE_ENV")  # unset is not local: it would grant platform_admin wherever it was run
+    assert devseed.main() == 2
 
 
 def test_json_log_lines_carry_the_request_id() -> None:

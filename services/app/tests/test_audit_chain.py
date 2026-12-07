@@ -33,6 +33,28 @@ def test_appends_are_contiguous_and_verify(engine: Engine) -> None:
     assert (verdict.events, verdict.head_seq) == (5, 5)
 
 
+def test_an_append_during_verification_is_not_reported_as_tampering(engine: Engine) -> None:
+    _append(engine, 3)
+    with engine.connect() as conn:
+        real_execute = conn.execute
+        appended = False
+
+        def execute(statement: Any, *args: Any, **kw: Any) -> Any:
+            nonlocal appended
+            result = real_execute(statement, *args, **kw)
+            if not appended and "audit_chain_head" in str(statement):
+                appended = True
+                _append(engine)  # commits between the verifier's read of the head and its reads of the events
+            return result
+
+        conn.execute = execute  # type: ignore[method-assign]
+        verdict = audit.verify(conn)
+    assert appended
+    assert verdict.ok, verdict
+    assert (verdict.events, verdict.head_seq) == (3, 3)
+    assert _verify(engine).events == 4
+
+
 def test_payloads_round_trip_exactly(engine: Engine) -> None:
     payload = {
         "big": 2**53 - 1,

@@ -186,7 +186,8 @@ def revoke(request: Request, p: Caller, assignment_id: uuid.UUID, idempotency_ke
         if row is None:
             raise not_found(f"active assignment {assignment_id}")
         target = f"access:{row['user_id']}:{row['role']}:{row['scope']}"
-        audit.append(tx, audit.Event(p.user_id, "access.revoke", entity_ids=_entities(row["scope"]), target=target))
+        event = audit.Event(p.user_id, "access.revoke", entity_ids=_entities(row["scope"]), target=target)
+        audit.append(tx, event, request_id_var.get())
         return 200, {**_assignment_json(row), "revoked_by": p.user_id}, f"assignment:{assignment_id}"
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, {"assignment_id": str(assignment_id)}, effect)

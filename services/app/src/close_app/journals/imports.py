@@ -23,7 +23,7 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Final
 from uuid import UUID
 
@@ -40,6 +40,9 @@ from close_contracts.money import CURRENCY_EXPONENTS
 
 MAX_BYTES: Final = 5 * 1024 * 1024
 MAX_ROWS: Final = 50_000
+MAX_DIGITS: Final = 18  # amounts stay below 10^18 minor units, the platform's range (close_contracts.money)
+# Plain or scientific notation (spreadsheet numbers arrive as "1E+16"), an optional "+", ASCII digits only.
+_AMOUNT: Final = re.compile(r"\+?(?:[0-9]{1,40}(?:\.[0-9]{0,40})?|\.[0-9]{1,40})(?:[eE][+-]?[0-9]{1,3})?")
 REQUIRED: Final = ("journal_key", "template_id", "accounting_date", "description", "account", "side", "amount")
 JOURNAL_LEVEL: Final = ("template_id", "accounting_date", "description")
 OPTIONAL: Final = ("currency", "line_description")
@@ -60,24 +63,36 @@ class _Group:
     rows: list[int] = field(default_factory=list)
 
 
+def _malformed(reader: csv.DictReader[str], exc: csv.Error) -> dict[str, str]:
+    return {"code": "malformed_csv", "path": f"/rows/{max(reader.line_num, 1)}", "message": f"not valid CSV: {exc}"}
+
+
 def _issue(row: int, where: str, code: str, message: str) -> dict[str, str]:
     return {"code": code, "path": f"/rows/{row}/{where}".rstrip("/"), "message": message}
 
 
 def _minor(amount: str, units: int) -> int | None:
-    try:
-        value = Decimal(amount.strip())
-    except InvalidOperation:
+    """A positive amount in minor units, or None. ASCII digits only (``Decimal`` would also take "1_000" and other
+    scripts' digits), and exact: more decimals than the currency has, trailing zeros aside, are refused rather than
+    rounded (ADR-0017), and no decimal context can round, overflow or trap on the way."""
+    value = amount.strip()
+    if not _AMOUNT.fullmatch(value):
         return None
-    scaled = value.scaleb(units)
-    if not value.is_finite() or value <= 0 or scaled != scaled.to_integral_value():
+    _, digits, exp = Decimal(value).as_tuple()  # the pattern admits only finite numbers
+    places, shift = list(digits), int(exp) + units
+    while places and places[-1] == 0 and shift < 0:  # trailing zeros past the currency's decimals
+        places.pop()
+        shift += 1
+    if not places or shift < 0 or len(places) + shift > MAX_DIGITS:
         return None
-    return int(scaled)
+    minor = int("".join(map(str, places))) * 10**shift
+    return minor if minor > 0 else None
 
 
 def _groups(reader: csv.DictReader[str], entity: Entity, issues: list[dict[str, str]]) -> dict[str, _Group]:
     groups: dict[str, _Group] = {}
-    for n, raw in enumerate(reader, start=2):
+    for raw in reader:
+        n = reader.line_num  # the file line that ends the row: blank lines and quoted line breaks count
         row = {k: (v or "").strip() for k, v in raw.items() if k is not None}
         key = row["journal_key"]
         if not key:
@@ -148,13 +163,19 @@ def parse(
     except UnicodeDecodeError:
         return [], 0, [{"code": "not_utf8", "path": "/", "message": "the file must be UTF-8 text"}]
     reader = csv.DictReader(io.StringIO(text_body, newline=""))
-    columns = reader.fieldnames or []
+    try:
+        columns = reader.fieldnames or []
+    except csv.Error as exc:
+        return [], 0, [_malformed(reader, exc)]
     missing = [c for c in REQUIRED if c not in columns]
     unknown = [c for c in columns if c not in REQUIRED and c not in OPTIONAL and not _PREFIXED.match(c)]
     if missing or unknown:
         message = f"missing columns: {missing}; unknown columns: {unknown}"
         return [], 0, [{"code": "bad_columns", "path": "/rows/1", "message": message}]
-    groups = _groups(reader, entity, issues)
+    try:
+        groups = _groups(reader, entity, issues)
+    except csv.Error as exc:  # an unbalanced quote, say: refused and recorded like any other invalid file
+        return [], max(reader.line_num - 1, 0), [_malformed(reader, exc)]
     rows = reader.line_num - 1
     if rows > MAX_ROWS:
         return [], rows, [{"code": "too_many_rows", "path": "/", "message": f"at most {MAX_ROWS} rows"}]

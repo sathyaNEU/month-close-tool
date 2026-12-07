@@ -30,7 +30,7 @@ from close_app import configs, idempotency
 from close_app.authz import Action, access, allowed, allowed_any
 from close_app.context import AppContext
 from close_app.errors import Denied, Problem
-from close_app.guard import Caller, not_found, require, require_anywhere
+from close_app.guard import Caller, deny, not_found, require, require_anywhere
 from close_app.identity import Principal
 from close_app.logs import request_id_var
 from close_contracts.config.envelope import ConfigKind
@@ -84,6 +84,20 @@ def _author_new(p: Principal, kind: ConfigKind, parsed: configs.Parsed) -> None:
         )
 
 
+def _author_existing(
+    p: Principal, kind: ConfigKind, config_id: str, current: list[RowMapping], *, in_path: bool
+) -> None:
+    """The next version of an entity-scoped configuration also needs the author role in every entity the configuration
+    belongs to now, not only where the new version will live: otherwise an author elsewhere could take it over by
+    reusing its id, and activating their version would retire the one in use."""
+    if not current or kind not in configs.ENTITY_SCOPED:
+        return  # nothing exists yet, or a global configuration (its author holds the action at GLOBAL)
+    owners = configs.owners(current)
+    if not in_path and not set(owners) & p.entities:  # the id is taken by a configuration the caller cannot see
+        raise Problem(409, "The configuration id is already in use", "choose another id", kind="conflict")
+    require(p, Action.CONFIG_AUTHOR, owners, target=f"{kind.value}:{config_id}")
+
+
 def _check_if_match(request: Request, row: RowMapping) -> None:
     values = request.headers.getlist("if-match")
     if not values:
@@ -126,7 +140,15 @@ def _register(resource: str, kind: ConfigKind) -> None:
 
         def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
             row = configs.create(
-                tx, kind, parsed, body.effective_from, actor=p.user_id, request_id=request_id_var.get()
+                tx,
+                kind,
+                parsed,
+                body.effective_from,
+                actor=p.user_id,
+                request_id=request_id_var.get(),
+                authorize=lambda current: _author_existing(
+                    p, kind, parsed.config_id, current, in_path=config_id is not None
+                ),
             )
             return 201, configs.as_json(row), configs.target(row)
 
@@ -220,6 +242,12 @@ def _register_transition(base: str, kind: ConfigKind, verb: str, action: Action)
             row = _found(tx, kind, config_id, version, lock=True)
             entities = configs.entities(row)
             _guard(p, kind, action, entities, configs.target(row))
+            if verb == "activate" and entities is not None:  # activating retires the active version: its entities too
+                active = configs.active_version(tx, kind.value, config_id)
+                if active is not None and active["version"] != version:
+                    owners = configs.entities(active) or ()
+                    if not allowed(p.assignments, action, owners):  # a 403, not a 404: its versions are listed
+                        raise deny(p, action, configs.target(active), owners)
             _check_if_match(request, row)
             violation = configs.sod_violation(row, verb, p.user_id)
             if violation is not None:

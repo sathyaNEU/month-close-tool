@@ -25,7 +25,7 @@ from sqlalchemy.exc import ProgrammingError
 from test_journal_posting import start_run as start_posting
 
 from close_app.context import AppContext
-from close_app.ledger import erp, journaling
+from close_app.ledger import balances, erp, journaling
 from close_contracts.canonical_json import content_sha256
 from close_contracts.config.envelope import ConfigKind
 from close_contracts.enums import JobStatus
@@ -435,3 +435,22 @@ def test_the_extract_parser_reads_each_currency_exactly_and_refuses_what_it_cann
         (b"account,balance\n1110,1.000000000000000000000000000001\n", "invalid_balance"),
     ):
         assert erp.parse(body, "USD")[1][0]["code"] == code, body[:40]
+
+
+def test_the_extract_parser_takes_ascii_digits_only_survives_bad_csv_and_names_file_lines() -> None:
+    for value in ("1_234.56", "\u0661\u0662\u0663", "\uff11\uff12\uff13"):  # Decimal() alone would read them
+        assert erp.parse(f"account,balance\n1110,{value}\n".encode(), "USD")[1][0]["code"] == "invalid_balance"
+    unbalanced = b'account,balance\n1110,"1.00\n' + b"x" * 140_000 + b"\n"  # one field past csv's field limit
+    assert len(unbalanced) <= erp.MAX_BYTES
+    assert erp.parse(unbalanced, "USD")[1][0]["code"] == "malformed_csv"  # a stored rejection, not a 500
+    _, issues = erp.parse(b"account,balance\n1110,1.00\n\n1120,bad\n", "USD")
+    assert [(i["code"], i["path"]) for i in issues] == [("invalid_balance", "/rows/4")]  # the blank line 3 counts
+
+
+def test_the_roll_forward_reads_its_activity_in_runs_that_stay_under_the_group_limit(
+    client: TestClient, ledger: ReferenceBackend, ready: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "/api/v1/gl/roll-forward?entity_id=US01&from=2026-07&to=2026-09"
+    whole = client.get(url, headers=h(AUDITOR)).json()
+    monkeypatch.setattr(balances, "GROUP_LIMIT", 4)  # 4 accounts: one period per query, as 42 accounts x 24 would need
+    assert client.get(url, headers=h(AUDITOR)).json() == whole

@@ -50,6 +50,10 @@ class PayloadError(ValueError):
     pass
 
 
+class UnstorableTextError(PayloadError):
+    """A string holds NUL, which Postgres cannot store: the request's input, so a 422 rather than a 500."""
+
+
 def _check(value: Any, path: str = "payload") -> None:
     if value is None or isinstance(value, bool):
         return
@@ -59,7 +63,7 @@ def _check(value: Any, path: str = "payload") -> None:
         return
     if isinstance(value, str):
         if "\x00" in value:
-            raise PayloadError(f"{path}: NUL cannot be stored")
+            raise UnstorableTextError(f"{path}: NUL cannot be stored")
         return
     if isinstance(value, list):
         for i, item in enumerate(value):
@@ -68,7 +72,7 @@ def _check(value: Any, path: str = "payload") -> None:
     if isinstance(value, dict):
         for key, item in value.items():
             if not isinstance(key, str) or "\x00" in key:
-                raise PayloadError(f"{path}: keys must be strings without NUL")
+                raise UnstorableTextError(f"{path}: keys must be strings without NUL")
             _check(item, f"{path}.{key}")
         return
     raise PayloadError(f"{path}: {type(value).__name__} is not allowed (use strings for decimals and dates)")
@@ -143,6 +147,8 @@ class Verdict:
 
 
 def verify(conn: Connection, batch: int = 5000) -> Verdict:
+    """Check the chain up to the head as read first. An event is appended in the same transaction that moves the
+    head, so every event up to the head's last_seq is committed; events appended during the scan are left out."""
     head = conn.execute(text("SELECT last_seq, last_hash FROM audit_chain_head WHERE id = 1")).one()
     prev, expected, count = GENESIS, 1, 0
     after = 0
@@ -150,9 +156,9 @@ def verify(conn: Connection, batch: int = 5000) -> Verdict:
         rows = conn.execute(
             text(
                 "SELECT seq, recorded_at, actor, action, outcome, entity_ids, target, request_id, payload, "
-                "prev_hash, hash FROM audit_events WHERE seq > :after ORDER BY seq LIMIT :n"
+                "prev_hash, hash FROM audit_events WHERE seq > :after AND seq <= :last ORDER BY seq LIMIT :n"
             ),
-            {"after": after, "n": batch},
+            {"after": after, "last": int(head.last_seq), "n": batch},
         ).all()
         if not rows:
             break

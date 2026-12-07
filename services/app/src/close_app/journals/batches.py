@@ -128,6 +128,17 @@ def _creator_only(p: Principal, row: RowMapping, verb: str) -> None:
         )
 
 
+# A posting run takes whole batches and at most posting.MAX_JOURNALS journals, so a larger batch could be approved
+# but never posted, and its period could then never close.
+MAX_MEMBERS: Final = 500
+_COUNT: Final = text("SELECT count(*) FROM journals WHERE batch_id = :b")
+
+
+def _too_large() -> Problem:
+    detail = f"a batch holds at most {MAX_MEMBERS} journals, the most one posting run takes: start another batch"
+    return Problem(422, "The batch is full", detail, kind="validation-failed")
+
+
 def create(tx: Connection, entity_id: str, description: str, *, p: Principal, request_id: str | None) -> RowMapping:
     batch_id = uuid.uuid4()
     tx.execute(_INSERT, {"id": batch_id, "e": entity_id, "d": description, "by": p.user_id})
@@ -147,6 +158,8 @@ def add(tx: Connection, row: RowMapping, journal: RowMapping, *, p: Principal, r
         raise Problem(422, "A batch holds journals of one entity", kind="validation-failed")
     if journal["batch_id"] is not None:
         raise Problem(409, "The journal is already in a batch", str(journal["batch_id"]), kind="conflict")
+    if tx.execute(_COUNT, {"b": row["batch_id"]}).scalar_one() >= MAX_MEMBERS:  # the batch row is locked
+        raise _too_large()
     tx.execute(_SET_BATCH, {"b": row["batch_id"], "id": journal["journal_id"]})
     store.history(tx, action="batch_add", actor=p.user_id, journal=journal, batch_id=row["batch_id"])
     _audit(tx, p.user_id, "add", row, request_id, journal_id=str(journal["journal_id"]))
@@ -194,6 +207,8 @@ def submit(
     found = _locked_members(tx, row)
     if not found:
         raise Problem(409, "The batch is empty", "add journals first", kind="conflict")
+    if len(found) > MAX_MEMBERS:  # a batch filled before the limit existed
+        raise _too_large()
     for m in found:
         workflow.need_status(m, "draft", verb="submit")
     at = as_of or workflow.now(tx)

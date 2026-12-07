@@ -22,8 +22,9 @@ from typing import Any
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import DBAPIError
 
-from close_app.errors import Problem
+from close_app.errors import RETRY_AFTER_S, Problem
 
 
 class CanonicalJSONResponse(JSONResponse):
@@ -66,14 +67,25 @@ def begin(tx: Connection, s: IdempotencyScope) -> StoredResponse | None:
         ),
         params,
     )
-    inserted = tx.execute(
-        text(
-            "INSERT INTO idempotency_keys "
-            "(principal, method, route, key, request_sha256, response_status, response_body) "
-            "VALUES (:p, :m, :r, :k, :sha, 0, '{}'::jsonb) ON CONFLICT DO NOTHING RETURNING key"
-        ),
-        {**params, "sha": s.request_sha256},
-    ).first()
+    try:
+        inserted = tx.execute(
+            text(
+                "INSERT INTO idempotency_keys "
+                "(principal, method, route, key, request_sha256, response_status, response_body) "
+                "VALUES (:p, :m, :r, :k, :sha, 0, '{}'::jsonb) ON CONFLICT DO NOTHING RETURNING key"
+            ),
+            {**params, "sha": s.request_sha256},
+        ).first()
+    except DBAPIError as exc:  # waited out the lock_timeout on the same key: the first request is still running
+        if getattr(exc.orig, "sqlstate", None) != "55P03":
+            raise
+        raise Problem(
+            409,
+            "A request with this Idempotency-Key is still in progress",
+            "send it again once the first one has finished, for its response",
+            kind="conflict",
+            headers={"Retry-After": RETRY_AFTER_S},
+        ) from None
     if inserted is not None:
         return None
     row = tx.execute(

@@ -44,6 +44,9 @@ MAX_FIELD: Final = 40  # characters in one balance
 _BIGINT_DIGITS: Final = 19  # 2**63 has 19 digits
 COLUMNS: Final = ("account", "balance")
 _ACCOUNT: Final = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
+# A signed amount in plain or scientific notation, ASCII digits only (Decimal alone also takes "1_000" and other
+# scripts' digits). The length limit (MAX_FIELD) and the exact conversion below do the rest.
+_AMOUNT: Final = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 _LOCK: Final = text("SELECT pg_advisory_xact_lock(hashtext('erp_trial_balance:' || :e || ':' || :p))")
 _NEXT_VERSION: Final = text(
     "SELECT coalesce(max(version), 0) + 1 FROM erp_trial_balances WHERE entity_id = :e AND period = :p"
@@ -69,7 +72,7 @@ def _minor(value: str, units: int) -> int | None:
     """``value`` in minor units: None unless it is a finite amount with at most ``units`` decimals (trailing zeros
     aside) that fits a BIGINT. Exact integer arithmetic on the digits, so no context rounds, overflows or underflows."""
     value = value.strip()
-    if len(value) > MAX_FIELD:
+    if len(value) > MAX_FIELD or not _AMOUNT.fullmatch(value):  # ASCII digits only: Decimal also takes "1_000"
         return None
     try:
         amount = Decimal(value)
@@ -97,15 +100,25 @@ def parse(body: bytes, currency: str) -> tuple[dict[str, int], list[dict[str, st
         reader = csv.DictReader(io.StringIO(body.decode("utf-8-sig"), newline=""))
     except UnicodeDecodeError:
         return {}, [{"code": "not_utf8", "path": "/", "message": "the file must be UTF-8 text"}]
+    try:
+        return _parse_rows(reader, currency)
+    except csv.Error as exc:  # an unbalanced quote, say: a stored rejection like any other invalid file
+        return {}, [
+            {"code": "malformed_csv", "path": f"/rows/{max(reader.line_num, 1)}", "message": f"not valid CSV: {exc}"}
+        ]
+
+
+def _parse_rows(reader: csv.DictReader[str], currency: str) -> tuple[dict[str, int], list[dict[str, str]]]:
     if tuple(reader.fieldnames or ()) != COLUMNS:
         message = f"the header must be exactly {','.join(COLUMNS)}, not {','.join(reader.fieldnames or [])}"
         return {}, [{"code": "bad_columns", "path": "/rows/1", "message": message}]
     units = exponent(currency)
     balances_: dict[str, int] = {}
     issues: list[dict[str, str]] = []
-    for n, raw in enumerate(reader, start=2):
-        if n - 1 > MAX_ROWS:
+    for count, raw in enumerate(reader, start=1):
+        if count > MAX_ROWS:
             return {}, [{"code": "too_many_rows", "path": "/", "message": f"at most {MAX_ROWS} rows"}]
+        n = reader.line_num  # the file line that ends the row: blank lines and quoted line breaks count
         account, value = (raw.get("account") or "").strip(), raw.get("balance") or ""
         if None in raw:  # more fields than the header: an unquoted "1,234.56" would otherwise read as 1
             issues.append(

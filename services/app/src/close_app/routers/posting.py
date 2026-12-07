@@ -20,7 +20,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, text
 
 from close_app import idempotency
@@ -65,6 +65,17 @@ class Confirmation(BaseModel):
 class StatusBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     entries: list[Confirmation] = Field(min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def _one_per_journal(self) -> StatusBody:
+        """Two documents for one journal (the ERP booked it twice) must reach a person, not overwrite each other."""
+        ids = [e.journal_id for e in self.entries]
+        if len(ids) != len(set(ids)):
+            twice = sorted({str(i) for i in ids if ids.count(i) > 1})
+            raise ValueError(
+                f"each journal may be confirmed once per request: {', '.join(twice)} appear more than once"
+            )
+        return self
 
 
 def _ctx(request: Request) -> AppContext:

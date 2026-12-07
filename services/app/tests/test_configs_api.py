@@ -286,3 +286,37 @@ def test_a_multi_entity_match_set_is_read_with_one_entity_and_changed_with_all(
     assign(engine, APPROVER, "config_approver", "UK01")
     v = step(client, v, "approve", APPROVER).json()
     assert step(client, v, "activate", APPROVER).json()["status"] == "active"
+
+
+def test_an_author_elsewhere_cannot_take_over_an_entity_s_configuration(
+    client: TestClient, engine: Engine, people: None
+) -> None:
+    """A new version of an existing match set needs the author role in the entities it belongs to now, and activating
+    it needs the role where the active version lives too, since activation retires that version."""
+    for source_id in ("orders", "stripe_balance_transactions"):
+        activate(client, "data-sources", source_spec(source_id))
+    v1 = activate(client, "match-sets", match_set_spec())  # US01's match set
+    eu = match_set_spec() | {"entity_ids": ["EU01"]}
+    body = {"effective_from": "2026-11-01", "spec": eu}
+    versions = "/api/v1/match-sets/t1_orders_stripe/versions"
+
+    assert create(client, "match-sets", eu, user=OUTSIDER).status_code == 409  # an EU01 author: the id is taken
+    assert client.post(versions, json=body, headers=h(OUTSIDER)).status_code == 404  # and it is not visible to them
+    assign(engine, OUTSIDER, "auditor", "US01")  # visible now, but still not an author in US01
+    assert client.post(versions, json=body, headers=h(OUTSIDER)).status_code == 403
+    assert [r["version"] for r in client.get(versions, headers=h(AUTHOR, key=False)).json()["items"]] == [1]
+
+    assign(engine, AUTHOR, "config_author", "EU01")  # an author in both may move it to EU01
+    v2 = client.post(versions, json=body, headers=h(AUTHOR)).json()
+    assert v2["version"] == 2, v2
+    v2 = step(client, v2, "submit", AUTHOR).json()
+    eu_approver = "2005"
+    assign(engine, eu_approver, "config_approver", "EU01")
+    v2 = step(client, v2, "approve", eu_approver).json()
+    assert v2["status"] == "approved", v2
+    assert step(client, v2, "activate", eu_approver).status_code == 403  # it would retire US01's active version
+    assign(engine, APPROVER, "config_approver", "EU01")
+    assert step(client, v2, "activate", APPROVER).json()["status"] == "active"
+    retired = client.get(f"{versions}/1", headers=h(AUTHOR, key=False)).json()
+    assert retired["status"] == "retired"
+    assert v1["status"] == "active"

@@ -45,7 +45,7 @@ ASSIGNMENTS = [
 
 
 def main() -> int:
-    if os.environ.get("CLOSE_ENV", "local") != "local":
+    if os.environ.get("CLOSE_ENV") != "local":  # set explicitly, never assumed: it grants platform_admin
         sys.stderr.write("devseed only runs with CLOSE_ENV=local\n")
         return 2
     engine = make_engine(StaticCredentialProvider.from_env(), pool_size=1, max_overflow=0)

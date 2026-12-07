@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 from journalkit import APPROVER_1, APPROVER_2, APPROVER_3, PREPARER, PREPARER_2, create, get, h, open_period, set_up
 from sqlalchemy import Engine
 
+from close_app.journals import batches, posting
+
 pytestmark = pytest.mark.pg
 
 
@@ -143,3 +145,22 @@ def test_every_batch_move_from_every_state(client: TestClient, ready: None) -> N
             assert r.status_code == expected, (state, verb, r.text)
             if expected == 409:
                 assert r.json()["title"].startswith(f"Cannot {verb}"), (state, verb, r.json())
+
+
+def test_a_batch_holds_no_more_journals_than_one_posting_run_takes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, ready: None
+) -> None:
+    assert batches.MAX_MEMBERS == posting.MAX_JOURNALS  # else a batch could be approved but never posted
+    monkeypatch.setattr(batches, "MAX_MEMBERS", 2)
+    batch = new_batch(client)
+    for _ in range(2):
+        assert add(client, batch, create(client)).status_code == 200
+    full = add(client, batch, create(client))
+    assert (full.status_code, full.json()["title"]) == (422, "The batch is full")
+
+
+def test_text_with_a_nul_character_is_refused_not_an_internal_error(client: TestClient, ready: None) -> None:
+    r = client.post(
+        "/api/v1/journal-batches", json={"entity_id": "US01", "description": "Sept\u0000close"}, headers=h(PREPARER)
+    )
+    assert (r.status_code, r.json()["title"]) == (422, "Text cannot contain the NUL character")

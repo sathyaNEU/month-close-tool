@@ -12,6 +12,8 @@ from fastapi.testclient import TestClient
 from journalkit import APPROVER_1, AUDITOR, CONTROLLER, PREPARER, body, create, h, moved, open_period, set_up
 from sqlalchemy import Engine, text
 
+from close_app.journals import imports
+
 pytestmark = pytest.mark.pg
 
 GOOD = "\n".join(
@@ -126,3 +128,26 @@ def test_the_export_neutralises_spreadsheet_formulas(client: TestClient, ready: 
     exported = client.get("/api/v1/journal-population?entity_id=US01", headers=h(AUDITOR)).text
     [row] = list(csv.DictReader(io.StringIO(exported)))
     assert row["description"] == "'" + '=HYPERLINK("http://example.invalid","click")'
+
+
+def test_import_amounts_are_exact_ascii_and_never_crash() -> None:
+    minor = imports._minor
+    assert [minor(v, 2) for v in ("12.5", "12.50", "12.500", "+5", "1E+3", "0.01")] == [1250, 1250, 1250, 500, 10**5, 1]
+    assert minor("100", 0) == 100
+    for value in (
+        "sNaN",  # was InvalidOperation: a 500, and the import never recorded
+        "1e999999",  # was Overflow
+        "100.0000000000000000000000000001",  # was rounded to 100.00 (ADR-0017: refused, not rounded)
+        "0.001",
+        "1e18",  # 10^20 minor units: past the platform's range
+        "NaN",
+        "Infinity",
+        "-5",
+        "0",
+        "0.00",
+        "1_000",
+        "\u0661\u0662\u0663",
+        "1,000",
+        "",
+    ):
+        assert minor(value, 2) is None, value

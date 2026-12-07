@@ -20,6 +20,7 @@ data source, and :func:`close_contracts.config.validate.match_set_issues` for a 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Final
@@ -68,6 +69,7 @@ _ALL: Final = text("SELECT * FROM config_versions WHERE kind = :k AND config_id 
 _LATEST: Final = text(
     "SELECT DISTINCT ON (config_id) * FROM config_versions WHERE kind = :k ORDER BY config_id, version DESC"
 )
+_ACTIVE: Final = text("SELECT * FROM config_versions WHERE kind = :k AND config_id = :c AND status = 'active'")
 _ACTIVE_LOCKED: Final = text(
     "SELECT * FROM config_versions WHERE kind = :k AND config_id = :c AND status = 'active' FOR UPDATE"
 )
@@ -194,6 +196,19 @@ def versions(conn: Connection, kind: ConfigKind, config_id: str) -> list[RowMapp
     return list(conn.execute(_ALL, {"k": kind.value, "c": config_id}).mappings())
 
 
+def owners(current: list[RowMapping]) -> tuple[str, ...]:
+    """The entities an entity-scoped configuration belongs to now: those of its latest version and of its active one
+    (activating a new version retires the active one)."""
+    if not current:
+        return ()
+    rows = [current[-1], *(r for r in current if r["status"] == ConfigStatus.ACTIVE)]
+    return tuple(sorted({e for r in rows for e in r["entity_ids"]}))
+
+
+def active_version(conn: Connection, kind: str, config_id: str) -> RowMapping | None:
+    return conn.execute(_ACTIVE, {"k": kind, "c": config_id}).mappings().first()
+
+
 def latest_per_config(conn: Connection, kind: ConfigKind) -> list[RowMapping]:
     return list(conn.execute(_LATEST, {"k": kind.value}).mappings())
 
@@ -210,12 +225,22 @@ def _audit(tx: Connection, actor: str, verb: str, row: RowMapping, request_id: s
 
 
 def create(
-    tx: Connection, kind: ConfigKind, parsed: Parsed, effective_from: date, *, actor: str, request_id: str | None
+    tx: Connection,
+    kind: ConfigKind,
+    parsed: Parsed,
+    effective_from: date,
+    *,
+    actor: str,
+    request_id: str | None,
+    authorize: Callable[[list[RowMapping]], None] | None = None,
 ) -> RowMapping:
-    """A new draft: version 1 of a new configuration, or the next version of an existing one."""
+    """A new draft: version 1 of a new configuration, or the next version of an existing one. ``authorize`` sees the
+    existing versions (under the configuration's lock) before anything about them is revealed."""
     lock = f"config:{kind.value}:{parsed.config_id}"
     tx.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": lock})
     current = versions(tx, kind, parsed.config_id)
+    if authorize is not None:
+        authorize(current)
     busy = [r for r in current if r["status"] in IN_PROGRESS]
     if busy:
         detail = f"version {busy[0]['version']} is {busy[0]['status']}"

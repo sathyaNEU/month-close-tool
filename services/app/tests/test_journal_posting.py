@@ -550,3 +550,10 @@ def test_a_difference_between_postgres_and_the_ledger_is_reported(
     tie = client.get("/api/v1/posting/tie-out?entity_id=US01", headers=h(AUDITOR)).json()
     assert not tie["ties"]
     assert (tie["items"][0]["postgres"]["lines"], tie["items"][0]["ledger"]["lines"]) == (2, 1)
+
+
+def test_a_write_back_naming_one_journal_twice_is_refused(client: TestClient, ready: None) -> None:
+    journal_id = str(uuid.uuid4())
+    entries = [{"journal_id": journal_id, "document_id": "ERP-A"}, {"journal_id": journal_id, "document_id": "ERP-B"}]
+    r = client.post("/api/v1/posting/status", json={"entries": entries}, headers=h(ERP))
+    assert r.status_code == 422, r.text  # the ERP booked it twice: a person must look, not the last one win

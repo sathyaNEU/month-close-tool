@@ -60,6 +60,9 @@ def next_period(period: str) -> str:
     return f"{year + month // 12}-{month % 12 + 1:02d}"
 
 
+GROUP_LIMIT = 1000  # the most groups one read-path query returns (the query engine refuses more)
+
+
 def periods_between(first: str, last: str) -> list[str]:
     out, current = [], first
     while current <= last:
@@ -87,7 +90,7 @@ def movements(
                 Aggregate("sum", "credits", credit),
                 Aggregate("count", "lines"),
             ),
-            limit=1000,
+            limit=GROUP_LIMIT,
         )
         for row in run_query(ctx, spec, p, [entity_id]).rows:
             if row["lines"] and (row["debits"] is None or row["credits"] is None):
@@ -134,11 +137,19 @@ def balances(ctx: AppContext, p: Principal, entity_id: str, period: str) -> dict
 
 def roll_forward(ctx: AppContext, p: Principal, entity_id: str, first: str, last: str) -> dict[str, Any]:
     periods = periods_between(first, last)
-    activity = movements(ctx, p, entity_id, (Range("period", first, next_period(last)),), by=("account", "period"))
     openings = {
         period: movements(ctx, p, entity_id, (Range("period", None, period),))
         for period in [*periods, next_period(last)]
     }
+    # Activity by account and period is accounts x periods groups, which passes the group limit at modest sizes
+    # (42 accounts over 24 periods): read it in runs of periods that stay under it. Every account with a line in the
+    # range has a line before next_period(last), so the closing balances bound the number of accounts.
+    per_query = max(1, GROUP_LIMIT // max(1, len(openings[next_period(last)])))
+    activity: dict[tuple[str, ...], Movement] = {}
+    for i in range(0, len(periods), per_query):
+        run = periods[i : i + per_query]
+        within = (Range("period", run[0], next_period(run[-1])),)
+        activity |= movements(ctx, p, entity_id, within, by=("account", "period"))
     out, breaks = [], []
     for period, following in zip(periods, [*periods[1:], next_period(last)], strict=True):
         accounts = _accounts(
