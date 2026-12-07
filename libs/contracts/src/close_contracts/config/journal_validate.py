@@ -3,7 +3,8 @@ configurations (ADR-0015). The app runs these when a version is saved and activa
 only configuration that passes them.
 
 - **Event sources** typecheck against their landing table, plus the columns of each lookup (``<alias>_<column>``).
-  A lookup must name the target table's full identity key, so it finds at most one row.
+  A lookup must name the target table's full identity key, so it finds at most one row, and its alias must not
+  name a column the source row or another lookup already has.
 - **Event fields.** Mappings produce the declared types: amounts are BIGINT minor units, attributes and the
   standard ids are strings, and the accounting date is a date. Identities are boolean expressions over the
   event's fields.
@@ -89,6 +90,7 @@ def source_schema(source_table: str, lookups: Any, c: _Checker, path: str) -> di
         c.add("unknown_table", f"{path}/landing_table", f"{source_table} is not a registered landing table")
         return None
     schema = dict(base)
+    owners: dict[str, str] = {}  # a looked-up column's name -> the lookup that names it
     for i, lookup in enumerate(lookups):
         target = landing_schema(lookup.table)
         where = f"{path}/lookups/{i}"
@@ -101,7 +103,20 @@ def source_schema(source_table: str, lookups: Any, c: _Checker, path: str) -> di
         for column, expr in lookup.on.items():
             if column in target:
                 c.check(expr, base, f"{where}/on/{column}", target[column])
-        schema |= {f"{lookup.alias}_{col}": t for col, t in target.items()}
+        named = {f"{lookup.alias}_{col}": t for col, t in target.items()}
+        taken = sorted(
+            f"{name} (the source's own)" if name in base else f"{name} (lookup {owners[name]})"
+            for name in named
+            if name in base or name in owners
+        )
+        if taken:  # the row would silently hold the lookup's value in place of the other one
+            c.add(
+                "lookup_column_collision",
+                f"{where}/alias",
+                f"lookup {lookup.alias} names columns that already exist: {', '.join(taken)}; choose another alias",
+            )
+        owners |= dict.fromkeys((n for n in named if n not in owners), lookup.alias)
+        schema |= named
     return schema
 
 

@@ -16,12 +16,12 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from decimal import ROUND_HALF_EVEN, Decimal
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from typing import Any
 
 from close_contracts.config.accounting_policy import AccountingPolicy, ProgramPolicy
 from close_engine.reference.journal.events import Event
-from close_engine.reference.journal.posting import ReferenceData
+from close_engine.reference.journal.posting import ReferenceData, ReferenceDataError
 
 SUSPENSE, ROUNDING = "9999", "7010"
 Key = tuple[str, int, str, str, tuple[tuple[str, str], ...]]  # event id, version, account, currency, dimensions
@@ -193,8 +193,13 @@ def _convert(amount: int, currency: str, functional: str, day: Any, ref: Referen
     if currency == functional:
         return amount
     rate, _ = ref.rates[(day, currency, functional)]
-    scale = Decimal(10) ** (ref.exponents.get(functional, 2) - ref.exponents.get(currency, 2))
-    return int((Decimal(amount) * rate * scale).quantize(Decimal(1), rounding=ROUND_HALF_EVEN))
+    unknown = [c for c in (currency, functional) if c not in ref.exponents]
+    if unknown:
+        raise ReferenceDataError(f"{unknown} not in ref.currencies: the minor unit is unknown")
+    with localcontext() as ctx:
+        ctx.prec = 60  # exact: an 18-digit amount times a 19-digit rate
+        scale = Decimal(10) ** (ref.exponents[functional] - ref.exponents[currency])
+        return int((Decimal(amount) * rate * scale).quantize(Decimal(1), rounding=ROUND_HALF_EVEN))
 
 
 def oracle_nets(

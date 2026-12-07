@@ -141,7 +141,7 @@ class _Parser:
     def _quantifier(self) -> None:
         ch = self._peek()
         if ch == "{":
-            m = re.compile(r"\{(\d{1,4})(,(\d{0,4}))?\}").match(self.text, self.pos)
+            m = re.compile(r"\{([0-9]{1,4})(,([0-9]{0,4}))?\}").match(self.text, self.pos)  # ASCII, as Java
             if m is None:
                 raise self._fail("bad_repeat", "'{' must start a repeat like {2}, {2,} or {2,5}, or be escaped")
             low = int(m.group(1))

@@ -5,7 +5,8 @@ favours plain, deterministic code over speed. The semantics are in ADR-0013; in 
 
 - **Membership.** An item belongs to the match set when its entity is one of the set's entities and its
   source is bound to a role whose scope (a DSL expression over the role's prefixed fields) holds. An item
-  in the scope of two roles is a configuration error.
+  in the scope of two roles is a configuration error. An item given twice is one member, and two different
+  items under one id fail the run (identity, not content, makes an item: ADR-0012).
 - **Pool.** A rule's pool is the items on its sides without an active group. Items with a pending
   suggestion are in the pool of automatic rules only. In a ``matching`` set each rule runs once per entity,
   so a group never mixes entities; an ``intercompany`` set runs each rule over all its entities at once.
@@ -15,7 +16,8 @@ favours plain, deterministic code over speed. The semantics are in ADR-0013; in 
   only made from items that are neither matched nor already suggested.
 - **Timing.** After the pass rules, each timing rule classifies the open items of its role that satisfy its
   condition as in transit while ``as_of`` is on or before the transaction date plus the expected clearing
-  business days. Without ``as_of`` no timing rule runs.
+  business days. Without ``as_of`` no timing rule runs. An item whose expected clear date falls outside the
+  business calendar's range cannot be classified, so it stays open.
 - **Identity.** A group id hashes the match set, the run, the rule and the sorted item ids.
 """
 
@@ -26,11 +28,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
+from close_contracts.calendar import CalendarRangeError
 from close_contracts.config.match_set import MatchSet, Outcome, PassRule, RuleKind
 from close_contracts.dsl import DslType, evaluate, typecheck
 from close_contracts.ids import hash_id
 from close_engine.reference.conditions import Calendars, compile_rule, schema_for, view
-from close_engine.reference.items import Item
+from close_engine.reference.items import IdentityConflictError, Item
 from close_engine.reference.kinds import Member, Pass, Proposal, aggregate, one_to_one
 
 
@@ -70,8 +73,15 @@ def members_of(match_set: MatchSet, items: Mapping[str, Sequence[Item]], calenda
             row = view(role, item.fields)
             if scope is not None and evaluate(scope, row, calendars=calendars) is not True:
                 continue
-            if item.item_id in out:
+            held = out.get(item.item_id)
+            if held is not None and held.role != role:
                 raise ValueError(f"item {item.item_id} is in the scope of two roles of {match_set.match_set_id}")
+            if held is not None:
+                if held.row != row:
+                    raise IdentityConflictError(
+                        f"item {item.item_id} ({item.source_id} {item.source_key}) is given twice with different fields"
+                    )
+                continue  # the same item twice is one member
             entity = str(item.fields["entity_id"])
             out[item.item_id] = Member(item.item_id, role, item.source_id, item.source_key, entity, row)
     return out
@@ -138,9 +148,12 @@ class _Waterfall:
                     continue
                 if evaluate(when, m.row, calendars=calendars) is not True:
                     continue
-                expected = calendar.add_business_days(
-                    m.row[f"{role}.transaction_date"], rule.expected_clear_business_days
-                )
+                try:
+                    expected = calendar.add_business_days(
+                        m.row[f"{role}.transaction_date"], rule.expected_clear_business_days
+                    )
+                except CalendarRangeError:
+                    continue  # the calendar cannot say when it clears: it stays open, and the run goes on
                 if as_of <= expected:
                     self.result.expected_clear[i] = expected
                     count += 1

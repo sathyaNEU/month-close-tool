@@ -2,9 +2,12 @@
 
 It reads ``ops.schema_migrations`` (empty on a new lake), refuses to run if a migration that was already
 applied has a different checksum today (history is never edited, a change needs a new file), then applies
-every missing migration in version order and records it. Each statement is idempotent
-(``CREATE TABLE IF NOT EXISTS``), so a run interrupted halfway is completed by the next one, and a rerun on
-an up-to-date lake applies nothing.
+every missing migration in version order and records it. Each statement is idempotent, so a run interrupted
+halfway is completed by the next one, and a rerun on an up-to-date lake applies nothing:
+``CREATE TABLE IF NOT EXISTS`` by itself, and ``ALTER TABLE ... ADD COLUMNS`` by being skipped when the table
+already has every one of its columns with its type (a run that stopped after the statement but before the
+record). A table that has only some of them, or one with another type, was changed outside the migrations, and
+is refused.
 
     close-job ddl_apply --run-id ... --root-uri s3a://... [contract args]
 """
@@ -13,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from collections.abc import Sequence
@@ -20,12 +24,12 @@ from pathlib import Path
 from typing import Final
 
 from pyspark.sql import Row, SparkSession
-from pyspark.sql.types import IntegerType, StringType, StructField, StructType, TimestampType
+from pyspark.sql.types import DataType, IntegerType, StringType, StructField, StructType, TimestampType
 
 from close_contracts.resolver import PathTableResolver, TableResolver
 from close_contracts.tables import Tables
 from close_engine import __version__ as ENGINE_VERSION
-from close_engine.io.migrations import Migration, load, tables_in
+from close_engine.io.migrations import Migration, MigrationError, load, tables_in
 from close_engine.io.sql import run_ddl
 from close_engine.io.tables import read_table, save, table_exists
 from close_engine.jobs import RESULT_PREFIX
@@ -44,6 +48,9 @@ MIGRATIONS_SCHEMA: Final = StructType(
         StructField("engine_version", StringType(), False),
     ]
 )
+_ADD_COLUMNS: Final = re.compile(
+    r"ALTER\s+TABLE\s+\{([a-z][a-z0-9_]*)\}\s+ADD\s+COLUMNS\s*\((.*)\)", re.IGNORECASE | re.DOTALL
+)
 
 
 def applied_checksums(spark: SparkSession, resolver: TableResolver) -> dict[int, str]:
@@ -53,9 +60,31 @@ def applied_checksums(spark: SparkSession, resolver: TableResolver) -> dict[int,
     return {int(r["version"]): str(r["checksum"]) for r in rows}
 
 
+def already_added(spark: SparkSession, resolver: TableResolver, statement: str) -> bool:
+    """Whether ``statement`` adds columns its table already has, each with the statement's type."""
+    m = _ADD_COLUMNS.fullmatch(statement.strip())
+    if m is None:
+        return False
+    table = tables_in(statement)[m.group(1)]
+    wanted = DataType.fromDDL(m.group(2))  # Spark's own parser reads the column list; nothing is run
+    if not isinstance(wanted, StructType):
+        raise MigrationError(f"cannot read the columns an ALTER TABLE on {table.key} adds")
+    have = {f.name: f.dataType for f in read_table(spark, resolver, table).schema.fields}
+    present = [f.name for f in wanted.fields if f.name in have]
+    if not present:
+        return False
+    if len(present) == len(wanted.fields) and all(have[f.name] == f.dataType for f in wanted.fields):
+        return True
+    raise MigrationError(
+        f"{table.key} already has {present} of the columns {[f.name for f in wanted.fields]}, or with other types: "
+        "it was changed outside the migrations"
+    )
+
+
 def apply_one(spark: SparkSession, resolver: TableResolver, migration: Migration, ctx: RunContext) -> None:
     for statement in migration.statements:
-        run_ddl(spark, statement, resolver, **tables_in(statement))
+        if not already_added(spark, resolver, statement):
+            run_ddl(spark, statement, resolver, **tables_in(statement))
     record = Row(
         version=migration.version,
         name=migration.name,

@@ -11,6 +11,8 @@ For each source of each event type:
 
 A row whose lookup finds nothing, whose mapping cannot evaluate, or whose required fields are null is rejected.
 It is counted, never dropped silently, so each source's control total is read = events + excluded + rejected.
+Rows are read once per source identity (ADR-0012): a row delivered twice is one row, and two different rows
+under one identity fail the run (:class:`~close_engine.reference.items.IdentityConflictError`).
 An event's id hashes its type, its source and the row's identity. Its row hash covers the row and the rows it
 looked up, so a correction to either makes a new event version.
 """
@@ -20,16 +22,17 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from close_contracts.calendar import BusinessCalendar
 from close_contracts.config.journal_validate import landing_schema, source_row_schema
 from close_contracts.config.journaling import REQUIRED_FIELDS, EventSource, EventType, Lookup
-from close_contracts.default_sources import IDENTITY_KEYS, source_key
+from close_contracts.default_sources import IDENTITY_KEYS
 from close_contracts.dsl import DslEvalError, DslType, Ir, IrCall, IrCol, evaluate, typecheck
 from close_contracts.ids import hash_id
+from close_engine.reference.items import unique_by_identity
 
 Row = Mapping[str, Any]
 Calendars = Mapping[str, BusinessCalendar] | None
@@ -93,16 +96,22 @@ def _compile(event_type: EventType, source: EventSource) -> _Source:
 class _Deriver:
     def __init__(self, tables: Mapping[str, Sequence[Row]], calendars: Calendars) -> None:
         self.tables, self.calendars = tables, calendars
+        self.unique: dict[str, list[tuple[str, Row]]] = {}
         self.indexes: dict[str, dict[tuple[Any, ...], Row]] = {}
+
+    def rows(self, table: str) -> list[tuple[str, Row]]:
+        """The table's rows, once per source identity, with their source keys."""
+        if table not in self.unique:
+            self.unique[table] = list(unique_by_identity(self.tables.get(table, ()), IDENTITY_KEYS[table], table))
+        return self.unique[table]
 
     def index(self, table: str) -> dict[tuple[Any, ...], Row]:
         if table not in self.indexes:
             keys = IDENTITY_KEYS[table]
-            rows: Iterable[Row] = self.tables.get(table, ())
-            self.indexes[table] = {tuple(r[k] for k in keys): r for r in rows}
+            self.indexes[table] = {tuple(r[k] for k in keys): r for _, r in self.rows(table)}
         return self.indexes[table]
 
-    def row(self, s: _Source, row: Row) -> Event | tuple[str, str]:
+    def row(self, s: _Source, key: str, row: Row) -> Event | tuple[str, str]:
         """An event, or ("excluded" | "rejected", reason)."""
         cal = self.calendars
         if s.early and s.filter is not None and evaluate(s.filter, row, calendars=cal) is not True:
@@ -123,7 +132,6 @@ class _Deriver:
             return "rejected", str(exc)
         if any(fields.get(f) is None for f in REQUIRED_FIELDS):
             return "rejected", "a required field is null"
-        key = source_key([row[k] for k in IDENTITY_KEYS[s.source.landing_table]])
         code = s.event_type.event_type
         return Event(
             hash_id("event", code, s.source.source_id, key),
@@ -146,16 +154,15 @@ def derive(
         for source in event_type.sources:
             s = _compile(event_type, source)
             counts = out.control.setdefault(s.label, Counter())
-            for row in tables.get(source.landing_table, ()):
+            for key, row in deriver.rows(source.landing_table):
                 counts["read"] += 1
-                result = deriver.row(s, row)
+                result = deriver.row(s, key, row)
                 if isinstance(result, Event):
                     out.events.append(result)
                     counts["events"] += 1
                 else:
                     counts[result[0]] += 1
                     if result[0] == "rejected":
-                        key = source_key([row[k] for k in IDENTITY_KEYS[source.landing_table]])
                         out.rejected.append((s.label, key, result[1]))
     out.events.sort(key=lambda e: e.event_id)
     return out

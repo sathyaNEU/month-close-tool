@@ -5,15 +5,22 @@ from __future__ import annotations
 
 import random
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 
-from close_contracts.default_sources import col, fn, lit
+from close_contracts.calendar import BusinessCalendar
+from close_contracts.config.journaling import EventType
+from close_contracts.default_sources import col, fn, lit, s
+from close_contracts.money import convert_minor
+from close_engine.reference.items import IdentityConflictError
+from close_engine.reference.journal.events import derive
 from close_engine.reference.journal.ledger import CircuitBreakerError, all_lines, digest, rollup, run
+from close_engine.reference.journal.oracle import _convert
 from close_engine.reference.journal.posting import ReferenceDataError
 
-from .kit import BALANCED, DAY, KEYED, REF, config, definition, event, line
+from .kit import BALANCED, DAY, KEYED, REF, TEST_TYPE, config, definition, event, line
 
 
 def n(value: int) -> dict[str, object]:
@@ -146,3 +153,74 @@ def test_rollups_sum_their_lines_and_every_line_links_to_one() -> None:
     assert set(links) == {ln.line_id for ln in r.lines}
     assert sum(x.debit_minor for x in summary) == sum(ln.amount_minor for ln in r.lines if ln.side == "DR") == 150
     assert {x.account for x in summary} == {"1010", "2010"}
+
+
+def _order(order_id: str, **changes: object) -> dict[str, object]:
+    placed = datetime(2026, 7, 1, 12, tzinfo=UTC)
+    return {"order_id": order_id, "entity_id": "US01", "currency": "USD", "placed_at": placed} | changes
+
+
+def test_a_row_delivered_twice_is_one_event_and_a_changed_copy_is_refused() -> None:
+    row = _order("o1")
+    derived = derive([TEST_TYPE], {"landing.orders": [row, dict(row), _order("o2")]})
+    assert len(derived.events) == 2  # the copy collapses; a duplicate under a new identity stays visible
+    assert derived.control["TEST_EVENT/orders"] == {"read": 2, "events": 2}
+    with pytest.raises(IdentityConflictError, match=r'landing\.orders .*\["o1"\]'):
+        derive([TEST_TYPE], {"landing.orders": [row, _order("o1", currency="EUR")]})
+
+
+def test_an_event_given_twice_books_once_and_a_changed_copy_is_refused() -> None:
+    r = run(config(BALANCED), [event(1, 500, 500), event(1, 500, 500)], ref=REF)
+    assert sorted((ln.account, ln.side, ln.amount_minor) for ln in r.lines) == [
+        ("1010", "DR", 500),
+        ("2010", "CR", 500),
+    ]
+    assert r.counts["posted"] == 1
+    with pytest.raises(IdentityConflictError, match="e001"):
+        run(config(BALANCED), [event(1, 500, 500), event(1, 600, 600)], ref=REF)
+
+
+def test_a_currency_missing_from_the_reference_data_fails_the_run() -> None:
+    jpy = replace(REF, rates={(DAY, "JPY", "USD"): (Decimal("0.006700000000"), 1)})  # ref.currencies has no JPY
+    with pytest.raises(ReferenceDataError, match="JPY"):
+        run(config(BALANCED), [event(1, 1000, 1000, currency="JPY")], ref=jpy)
+    with pytest.raises(ReferenceDataError, match="JPY"):
+        _convert(1000, "JPY", "USD", DAY, jpy)  # the oracle refuses it too
+
+
+def test_fx_conversion_is_exact_past_28_digits() -> None:
+    amount, rate = 20_000_000_000_000_001, Decimal("0.500000000001")  # 10000000000020000.500000000001
+    ref = replace(REF, rates={(DAY, "EUR", "USD"): (rate, 1)})
+    exact = convert_minor(amount, "EUR", "USD", rate)
+    assert exact == 10_000_000_000_020_001  # Python's default 28 digits would round the tie down, to ...020000
+    r = run(config(BALANCED), [event(1, amount, amount, currency="EUR")], ref=ref)
+    assert {ln.functional_amount_minor for ln in r.lines} == {exact}
+    assert _convert(amount, "EUR", "USD", DAY, ref) == exact
+
+
+def test_a_mapping_that_cannot_evaluate_rejects_only_its_row() -> None:
+    spec = TEST_TYPE.model_dump(mode="json")
+    days = fn("business_days_between", lit("2026-07-01", "date"), fn("date_of", col("placed_at")), s("US_FED"))
+    spec["sources"][0]["mapping"]["amount_a"] = days
+    old = _order("o2", placed_at=datetime(1999, 12, 31, tzinfo=UTC))  # before the business calendar starts
+    derived = derive(
+        [EventType.model_validate(spec)],
+        {"landing.orders": [_order("o1"), old]},
+        {"US_FED": BusinessCalendar.of("US_FED")},
+    )
+    assert [e.source_key for e in derived.events] == ['["o1"]']
+    assert [(key, "outside the supported range" in reason) for _, key, reason in derived.rejected] == [('["o2"]', True)]
+
+
+def test_a_null_description_falls_back_to_the_definitions_name() -> None:
+    described = definition(
+        line("dr", "DR", "amount_a", description=fn("concat", s("order "), col("order_id"))),
+        line("cr", "CR", "amount_b", {"account": "2010"}),
+    )
+    r = run(config(described), [event(1, 5, 5), event(2, 5, 5, order_id="o2")], ref=REF)
+    assert sorted((ln.event_id, ln.template, ln.description) for ln in r.lines) == [
+        ("e001", "cr", "test"),
+        ("e001", "dr", "test"),  # concat with a null order id is null: not the text "None"
+        ("e002", "cr", "test"),
+        ("e002", "dr", "order o2"),
+    ]

@@ -26,9 +26,9 @@ BIGINT_MAX: Final = 2**63 - 1
 _DECIMAL_INT_DIGITS: Final = 26  # DECIMAL(38,12)
 _DECIMAL_SCALE: Final = 12
 _CALENDAR: Final = re.compile(r"^[A-Z][A-Z0-9_]{1,31}$")
-_DATE: Final = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_TIMESTAMP: Final = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-_DECIMAL: Final = re.compile(r"^-?\d{1,26}(\.\d{1,12})?$")
+_DATE: Final = re.compile(r"^\d{4}-\d{2}-\d{2}$", re.ASCII)  # ASCII digits only, as Spark reads them
+_TIMESTAMP: Final = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", re.ASCII)
+_DECIMAL: Final = re.compile(r"^-?\d{1,26}(\.\d{1,12})?$", re.ASCII)
 
 
 @dataclass(frozen=True)

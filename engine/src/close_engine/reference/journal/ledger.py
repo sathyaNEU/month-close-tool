@@ -1,8 +1,9 @@
 """A journaling run over all events, with state from earlier runs (ADR-0015).
 
-- **Corrections and reruns.** Each event is booked once per version. An unchanged event (same row hash as
-  booked) books nothing. A changed one gets the next version: its booked lines are reversed, sides flipped,
-  and new lines booked. An event whose source row is gone is reversed and left empty (voided).
+- **Corrections and reruns.** Each event is booked once per version, and an event given twice is one event (two
+  different events under one id fail the run). An unchanged event (same row hash as booked) books nothing. A
+  changed one gets the next version: its booked lines are reversed, sides flipped, and new lines booked. An
+  event whose source row is gone is reversed and left empty (voided).
 - **Configuration errors.** An event type with a configuration problem fails outright. None of its events
   book in this run, and its state stays as it was, so the next run retries it.
 - **Circuit breaker.** More than ``breaker_bps`` (0.5%) of the run's journaled events in suspense fails the run.
@@ -19,6 +20,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 
 from close_contracts.ids import hash_id
+from close_engine.reference.items import IdentityConflictError
 from close_engine.reference.journal.events import Event
 from close_engine.reference.journal.posting import (
     ConfigError,
@@ -89,9 +91,12 @@ def run(
     updates: dict[str, dict[str, Booked]] = defaultdict(dict)
     failed: dict[str, str] = {}
     counts: Counter[str] = Counter()
-    seen = set()
-    for event in sorted(events, key=lambda e: e.event_id):
-        seen.add(event.event_id)
+    unique: dict[str, Event] = {}
+    for event in events:
+        if unique.setdefault(event.event_id, event) != event:
+            raise IdentityConflictError(f"event {event.event_id} is given twice with different content")
+    seen = set(unique)
+    for event in sorted(unique.values(), key=lambda e: e.event_id):
         if event.event_type in failed:
             continue
         before = prior.get(event.event_id)

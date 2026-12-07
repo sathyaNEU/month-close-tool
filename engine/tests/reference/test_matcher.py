@@ -3,12 +3,13 @@ and timing, on small hand-built match sets."""
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
 
 from close_datagen.world import CALENDARS
+from close_engine.reference.items import IdentityConflictError
 from close_engine.reference.matcher import Result, run
 
 from .kit import DAY, amount, by_source, col, fn, item, key, match_set, rule, s
@@ -277,3 +278,33 @@ def test_items_without_a_group_key_or_amount_stay_out_of_aggregates() -> None:
         item("b2", 0, reference="G", reference_2="K"),  # no amount
     ]
     assert _run(rules, *items).groups == []
+
+
+def test_an_item_given_twice_is_one_member_and_a_changed_copy_is_refused() -> None:
+    exact = [rule("exact", "1:1", [key(), amount()])]
+    r = _run(exact, item("a1", 100, reference="R"), item("a1", 100, reference="R"), item("b1", 100, reference="R"))
+    assert sorted(r.members) == ["a1", "b1"]
+    assert _groups(r) == [("automatic", "active", ("a1", "b1"), False)]
+    with pytest.raises(IdentityConflictError, match="a1"):
+        _run(exact, item("a1", 100, reference="R"), item("a1", 90, reference="R"))
+
+
+def test_a_timing_rule_leaves_open_an_item_its_calendar_does_not_cover() -> None:
+    timing = [
+        {
+            "rule_id": "in_transit",
+            "role": "b",
+            "when": fn("eq", col("b.text_1"), s("wire")),
+            "expected_clear_business_days": 2,
+            "calendar": "US_FED",
+        }
+    ]
+    items = [
+        item("b1", 55, text_1="wire"),
+        item("b2", 7, text_1="wire", transaction_date=date(2100, 12, 30)),  # clears after the calendar ends
+        item("b3", 7, text_1="wire", transaction_date=date(1999, 12, 31)),  # before it starts
+    ]
+    ms = match_set([rule("exact", "1:1", [key(), amount()])], timing_rules=timing)
+    r = run(ms, by_source(*items), run_id="r", calendars=CALENDARS, as_of=DAY)
+    assert r.status == {"b1": "in_transit", "b2": "open", "b3": "open"}
+    assert r.metrics["in_transit"] == {"in_transit": 1}

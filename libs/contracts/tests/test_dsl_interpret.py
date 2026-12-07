@@ -60,6 +60,12 @@ VECTORS: list[tuple[dict[str, Any], Any]] = [
     (fn("concat", s("a"), s("b"), s("c")), "abc"),
     (fn("contains", s("abc"), s("")), True),
     (fn("cast_string", lit("1.5", "decimal")), "1.500000000000"),
+    (fn("cast_string", lit("10000000000000000", "decimal")), "10000000000000000.000000000000"),
+    (  # DECIMAL(38,12)'s largest value: 38 digits, past Python's default 28
+        fn("cast_string", lit("99999999999999999999999999.999999999999", "decimal")),
+        "99999999999999999999999999.999999999999",
+    ),
+    (fn("cast_string", lit("-0.00", "decimal")), "0.000000000000"),  # Spark (Java) has no negative zero
     (fn("cast_string", lit(True, "boolean")), "true"),
     (fn("cast_string", lit("2026-01-02", "date")), "2026-01-02"),
     (fn("abs_diff", n(-5), n(7)), 12),
@@ -70,6 +76,14 @@ VECTORS: list[tuple[dict[str, Any], Any]] = [
     (fn("to_minor_units", fn("parse_decimal_comma", s("100,")), s("GBP")), 10000),
     (fn("to_minor_units", fn("parse_decimal", s("-0.07")), s("USD")), -7),
     (fn("to_minor_units", fn("parse_decimal", s("125")), s("JPY")), 125),
+    (  # 31 digits: exact, not rounded to 28
+        fn("parse_implied_decimals", s("1234567890123456789012345678901"), n(12)),
+        Decimal("1234567890123456789.012345678901"),
+    ),
+    (
+        fn("parse_decimal", s("99999999999999999999999999.999999999999")),
+        Decimal("99999999999999999999999999.999999999999"),
+    ),
     (fn("currency_exponent", s("JPY")), 0),
     (fn("to_date", s("990131"), s("yyMMdd")), date(2099, 1, 31)),  # Spark: yy is 2000-2099
     (fn("to_date", s("30.09.2026"), s("dd.MM.yyyy")), date(2026, 9, 30)),
@@ -109,6 +123,18 @@ ERRORS: list[dict[str, Any]] = [
     fn("to_date", s("2026-9-3"), s("yyyy-MM-dd")),  # fixed-width fields, as Spark requires
     fn("bps_of", n(100), n(-1)),
     fn("business_days_between", lit("2026-10-09", "date"), lit("2026-10-13", "date"), s("TARGET2")),
+    # a date outside the business calendar's range (2000-01-03 to 2100-12-31)
+    fn("business_days_between", lit("1999-12-31", "date"), lit("2026-10-13", "date"), s("US_FED")),
+    fn("business_days_between", lit("2026-10-09", "date"), lit("2101-01-03", "date"), s("US_FED")),
+    # an extra decimal place stays an error past Python's default 28 digits
+    fn("to_minor_units", fn("parse_decimal", s("12345678901234567.000000000001")), s("USD")),
+    # Spark parses ASCII digits only (here Arabic-Indic and full-width ones)
+    fn("to_date", s("\uff12\uff10\uff12\uff16-09-30"), s("yyyy-MM-dd")),
+    fn("to_timestamp", s("\uff12\uff10\uff12\uff16-09-30T23:59:59Z"), s("yyyy-MM-dd'T'HH:mm:ss'Z'")),
+    fn("parse_bigint", s("\u0661\u0662")),
+    fn("parse_decimal", s("\u0661\u0662.\u0665")),
+    fn("parse_decimal_comma", s("\uff11,\uff15")),
+    fn("parse_implied_decimals", s("\u0661\u0662\u0663"), n(2)),
 ]
 
 OVERFLOW: list[tuple[dict[str, Any], int]] = [
@@ -161,6 +187,15 @@ def test_rows_supply_column_values() -> None:
     assert run(fn("gt", lit("1.5", "decimal"), lit("1.25", "decimal"))) is True
     assert run(fn("eq", lit("2026-01-01", "date"), lit("2026-01-01", "date"))) is True
     assert isinstance(run(fn("parse_decimal", s("1.10"))), Decimal)
+
+
+def test_a_decimal_outside_decimal_38_12_rejects_the_row() -> None:
+    as_text = fn("cast_string", col("x"))
+    schema = {"x": T.DECIMAL}
+    assert run(as_text, {"x": Decimal("-0E-12")}, schema) == "0.000000000000"
+    for bad in (Decimal("1E+26"), Decimal("-123456789012345678901234567"), Decimal("1.0000000000001")):
+        with pytest.raises(DslEvalError):
+            run(as_text, {"x": bad}, schema)
 
 
 @pytest.mark.parametrize(("expr", "value"), OVERFLOW)

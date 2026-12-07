@@ -2,7 +2,8 @@
 
 **Rules.** A rule sees the event's fields, its ``event_type``, and the policy switches (``policy_*``) for the
 event's program. Every definition that covers the event type and whose condition holds contributes its lines
-whose own condition holds. A zero amount writes no line.
+whose own condition holds. A zero amount writes no line. A line's description is its template's description,
+or the definition's name when the template has none or it comes out null (``description`` is NOT NULL).
 
 **Data problems go to suspense**, recording the intended account (or the mapping key that found no account)
 and the reason:
@@ -19,7 +20,8 @@ A negative amount keeps its economic effect: it posts the absolute amount on the
 
 **FX (D9).** Each line is converted to the entity's functional currency at the daily spot rate of the accounting
 date, exactly, then rounded half-even. The residual goes on one rounding line per event, to the chart's FX
-rounding account. A missing rate is a :class:`ReferenceDataError`, which fails the run.
+rounding account. A missing rate, or a currency missing from ``ref.currencies`` (so its minor unit is unknown),
+is a :class:`ReferenceDataError`, which fails the run.
 
 **Periods.** An event dated in a closed period posts to the first open period after it, flagged as a
 prior-period adjustment with its original period. A period with no status is open.
@@ -30,7 +32,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import ROUND_HALF_EVEN, Decimal
+from decimal import Decimal, Inexact, localcontext
 from typing import Any
 
 from close_contracts.config.accounting_policy import AccountingPolicy
@@ -46,6 +48,7 @@ from close_contracts.config.journaling import (
 )
 from close_contracts.dsl import DslType, Ir, evaluate, typecheck
 from close_contracts.ids import hash_id
+from close_contracts.money import round_half_even
 from close_engine.reference.journal.events import Event
 
 
@@ -260,9 +263,10 @@ def _drafts(
                 v = evaluate(ir, row)
                 dims[name] = None if v is None else str(v)
             dim_tuple = tuple(sorted((k, v) for k, v in dims.items() if v is not None))
-            text = evaluate(rule.description, row) if rule.description is not None else d.definition.name
+            text = evaluate(rule.description, row) if rule.description is not None else None
+            description = d.definition.name if text is None else str(text)
             draft = _Draft(
-                d.definition.definition_id, rule.template.line_id, rule.template.side, value, "", dim_tuple, str(text)
+                d.definition.definition_id, rule.template.line_id, rule.template.side, value, "", dim_tuple, description
             )
             code, intended = _resolve(config, rule, row)
             if code is None:
@@ -291,9 +295,19 @@ def _functional(
     if found is None:
         raise ReferenceDataError(f"no daily_spot rate for {day} {currency}->{functional}")
     rate, version = found
-    shift = Decimal(10) ** (ref.exponents.get(functional, 2) - ref.exponents.get(currency, 2))
-    value = (Decimal(amount) * rate * shift).quantize(Decimal(1), rounding=ROUND_HALF_EVEN)
-    return int(value), rate, version
+    shift = _exponent(ref, functional) - _exponent(ref, currency)
+    with localcontext() as ctx:  # exact, as close_contracts.money.convert_minor: never Python's 28 digits
+        ctx.prec = 60  # a BIGINT amount times a DECIMAL(19,12) rate, with room for the shift
+        ctx.traps[Inexact] = True
+        exact = Decimal(amount) * rate * Decimal(1).scaleb(shift)
+    return round_half_even(exact), rate, version
+
+
+def _exponent(ref: ReferenceData, currency: str) -> int:
+    found = ref.exponents.get(currency)
+    if found is None:
+        raise ReferenceDataError(f"{currency} is not in ref.currencies, so its minor unit is unknown")
+    return found
 
 
 def _period(ref: ReferenceData, entity: str, day: date) -> tuple[str, bool, str | None]:

@@ -12,13 +12,14 @@ from pyspark.sql.types import StructType
 
 from close_contracts.resolver import PathTableResolver
 from close_contracts.table_schemas import ALL_TABLES, REGISTRY, TableSchema
-from close_contracts.tables import Tables
+from close_contracts.tables import LogicalTable, Tables
 from close_engine.io.fence import CLAIMS_DDL
 from close_engine.io.manifest import MANIFEST_DDL
-from close_engine.io.migrations import Migration, load, split_statements, tables_in
+from close_engine.io.migrations import Migration, MigrationError, load, split_statements, tables_in
 from close_engine.io.sql import run_ddl
 from close_engine.io.tables import delta_table, read_table, save
-from close_engine.jobs.ddl_apply import applied_checksums, apply_all
+from close_engine.jobs import ddl_apply
+from close_engine.jobs.ddl_apply import applied_checksums, apply_all, apply_one
 from close_engine.jobs.smoke import build_rows
 from close_engine.runctx import RunContext
 
@@ -105,6 +106,46 @@ def test_an_edited_migration_is_refused(spark: SparkSession, tmp_path: Path) -> 
     )
     outcome = apply_all(spark, resolver, ctx)
     assert outcome == {"ok": False, "changed": [1], "unknown": [], "applied": []}
+
+
+def _columns(spark: SparkSession, resolver: PathTableResolver, table: LogicalTable) -> list[tuple[str, str, bool]]:
+    return [(f.name, f.dataType.simpleString(), f.nullable) for f in read_table(spark, resolver, table).schema.fields]
+
+
+def test_a_crash_between_add_columns_and_its_record_is_completed_by_the_next_run(
+    spark: SparkSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    resolver = PathTableResolver(lake_root=tmp_path.as_uri())
+    migrations = load()
+    v008 = next(m for m in migrations if m.version == 8)  # ALTER TABLE ... ADD COLUMNS, as is V009
+    monkeypatch.setattr(ddl_apply, "load", lambda: [m for m in migrations if m.version < 8])
+    assert apply_all(spark, resolver, _ctx(tmp_path))["ok"]
+    for statement in v008.statements:  # the crashed run altered the table but never recorded V008
+        run_ddl(spark, statement, resolver, **tables_in(statement))
+    monkeypatch.setattr(ddl_apply, "load", lambda: migrations)
+    outcome = apply_all(spark, resolver, _ctx(tmp_path, "ddl-retry"))
+    assert outcome["ok"], outcome
+    assert outcome["applied"] == [m.version for m in migrations if m.version >= 8]
+    for table in (Tables.LEDGER_JOURNAL_LINES, Tables.LEDGER_GL_ROLLUP_LINES):
+        wanted = [(c.name, c.type, c.nullable) for c in REGISTRY[table].columns]
+        assert _columns(spark, resolver, table) == wanted
+    assert apply_all(spark, resolver, _ctx(tmp_path, "ddl-again"))["applied"] == []
+
+
+def test_add_columns_over_a_table_changed_outside_the_migrations_is_refused(
+    spark: SparkSession, tmp_path: Path
+) -> None:
+    resolver = PathTableResolver(lake_root=tmp_path.as_uri())
+    migrations = load()
+    create = next(
+        st for m in migrations for st in m.statements if st.startswith("CREATE") and "{ledger__gl_rollup_lines}" in st
+    )
+    run_ddl(spark, create, resolver, **tables_in(create))
+    by_hand = "ALTER TABLE {ledger__gl_rollup_lines} ADD COLUMNS (functional_debit_minor INT)"  # V009 says BIGINT
+    run_ddl(spark, by_hand, resolver, **tables_in(by_hand))
+    v009 = next(m for m in migrations if m.version == 9)
+    with pytest.raises(MigrationError, match="functional_debit_minor"):
+        apply_one(spark, resolver, v009, _ctx(tmp_path))
 
 
 def test_v001_keeps_the_stage_1_tables_identical(

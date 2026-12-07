@@ -4,22 +4,35 @@ Stage 3 compiles the same IR to Spark Columns, and a differential test holds the
 wherever Spark and Python could differ this module follows Spark (ANSI mode): ``trim`` removes spaces
 only, ``substring`` uses Spark's 1-based rules, ``regex_extract`` returns an empty string when nothing
 matches, a two-digit year ``yy`` means 2000 to 2099, integer overflow is an error, and
-``cast_string`` of a decimal keeps all 12 decimal places. Anything the input cannot support (a bad
-number, an impossible date, lost precision) raises :class:`DslEvalError`, which a mapping treats as a
-rejected row.
+``cast_string`` of a decimal keeps all 12 decimal places (and, as in Java, there is no negative zero).
+Text parses take ASCII digits only, as Spark's casts do. Decimal work is exact to DECIMAL(38,12), not
+Python's default 28 digits. Anything the input cannot support (a bad number, an impossible date, a date
+outside the business calendar's range, lost precision) raises :class:`DslEvalError`, which a mapping
+treats as a rejected row.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import (
+    ROUND_HALF_EVEN,
+    Context,
+    Decimal,
+    DecimalException,
+    DivisionByZero,
+    Inexact,
+    InvalidOperation,
+    Overflow,
+    localcontext,
+)
 from functools import cache
 from string import ascii_lowercase, digits
 from typing import Any, Final
 
-from close_contracts.calendar import BusinessCalendar
+from close_contracts.calendar import BusinessCalendar, CalendarRangeError
 from close_contracts.dsl import regex
 from close_contracts.dsl.ir import Ir, IrCall, IrCol, IrLit, Value
 from close_contracts.money import MoneyError
@@ -29,6 +42,9 @@ BIGINT_MIN: Final = -(2**63)
 BIGINT_MAX: Final = 2**63 - 1
 _KEEP: Final = frozenset(ascii_lowercase + digits)
 _SCALE: Final = Decimal("1e-12")
+_DECIMAL_LIMIT: Final = Decimal("1e26")  # DECIMAL(38,12) holds 26 integer digits
+# Room for any DECIMAL(38,12) value and its scaling; a result that would still round is an error, not a guess.
+_EXACT: Final = Context(prec=80, rounding=ROUND_HALF_EVEN, traps=[InvalidOperation, DivisionByZero, Overflow, Inexact])
 
 
 class DslEvalError(ValueError):
@@ -60,7 +76,10 @@ class _Eval:
             code = str(args[2])
             if code not in self.calendars:
                 raise DslEvalError(f"calendar {code} is not loaded")
-            return self.calendars[code].business_days_between(args[0], args[1])  # type: ignore[arg-type]
+            try:
+                return self.calendars[code].business_days_between(args[0], args[1])  # type: ignore[arg-type]
+            except CalendarRangeError as exc:  # a date the calendar does not cover is bad input for this row
+                raise DslEvalError(str(exc)) from exc
         return _STRICT[ir.fn](*args)
 
 
@@ -149,28 +168,43 @@ def _split_part(text: str, delimiter: str, part: int) -> str:
     return parts[part - 1] if part <= len(parts) else ""
 
 
+@contextmanager
+def _exact() -> Iterator[None]:
+    """Decimal arithmetic that never rounds silently: a digit it would lose is an input error."""
+    try:
+        with localcontext(_EXACT):
+            yield
+    except DecimalException as exc:
+        raise DslEvalError(f"the decimal does not fit DECIMAL(38,12) exactly ({type(exc).__name__})") from exc
+
+
+def _fit(value: Decimal) -> Decimal:
+    if not value.is_finite() or value.copy_abs() >= _DECIMAL_LIMIT:
+        raise DslEvalError("the amount does not fit DECIMAL(38,12)")
+    return value
+
+
 def _cast_string(value: Value) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, Decimal):
-        return format(value.quantize(_SCALE), "f")
+        with _exact():
+            fixed = _fit(value).quantize(_SCALE)
+        return format(fixed.copy_abs() if fixed.is_zero() else fixed, "f")  # Java has no negative zero
     if isinstance(value, date):
         return value.isoformat()
     return str(value)
 
 
 def _parse(pattern: str, text: str, what: str) -> re.Match[str]:
-    m = re.fullmatch(pattern, text)
+    m = re.fullmatch(pattern, text, re.ASCII)  # \d is 0-9 only, as in Spark's casts
     if m is None:
         raise DslEvalError(f"{text!r} is not {what}")
     return m
 
 
 def _decimal(text: str) -> Decimal:
-    value = Decimal(text)
-    if abs(value) >= Decimal(10) ** 26:
-        raise DslEvalError("the amount does not fit DECIMAL(38,12)")
-    return value
+    return _fit(Decimal(text))  # the constructor is exact whatever the context
 
 
 def _parse_decimal(text: str) -> Decimal:
@@ -184,16 +218,20 @@ def _parse_decimal_comma(text: str) -> Decimal:
 
 def _parse_implied(text: str, decimals: int) -> Decimal:
     raw = _parse(r"[+-]?\d{1,38}", text, "an implied-decimal amount").group(0)
-    return _decimal(str(Decimal(raw).scaleb(-decimals)))
+    with _exact():
+        value = Decimal(raw).scaleb(-decimals)
+    return _fit(value)
 
 
 def _to_minor(amount: Decimal, currency: str) -> int:
     try:
-        scaled = amount.scaleb(currency_exponent(currency))
+        exponent = currency_exponent(currency)
     except MoneyError as exc:
         raise DslEvalError(str(exc)) from exc
-    if scaled != scaled.to_integral_value():
-        raise DslEvalError(f"{amount} has more decimals than {currency} allows")
+    with _exact():
+        scaled = _fit(amount).scaleb(exponent)
+        if scaled != scaled.to_integral_value():
+            raise DslEvalError(f"{amount} has more decimals than {currency} allows")
     return _bigint(int(scaled))
 
 

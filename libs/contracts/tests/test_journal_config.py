@@ -64,6 +64,44 @@ def test_event_sources_typecheck_against_landing_tables() -> None:
     assert any(code == "unknown_column" for code, _ in issues)
 
 
+def test_a_lookup_column_cannot_shadow_a_source_column_or_another_lookups() -> None:
+    lookups = [
+        {"alias": "seller", "table": "landing.sellers", "on": {"seller_id": col("seller_id")}},
+        # payout_funding.provider becomes seller_payout_provider, which sellers.payout_provider already is
+        {
+            "alias": "seller_payout",
+            "table": "landing.payout_funding",
+            "on": {"provider": col("provider"), "funding_id": col("batch_id")},
+        },
+        {"alias": "batch", "table": "landing.stripe_payouts", "on": {"id": col("batch_id")}},  # batch_id is ours
+    ]
+    spec = {
+        "type_id": "test_payout_line",
+        "event_type": "PAYOUT_LINE",
+        "description": "a payout line",
+        "amounts": ["amount"],
+        "sources": [
+            {
+                "source_id": "payout_items",
+                "landing_table": "landing.payout_items",
+                "lookups": lookups,
+                "mapping": {
+                    "entity_id": col("entity_id"),
+                    "currency": col("currency"),
+                    "accounting_date": fn("date_of", col("created_at")),
+                },
+            }
+        ],
+    }
+    issues = [(i.code, i.path) for i in event_type_issues(EventType.model_validate(spec))]
+    assert issues == [
+        ("lookup_column_collision", "/sources/0/lookups/1/alias"),
+        ("lookup_column_collision", "/sources/0/lookups/2/alias"),
+    ]
+    spec["sources"][0]["lookups"] = lookups[:1]  # type: ignore[index]
+    assert event_type_issues(EventType.model_validate(spec)) == []
+
+
 def test_definitions_check_every_covered_event_type_and_every_reference() -> None:
     types = {e.event_type: e for e in sample.SAMPLE_EVENT_TYPES}
     spec = sample.SAMPLE_DEFINITIONS[0].model_dump(mode="json")

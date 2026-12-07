@@ -89,6 +89,8 @@ INVALID: list[tuple[dict[str, Any], str, str]] = [
     (lit("30/09/2026", "date"), "bad_literal", ""),
     (lit("1.0000000000001", "decimal"), "bad_literal", ""),
     (lit("2026-09-30T24:00:00Z", "timestamp"), "bad_literal", ""),
+    (lit("\u0661\u0662.\u0665", "decimal"), "bad_literal", ""),  # Arabic-Indic digits: Spark reads ASCII digits only
+    (lit("\uff12\uff10\uff12\uff16-09-30T00:00:00Z", "timestamp"), "bad_literal", ""),  # full-width digits
     (lit(1, "string"), "bad_literal", ""),
     (fn("eq", col("a.order_id"), fn("lower", col("a.nope"))), "unknown_column", "/args/1/args/0"),
 ]

@@ -41,6 +41,13 @@ def test_classes_are_ascii_like_java() -> None:
     assert validate(r"^\w+").compile().search("é") is None
 
 
+@pytest.mark.parametrize("pattern", ["a{\u0663}", "a{1,\u0663}", "a{\uff13}"])
+def test_repeat_counts_take_ascii_digits_only(pattern: str) -> None:
+    with pytest.raises(RegexError) as info:  # Java rejects a repeat count in other digits
+        validate(pattern)
+    assert info.value.code == "bad_repeat"
+
+
 def test_a_leading_ignore_case_flag_becomes_a_python_flag() -> None:
     safe = validate(r"(?i)^ref(\d+)")
     assert safe.ignore_case
