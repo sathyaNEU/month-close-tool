@@ -5,9 +5,10 @@ isn't installed), so nothing parses one before these checks pass:
 
 - **The zip** has at most 200 entries and 50 MiB uncompressed in all, and no entry is compressed more than 100 to
   one, which stops zip bombs.
-- **Parsing runs in a subprocess** with a CPU limit, a timeout and, on Linux, a memory limit, so an XML bomb can
-  only take that process down. One workbook is read at a time per app process, and never inside a database
-  transaction, so slow or hostile uploads can't use up the app's memory or its connection pool.
+- **Parsing runs in a subprocess** (:mod:`close_app.journals.xlsx_child`, which imports nothing of the app) with
+  a CPU limit, a timeout and, on Linux, an address-space limit, so an XML bomb can only take that process down.
+  One workbook is read at a time per app process, and never inside a database transaction, so slow or hostile
+  uploads can't use up the app's memory or its connection pool.
 - **Cells.** Only cached values are read. A formula with no cached value (a workbook never calculated) is
   refused. Numbers become exact decimals, so a stored ``0.30000000000000004`` stays visible and the import refuses
   its extra decimals. Dates become ``YYYY-MM-DD``.
@@ -16,15 +17,12 @@ isn't installed), so nothing parses one before these checks pass:
 from __future__ import annotations
 
 import contextlib
-import csv
 import io
 import json
 import subprocess
 import sys
 import threading
 import zipfile
-from datetime import date, datetime
-from decimal import Decimal
 from typing import Final
 
 from close_app.errors import Problem
@@ -77,7 +75,7 @@ def to_csv(data: bytes) -> bytes:
         raise Problem(503, "Another workbook is being read", "retry shortly")
     try:
         done = subprocess.run(
-            [sys.executable, "-m", "close_app.journals.xlsx"],
+            [sys.executable, "-I", "-m", "close_app.journals.xlsx_child"],  # isolated, and nothing of the app
             input=data,
             capture_output=True,
             timeout=TIMEOUT_S,
@@ -95,48 +93,3 @@ def to_csv(data: bytes) -> bytes:
             reason = "the workbook could not be read"
         raise _refuse(reason)
     return done.stdout
-
-
-def _text(value: object) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float):
-        return str(Decimal(str(value)))
-    if isinstance(value, datetime):
-        return value.date().isoformat() if value.time() == datetime.min.time() else value.isoformat()
-    if isinstance(value, date):
-        return value.isoformat()
-    return str(value).strip()
-
-
-def _convert(data: bytes) -> bytes:  # pragma: no cover - runs in the child process; tested through to_csv
-    from openpyxl import load_workbook
-
-    formulas = load_workbook(io.BytesIO(data), read_only=True, data_only=False)
-    values = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-    sheet_f, sheet_v = formulas.worksheets[0], values.worksheets[0]
-    out = io.StringIO()
-    writer = csv.writer(out, lineterminator="\n")
-    for r, (row_f, row_v) in enumerate(zip(sheet_f.iter_rows(), sheet_v.iter_rows(), strict=False), start=1):
-        cells = []
-        for cell_f, cell_v in zip(row_f, row_v, strict=False):
-            if isinstance(cell_f.value, str) and cell_f.value.startswith("=") and cell_v.value is None:
-                raise ValueError(f"row {r}: a formula has no calculated value; open and save the workbook in Excel")
-            cells.append(_text(cell_v.value))
-        while cells and cells[-1] == "":
-            cells.pop()
-        if cells:
-            writer.writerow(cells)
-    return out.getvalue().encode("utf-8")
-
-
-if __name__ == "__main__":  # pragma: no cover - the subprocess entry point
-    try:
-        sys.stdout.buffer.write(_convert(sys.stdin.buffer.read()))
-    except Exception as exc:
-        sys.stderr.write(json.dumps({"error": f"{type(exc).__name__}: {exc}"[:500]}) + "\n")
-        raise SystemExit(3) from None

@@ -31,6 +31,7 @@
   - **Close tasks take turns.** A checklist's task moves run one at a time, so a preparation can't pass its check while what it depends on is being reopened, and two reopens can't deadlock. Found reviewing the pass itself, with a test that races the two.
   - **Still open from that list:** RE2 for regex backtracking (a new package) and, for scale, per-entity audit chains, missing indexes, cached role lookups, purging expired idempotency keys, and paging the unbounded lists (Stage 12).
 - **CI** last ran on `main` on 2026-10-03, and three jobs failed. SeaweedFS's unreadable credentials file was fixed on 2026-12-07. The Docker floor is now 28.0.0, the version on GitHub's runners (it was the Mac's 29). CI and e2e now run on the session branches (`claude/**`) too, and a failed run prints each container's last log lines in the job's log.
+  - On 2026-12-08 e2e passed on the runner, and CI's tests found one more failure: the workbook-parsing child ran out of its 256 MiB address space there (it imported the app and numpy). It now imports neither ([stage-10a-summary.md](stage-10a-summary.md), item 10).
 - **The dev workspace** is the owner's, and its URL is not in this repository.
   - **App `close-dev`, normally stopped:** a running app bills by the hour.
     - `tools/databricks_dev.py verify` starts it for the check and stops it again.

@@ -3,11 +3,14 @@ change an amount, is refused before or while it is read."""
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import io
+import sys
 import zipfile
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -16,7 +19,7 @@ from journalkit import PREPARER, h, open_period, set_up
 from openpyxl import Workbook
 from sqlalchemy import Engine, text
 
-from close_app.journals import xlsx
+from close_app.journals import xlsx, xlsx_child
 
 pytestmark = pytest.mark.pg
 HEADER = ["journal_key", "template_id", "accounting_date", "description", "account", "side", "amount"]
@@ -121,3 +124,20 @@ def test_one_workbook_is_read_at_a_time(
     assert (busy.status_code, busy.json()["title"]) == (503, "Another workbook is being read")
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM journal_imports")).scalar_one() == 0
+
+
+def test_the_parsing_child_reads_a_workbook_well_inside_its_address_space(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The child imported the app (FastAPI, pydantic, SQLAlchemy) and, through openpyxl, numpy, whose OpenBLAS
+    reserves address space for a thread per CPU: it peaked at 247 MiB of its 256 MiB on two rows, and on a GitHub
+    runner it ran out ("SystemError: error return without exception set"). It now reads them within 96 MiB, which
+    Linux enforces (macOS doesn't enforce the limit, so there this only reads the workbook)."""
+    monkeypatch.setattr(xlsx, "MEMORY_LIMIT", 96 * 1024 * 1024)
+    data = workbook([["J1", "sample_standard_journal", "2026-09-10", "Accrual", 5020, "DR", 12.5]])
+    assert xlsx.to_csv(data).decode().splitlines()[-1] == "J1,sample_standard_journal,2026-09-10,Accrual,5020,DR,12.5"
+
+
+def test_the_parsing_child_imports_nothing_of_the_app() -> None:
+    tree = ast.parse(Path(xlsx_child.__file__).read_text(encoding="utf-8"))
+    imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    imported |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+    assert imported - set(sys.stdlib_module_names) == {"openpyxl"}

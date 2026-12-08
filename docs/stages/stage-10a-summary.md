@@ -54,6 +54,9 @@ On 2026-12-07 you set a new goal: a product any company installs from Databricks
 9. **This gate also covers the second fix pass** of 2026-12-08 and the CI changes, because they share its commit.
    - The fixes: the audit head, automatic reversals, period order, close-task dependencies and turns, batch ETags, configurations taking turns, the close gate's checks, and big numbers (journal totals included). The resume note lists them.
    - CI last ran on `main` on 2026-10-03, and three jobs failed. The Docker floor is now 28.0.0, the version on GitHub's runners (it was the Mac's 29); SeaweedFS's unreadable credentials file was already fixed. CI now also runs on the session branches, and a failed run prints each container's log lines in the job's log.
+10. **CI's first runs on GitHub since October** found one more thing, which the gates here hadn't: two workbook-import tests failed on the runner with `SystemError: error return without exception set`.
+    - The workbook is parsed in a child process limited to 256 MiB of address space. The child imported the app (FastAPI, pydantic, SQLAlchemy) and, through openpyxl, numpy, whose OpenBLAS reserves address space for a thread per CPU. It peaked at 247 MiB on a two-row workbook, so a little more on the runner ran it out.
+    - The child is now its own module, importing only the standard library and openpyxl, with numpy kept out. It peaks at about 45 MiB, so the limit is left for the workbook. Two tests keep it so: it reads a workbook within 96 MiB, and it imports nothing of the app.
 
 ## Where the build differs from the plan
 
