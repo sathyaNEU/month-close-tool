@@ -99,7 +99,7 @@ def test_the_batch_etag_changes_with_its_members(client: TestClient, ready: None
     assert seen["etag"] != batch["etag"]  # adding a member changes it
     edited = client.put(
         f"/api/v1/journals/{member['journal_id']}",
-        json=body(("5020", "DR", 90_000_000), ("2410", "CR", 90_000_000)),
+        json=body(("5020", "DR", 4_000_000), ("2410", "CR", 4_000_000)),  # 123.45 becomes 40,000.00
         headers=h(PREPARER, get(client, member)["etag"]),
     )
     assert edited.status_code == 200, edited.text
@@ -186,7 +186,9 @@ def test_a_batch_holds_no_more_journals_than_one_posting_run_takes(
     monkeypatch.setattr(batches, "MAX_MEMBERS", 2)
     batch = new_batch(client)
     for _ in range(2):
-        assert add(client, batch, create(client)).status_code == 200
+        added = add(client, batch, create(client))
+        assert added.status_code == 200
+        batch = added.json()  # adding a member changes the batch's ETag
     full = add(client, batch, create(client))
     assert (full.status_code, full.json()["title"]) == (422, "The batch is full")
 

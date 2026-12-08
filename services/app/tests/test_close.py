@@ -348,8 +348,8 @@ def test_generating_is_refused_without_a_calendar_or_a_checklist(
     assert (no_days.status_code, no_days.json()["title"]) == (422, "The calendar doesn't cover the due dates")
     no_code = generate(client, entity="UK01")  # no calendar code for UK01
     assert (no_code.status_code, no_code.json()["title"]) == (422, "The entity has no business calendar")
-    assert move_period(client, "close", "2026-10").status_code == 200
-    closed = generate(client, "2026-10")
+    open_period(engine, period="2026-08", status="closed")  # closed before anyone generated its checklist
+    closed = generate(client, "2026-08")
     assert (closed.status_code, closed.json()["title"]) == (409, "The period is closed")
     with engine.begin() as tx:
         tx.execute(text("UPDATE config_versions SET status = 'retired' WHERE kind = 'close_checklist'"))

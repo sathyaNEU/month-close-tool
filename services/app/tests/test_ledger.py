@@ -216,6 +216,13 @@ def test_a_run_waits_for_the_previous_one_to_be_settled_not_only_for_the_lease(
 def test_a_period_cannot_close_while_a_run_is_in_progress(
     client: TestClient, engine: Engine, ctx: AppContext, fake: FakeComputeBackend, relay: Relay, ready: None
 ) -> None:
+    with engine.begin() as tx:  # periods close in order: July and August first
+        tx.execute(
+            text(
+                "UPDATE accounting_periods SET status = 'closed', closed_by = 'seed', closed_at = clock_timestamp() "
+                "WHERE entity_id = 'US01' AND period IN ('2026-07', '2026-08')"
+            )
+        )
     run = start(client).json()
     period = client.get(f"/api/v1/periods/US01/{PERIOD}", headers=h(CONTROLLER)).json()
     refused = client.post(f"/api/v1/periods/US01/{PERIOD}:close", headers=h(CONTROLLER, period["etag"]))
