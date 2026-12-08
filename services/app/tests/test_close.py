@@ -51,6 +51,7 @@ from close_app import configs
 from close_app.close import checklists, gate
 from close_app.context import SCHEMA_HEAD
 from close_app.errors import Problem
+from close_app.identity import Principal
 from close_app.journals import tasks as journal_tasks
 from close_contracts.config.close import CloseChecklist, CloseTask, TaskReminders
 from close_contracts.config.envelope import ConfigKind, spec_hash
@@ -471,6 +472,41 @@ def test_reopening_a_task_reopens_the_tasks_that_depend_on_it(client: TestClient
     done(client, "settled", "reopen", CONTROLLER, reason="a late carrier invoice")
     assert client.get(f"{TASKS}/accrual", headers=h(AUDITOR)).json()["status"] == "open"
     assert act(client, "accrual", "review", APPROVER_2).status_code == 409  # nothing prepared to review
+
+
+def test_a_preparation_waits_for_a_reopen_of_what_it_depends_on(
+    client: TestClient, engine: Engine, ready: None
+) -> None:
+    """The preparer read settled as done while the controller was reopening it, so the accrual was prepared on
+    journals no longer settled, and nothing reopened it (the reopen found it still open). A checklist's moves take
+    turns now: the preparation waits for the reopen to commit, then finds settled open."""
+    assert generate(client).status_code == 201
+    assert done(client, "settled", "check", PREPARER)["status"] == "done"
+    controller = Principal(CONTROLLER, "c@x", "c", frozenset({"US01"}))
+    preparer = Principal(PREPARER, "p@x", "p", frozenset({"US01"}))
+    reopened = threading.Event()
+
+    def reopen_settled() -> None:
+        with engine.begin() as tx:
+            checklists.reopen(tx, "US01", PERIOD, "settled", p=controller, reason="a late invoice", request_id=None)
+            reopened.set()
+            time.sleep(0.5)  # the preparation waits for its turn here; it used to pass its check now
+
+    def prepare_accrual() -> None:
+        with engine.begin() as tx:
+            checklists.prepare(tx, "US01", PERIOD, "accrual", p=preparer, note=None, request_id=None)
+
+    first = threading.Thread(target=reopen_settled)
+    first.start()
+    assert reopened.wait(10)
+    with pytest.raises(Problem) as refused:
+        prepare_accrual()
+    first.join(10)
+    assert (refused.value.status, refused.value.title) == (409, "The tasks it depends on aren't done")
+    statuses = [
+        client.get(f"{TASKS}/{task_id}", headers=h(AUDITOR)).json()["status"] for task_id in ("settled", "accrual")
+    ]
+    assert statuses == ["open", "open"]
 
 
 def test_reminders_go_once_a_day_to_whoever_a_task_waits_on(client: TestClient, engine: Engine, ready: None) -> None:

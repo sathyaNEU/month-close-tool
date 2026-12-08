@@ -14,8 +14,10 @@
   - **The controller** reassigns a task that isn't done, or reopens one with a reason.
   - **Reopening reaches downstream.** When a task goes back to open (reopened, sent back, or its check failing),
     every task that depends on it, directly or through others, and has moved on is reopened too: work prepared or
-    signed off on an input that is being redone isn't done. Dependents are locked in checklist order, and
-    dependencies only run one way, so two reopens can't deadlock.
+    signed off on an input that is being redone isn't done.
+  - **Moves take turns.** A checklist's task moves run one at a time (an advisory lock), so a move never acts
+    on a dependency another move is changing (a preparation can't pass its check while what it depends on is
+    being reopened), and two moves never deadlock.
   - **Assignment.** Acting on a task assigned to someone else is a 409, never a 403, because the role allows it.
 - **Periods.** Tasks move only while their period takes entries (open or soft-closed), read ``FOR SHARE``, so a
   close can't interleave with a task move.
@@ -53,6 +55,9 @@ _TASKS: Final = text("SELECT * FROM close_tasks WHERE entity_id = :e AND period 
 _TASK: Final = text("SELECT * FROM close_tasks WHERE entity_id = :e AND period = :p AND task_id = :t")
 _TASK_LOCKED: Final = text("SELECT * FROM close_tasks WHERE entity_id = :e AND period = :p AND task_id = :t FOR UPDATE")
 _PERIOD_SHARE: Final = text("SELECT * FROM accounting_periods WHERE entity_id = :e AND period = :p FOR SHARE")
+_MOVES_TAKE_TURNS: Final = text(  # one checklist's task moves, one at a time (see the module notes)
+    "SELECT pg_advisory_xact_lock(hashtextextended('close.task_moves:' || :e || ':' || :p, 0))"
+)
 _INSERT_CHECKLIST: Final = text(
     "INSERT INTO close_checklists (entity_id, period, checklist_id, checklist_version, calendar_code, "
     "calendar_version, escalate_after_days, generated_by) VALUES (:e, :p, :c, :v, :cal, :calv, :esc, :by) "
@@ -193,6 +198,12 @@ def _period(tx: Connection, entity_id: str, period: str) -> RowMapping:
     if row["status"] not in store.TAKES_MANUAL:
         raise Problem(409, f"The period is {row['status']}", f"{entity_id} {period}", kind="conflict")
     return row
+
+
+def _turn(tx: Connection, entity_id: str, period: str) -> RowMapping:
+    """A task move's turn on its checklist, taken before anything is read, then the period (:func:`_period`)."""
+    tx.execute(_MOVES_TAKE_TURNS, {"e": entity_id, "p": period})
+    return _period(tx, entity_id, period)
 
 
 def _event(
@@ -347,7 +358,7 @@ def _reopen_downstream(tx: Connection, row: RowMapping, actor: str, request_id: 
 def prepare(
     tx: Connection, entity_id: str, period: str, task_id: str, *, p: Principal, note: str | None, request_id: str | None
 ) -> RowMapping:
-    _period(tx, entity_id, period)
+    _turn(tx, entity_id, period)
     row = task(tx, entity_id, period, task_id, lock=True)
     if row["check_name"] is not None:
         raise _conflict("An automatic task is completed by its check", f"run the {row['check_name']} check")
@@ -388,7 +399,7 @@ def record_check(
 ) -> RowMapping:
     """Record a check that read its data from ``checked_at``. Passing completes the task (or readies it for its
     reviewer, who must review it again); failing leaves it open."""
-    _period(tx, entity_id, period)
+    _turn(tx, entity_id, period)
     row = task(tx, entity_id, period, task_id, lock=True)
     if row["check_name"] is None:
         raise _conflict("A manual task is prepared by its preparer, not checked")
@@ -413,7 +424,7 @@ def record_check(
 def review(
     tx: Connection, entity_id: str, period: str, task_id: str, *, p: Principal, request_id: str | None
 ) -> RowMapping:
-    _period(tx, entity_id, period)
+    _turn(tx, entity_id, period)
     row = task(tx, entity_id, period, task_id, lock=True)
     _assigned(row, "reviewer", p.user_id)
     if row["status"] != "prepared":
@@ -431,7 +442,7 @@ def review(
 def send_back(
     tx: Connection, entity_id: str, period: str, task_id: str, *, p: Principal, reason: str, request_id: str | None
 ) -> RowMapping:
-    _period(tx, entity_id, period)
+    _turn(tx, entity_id, period)
     row = task(tx, entity_id, period, task_id, lock=True)
     _assigned(row, "reviewer", p.user_id)
     if row["status"] != "prepared":
@@ -447,7 +458,7 @@ def send_back(
 def reopen(
     tx: Connection, entity_id: str, period: str, task_id: str, *, p: Principal, reason: str, request_id: str | None
 ) -> RowMapping:
-    _period(tx, entity_id, period)
+    _turn(tx, entity_id, period)
     row = task(tx, entity_id, period, task_id, lock=True)
     if row["status"] == "open":
         raise _conflict("The task is already open")
@@ -471,7 +482,7 @@ def reassign(
     request_id: str | None,
 ) -> RowMapping:
     """Give a task that isn't done a new preparer, a new reviewer, or both."""
-    _period(tx, entity_id, period)
+    _turn(tx, entity_id, period)
     row = task(tx, entity_id, period, task_id, lock=True)
     if row["status"] == "done":
         raise _conflict("A done task can't be reassigned", "reopen it first")
