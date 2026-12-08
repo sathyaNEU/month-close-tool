@@ -1,5 +1,55 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-08, Stage 10a built and committed; its gate is rerunning on Linux)
+
+- **The owner's decisions on 2026-12-07.**
+  - **The product:** a Databricks App that companies install from Databricks Marketplace into their own workspace, for 10,000+ users, with an enterprise-grade UI.
+  - **Development stays local** to save DBUs. The app on Databricks runs only for checks, and a UI needn't be deployed while it's being built.
+  - **"You own the project end to end."** Claude makes the decisions and records them in the stage reports, and commits and pushes at checkpoints ([CLAUDE.md](../../CLAUDE.md) rule 4).
+  - **Still the owner's, asked on 2026-12-07 and not yet answered:**
+    - the packages for the UI (rule 3);
+    - whether to keep stopping at every gate for sign-off.
+- **Stage 10 is re-scoped** into four parts, each with its own gate ([stage-10-plan.md](stage-10-plan.md)):
+  - 10a: the app and Lakebase;
+  - 10b: the engine on serverless jobs and Unity Catalog;
+  - 10c: the read path on a SQL warehouse;
+  - 10d: install, packaging, CI/CD and a second workspace.
+- **10a is built** in commit 2829a42 ([stage-10a-summary.md](stage-10a-summary.md), [ADR-0021](../adr/0021-the-app-and-lakebase-on-databricks.md)). The app runs on the dev workspace on Lakebase Autoscaling with no passwords, and the local role design holds there.
+- **Gate 10a.** Its first run in this cloud session's Linux container found two more Mac assumptions, both now fixed:
+  - `make bootstrap` needed Homebrew;
+  - the emulator's SDK tests read a workspace from the shell.
+
+  The first was the fault-marker folder, fixed on 2026-12-07. The gate is rerunning, and its report is `stage-10a-report.md`.
+- **The dev workspace** is the owner's, and its URL is not in this repository.
+  - **App `close-dev`, normally stopped:** a running app bills by the hour.
+    - `tools/databricks_dev.py verify` starts it for the check and stops it again.
+    - `start` and `stop` start and stop it.
+    - `deploy` redeploys.
+  - **Also on the workspace:**
+    - the Lakebase project `close-dev`, which suspends after 5 idle minutes;
+    - the migration job `close-dev-migrate`;
+    - the Unity Catalog schema `workspace.close_dev`;
+    - a small serverless SQL warehouse, which stops after 10 idle minutes.
+  - **From a cloud session:** the owner's token is a network secret on the session's environment, and the proxy adds it.
+    - Set `DATABRICKS_HOST` to the workspace URL, `DATABRICKS_TOKEN=proxy-injected` and `REQUESTS_CA_BUNDLE=/root/.ccr/ca-bundle.crt`.
+    - Never put a token in the chat or in a file.
+- **In this cloud container:**
+  - **Images that trust the proxy.** Tier 4 and the gates need images that trust the session's TLS-inspecting proxy. Build two local images, each `FROM` a pinned image, with `/root/.ccr/ca-bundle.crt` copied in and `SSL_CERT_FILE` pointing at it:
+    - `close-python-ca:local`, from the Dockerfiles' pinned Python image;
+    - `close-trivy-ca:local`, from the Makefile's pinned trivy image.
+  - **Running with them.** Set `BUILD_FLAGS="--build-arg PYTHON_IMAGE=close-python-ca:local"`, `TRIVY_IMAGE=close-trivy-ca:local`, and `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` to the bundle.
+  - **uv.** The container's `uv` can be older than the project's floor: `python3 -m pip install --user --upgrade "uv>=0.12,<0.13"`.
+  - **Gates.** A full gate takes about 2.5 hours here, so run it detached.
+  - **Restarts.** The container can restart without warning. Files survive, but dockerd, the test Postgres and background runs stop. Start dockerd by hand again.
+- **Next, once the owner answers:**
+  1. Stage 9, the enterprise UI, built and tested locally;
+  2. 8c, account reconciliations;
+  3. 10b to 10d, in short sessions on the workspace;
+  4. Stage 11, hardening: security, disaster recovery and audit evidence;
+  5. Stage 12, scale.
+
+  The "found, not fixed" list of 2026-12-07, below, is still open.
+
 ## Progress checkpoint (2026-12-07, a review-and-fix pass; the owner's new goal; nothing committed yet)
 
 - **The owner's new goal.** The tool is to become a product any company can adopt: a Databricks App that customers install from Databricks Marketplace and run in their own workspace, built for 10,000+ users, with an enterprise-grade UI. The owner is opening a Databricks account so that cloud sessions can develop against a real workspace. What comes next is the owner's choice: 8c as planned, Stage 9 (the UI), or Stage 10 (Databricks wiring).

@@ -37,6 +37,10 @@ On 2026-12-07 you set a new goal: a product any company installs from Databricks
    - On a Mac nothing changes.
 4. **The cloud container's `uv` was older than the project's floor** (0.11.32 against 0.12.0). It is upgraded in the container only.
 5. **The job's libraries took a `.gitignore`.** `uv build` leaves one in the wheels folder, and the job passed every file there as a library. It now passes wheels only, with a test.
+6. **The first gate on Linux.** The gates were calibrated on your Mac; this one ran in the cloud session's Linux container, and three things assumed a Mac.
+   - **Homebrew.** `make bootstrap` installed its tools with `brew`, so it failed where there is none. Now it uses Homebrew when there is one; elsewhere uv and Java 21 come from the system's package manager, and `check-versions` verifies them, as before. The bootstrap fingerprint says which case it saw.
+   - **The fault markers.** The end-to-end suite's fault switches are files in a shared folder. On Linux the jobs container's user couldn't write them, which failed 21 tests. The folder is now writable by every container (`1777`). On the Mac, Docker Desktop's file sharing already allowed it, which is why these tests passed in every earlier gate.
+   - **A workspace in the shell.** The emulator's SDK tests read `DATABRICKS_HOST` and `DATABRICKS_TOKEN` from the shell; the gate sets them for its last step. Two tests then had a token and a client secret at once, and the SDK refused them. Every variable the SDK reads is now cleared for these tests, so they behave the same in any shell and can never reach a real workspace. This would have hit anyone with the Databricks CLI set up.
 
 ## Where the build differs from the plan
 
@@ -50,8 +54,9 @@ On 2026-12-07 you set a new goal: a product any company installs from Databricks
 2. **Check two things in your browser.** Open the app at `/api/v1/whoami`:
    - it should show your identity from the Apps headers, and `platform_admin` at `GLOBAL` from the first-admin bootstrap;
    - tell me what `user_id` looks like. ADR-0021 records the real format of `X-Forwarded-User`.
-3. **Commit and push.** This session's permission check refused my commit of the 10a work. It is on disk, uncommitted, until you commit it or tell me to and approve the prompt.
-4. **Costs.**
+3. **Packages for the enterprise UI (Stage 9).** Rule 3 needs your approval for: React and TypeScript, built with Vite; an accessible component library (IBM Carbon or Microsoft Fluent UI); TanStack Table for large grids; Playwright and axe-core for browser and accessibility tests.
+4. **Sign-off at every gate.** You now own decisions through me ("you own the project end to end"). Should I keep stopping at each gate for sign-off, or keep building, with every gate still run, and let you review the reports when convenient?
+5. **Costs.**
    - `close-dev` is stopped between checks, and the hello-world app is deleted.
    - Lakebase scales to zero after 5 idle minutes.
    - The SQL warehouse stops after 10.

@@ -33,11 +33,15 @@ def fingerprint() -> dict[str, object]:
         for line in (REPO / "Brewfile").read_text(encoding="utf-8").splitlines()
         if line.startswith("brew ")
     ]
-    brew_versions = _cmd(["brew", "list", "--versions", *formulae])
+    brew = (
+        sorted(_cmd(["brew", "list", "--versions", *formulae]).splitlines())
+        if shutil.which("brew")
+        else ["not used: no Homebrew here, so bootstrap installs no tools"]
+    )
     packages = _cmd(["uv", "pip", "freeze", "--python", str(REPO / ".venv" / "bin" / "python")])
     secrets_dir = REPO / ".local" / "secrets"
     return {
-        "brew": sorted(brew_versions.splitlines()),
+        "brew": brew,
         "uv_lock_sha256": _sha(REPO / "uv.lock"),
         "venv_packages_sha256": hashlib.sha256(packages.encode()).hexdigest(),
         "secrets": {p.name: _sha(p) for p in sorted(secrets_dir.glob("*"))} if secrets_dir.exists() else {},

@@ -44,7 +44,11 @@ help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
 
 bootstrap: ## Install/verify toolchain, sync the Python env, generate local secrets, install git hooks (idempotent)
-	brew bundle check --file=Brewfile --no-upgrade >/dev/null 2>&1 || brew bundle install --file=Brewfile --no-upgrade
+	@if command -v brew >/dev/null 2>&1; then \
+		brew bundle check --file=Brewfile --no-upgrade >/dev/null 2>&1 || brew bundle install --file=Brewfile --no-upgrade; \
+	else \
+		echo "bootstrap: no Homebrew, so uv and Java 21 come from your package manager; check-versions verifies them"; \
+	fi
 	$(UV) python install 3.12 >/dev/null
 	$(UV) sync --all-packages --locked
 	$(RUN) python tools/gen_local_secrets.py
