@@ -25,6 +25,9 @@ This is a draft. Building starts once you approve the packages (CLAUDE.md rule 3
    - Keyboard first, with visible focus, screen-reader names and announced live updates (a posting run's progress, say).
    - Every page is checked with axe in the browser tests, and any serious or critical finding fails the gate.
 4. **Locales.** Numbers, money and dates go through the browser's `Intl`, which needs no package; money stays in integer minor units until it is displayed. Every string sits in a message catalog from the first page, so translations can come later without touching the screens.
+   - **Money is read exactly.** The API sends amounts as JSON integers in minor units, and a browser's `JSON.parse` rounds any integer above 2**53 - 1 without a word. One journal stays under that (it is a 422 otherwise), but a balance summed over a year can pass it for a large ledger in a currency with small units: 2**53 - 1 minor units of IDR is about USD 5.5 billion. So the UI's API client reads amount fields from their source text into `BigInt`, and formats them with `Intl.NumberFormat`, which takes `BigInt`. A test sends 2**60 and gets every digit back.
+     - `JSON.parse`'s source-text reviver does this without a package. Chrome and Edge have it since 114, Firefox since 135; Safari's support wasn't confirmed on 2026-12-08, so 9a checks it against the browsers we support.
+     - Where a supported browser lacks it, the client reads the amount fields with a small parser of our own, still without a package.
 5. **Security.**
    - A content security policy with no inline scripts.
    - Same origin only.
