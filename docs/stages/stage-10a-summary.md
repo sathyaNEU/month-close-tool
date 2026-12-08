@@ -37,11 +37,17 @@ On 2026-12-07 you set a new goal: a product any company installs from Databricks
    - On a Mac nothing changes.
 4. **The cloud container's `uv` was older than the project's floor** (0.11.32 against 0.12.0). It is upgraded in the container only.
 5. **The job's libraries took a `.gitignore`.** `uv build` leaves one in the wheels folder, and the job passed every file there as a library. It now passes wheels only, with a test.
-6. **The first gate on Linux.** The gates were calibrated on your Mac; this one ran in the cloud session's Linux container, and four things assumed a Mac.
+6. **The first gate on Linux.** The gates were calibrated on your Mac; this one ran in the cloud session's Linux container, and five things assumed a Mac.
+   - **The report's machine.** It read the CPU and memory with macOS commands, so on Linux it would have shown "?" and 0 GiB. It now reads Linux's own sources. Its Git line now also says whether the tree had uncommitted changes when the run started.
    - **The memory watcher.** It read only cgroup v2 files, and this host is on cgroup v1, so it measured nothing. The verdict already fails when nothing was measured, so it couldn't have passed by mistake, but it couldn't pass at all. It now reads v1's equivalent files when Docker reports cgroup v1, with tests for both layouts.
    - **Homebrew.** `make bootstrap` installed its tools with `brew`, so it failed where there is none. Now it uses Homebrew when there is one; elsewhere uv and Java 21 come from the system's package manager, and `check-versions` verifies them, as before. The bootstrap fingerprint says which case it saw.
    - **The fault markers.** The end-to-end suite's fault switches are files in a shared folder. On Linux the jobs container's user couldn't write them, which failed 21 tests. The folder is now writable by every container (`1777`). On the Mac, Docker Desktop's file sharing already allowed it, which is why these tests passed in every earlier gate.
    - **A workspace in the shell.** The emulator's SDK tests read `DATABRICKS_HOST` and `DATABRICKS_TOKEN` from the shell; the gate sets them for its last step. Two tests then had a token and a client secret at once, and the SDK refused them. Every variable the SDK reads is now cleared for these tests, so they behave the same in any shell and can never reach a real workspace. This would have hit anyone with the Databricks CLI set up.
+
+7. **A restart lost a whole gate run, twice.** The cloud container restarted without warning during two runs of this gate, which takes about 2.5 hours here. A run cut short can now be resumed with `make gate-N GATE_RESUME=1`.
+   - It reuses only steps the earlier attempt recorded as finished, and only on the same commit with a clean working tree, then and now; otherwise it refuses.
+   - A step inside a phase that started something (the test databases, the stack, the memory watcher) goes back to that phase's first step, because a restart loses what it started.
+   - The report says the run was resumed and marks every reused step. A restart therefore costs at most one phase, under an hour, instead of the whole run.
 
 ## Where the build differs from the plan
 

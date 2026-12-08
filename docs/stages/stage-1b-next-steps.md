@@ -39,7 +39,7 @@
     - `close-trivy-ca:local`, from the Makefile's pinned trivy image.
   - **Running with them.** Set `BUILD_FLAGS="--build-arg PYTHON_IMAGE=close-python-ca:local"`, `TRIVY_IMAGE=close-trivy-ca:local`, and `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` to the bundle.
   - **uv.** The container's `uv` can be older than the project's floor: `python3 -m pip install --user --upgrade "uv>=0.12,<0.13"`.
-  - **Gates.** A full gate takes about 2.5 hours here, so run it detached.
+  - **Gates.** A full gate takes about 2.5 hours here, so run it detached. Commit first: if a restart cuts the run short, `make gate-N GATE_RESUME=1` resumes it, and it resumes only on the same clean commit.
   - **Restarts.** The container can restart without warning. Files survive, but dockerd, the test Postgres and background runs stop. Start dockerd by hand again.
 - **Next, once the owner answers:**
   1. Stage 9, the enterprise UI, built and tested locally;

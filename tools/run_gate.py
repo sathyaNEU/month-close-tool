@@ -3,12 +3,20 @@
 Every step runs even if an earlier one fails, so the report always shows the full picture; the gate
 passes only if every step and every criterion passes. Logs are kept under .local/gate/stage-N/.
 An optional hand-written summary (docs/stages/stage-N-summary.md) is placed at the top of the report.
+
+A run that a machine restart cut short can be resumed: ``make gate-N GATE_RESUME=1`` (or ``--resume``).
+It reuses the steps the interrupted attempt finished, as recorded in .local/gate/stage-N/run.json,
+and only on the same commit with a clean working tree, then and now. A step inside a phase that
+started something (the test databases, the stack, the memory watcher) goes back to the phase's first
+step, because a restart loses what it started. The report says the run was resumed and marks each
+reused step.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import re
 import subprocess
@@ -18,7 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 REPO = Path(__file__).resolve().parents[1]
 RUN = ["uv", "run", "--frozen"]
@@ -32,6 +40,7 @@ class StepResult:
     seconds: float
     log: Path
     output: str
+    reused_from: str | None = None  # the start of the earlier attempt that ran it, when a resumed run reuses it
 
     @property
     def ok(self) -> bool:
@@ -59,6 +68,76 @@ def _run_step(name: str, argv: list[str], expected: int, log_dir: Path, index: i
     status = "ok" if rc == 0 else f"FAILED (exit {proc.returncode}, expected {expected})"
     print(f"[gate]    {status} in {seconds:.1f}s", flush=True)
     return StepResult(name, " ".join(argv), rc, seconds, log, output)
+
+
+RECORD: Final = "run.json"  # the steps an attempt finished, under .local/gate/stage-N/, for a resume
+# Steps that start something later steps need, each with (the start of) the step that ends it. A restart loses
+# what they started (containers, the memory watcher), so a resume that falls inside one goes back to its opening.
+PHASES: Final = (
+    ("test databases up", "test databases down"),
+    ("bring-up: cold, warm, 3 cycles", "memory verdict"),
+    ("memory watcher start", "memory verdict"),
+)
+
+
+def resume_point(names: list[str], finished: set[int]) -> int:
+    """The 1-based index of the first step a resumed run runs: the first unfinished step, or the opening step of a
+    phase that step falls inside. Every step before it is reused."""
+    first = next((i for i in range(1, len(names) + 1) if i not in finished), len(names) + 1)
+    start = first
+    for opening, closing in PHASES:
+        for o in (i for i, name in enumerate(names, 1) if name == opening):
+            c = next((i for i, name in enumerate(names, 1) if i > o and name.startswith(closing)), len(names))
+            if o < first <= c:  # an unclosed phase runs to the last step
+                start = min(start, o)
+    return start
+
+
+def tree_state() -> tuple[str, bool]:
+    """(HEAD commit, whether the working tree is clean: nothing modified, staged or untracked and not ignored)."""
+
+    def git(*args: str) -> str | None:
+        proc = subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, check=False)
+        return proc.stdout if proc.returncode == 0 else None
+
+    head, status = git("rev-parse", "HEAD"), git("status", "--porcelain")
+    if head is None or status is None:  # not a repository, or no commit yet: never "clean"
+        return "", False
+    return head.strip(), not status.strip()
+
+
+def resumable(record: dict[str, Any] | None, gate: Gate, head: str, clean: bool) -> str | None:
+    """Why an earlier attempt's record can't be resumed now, or None if it can: one gate, one clean commit."""
+    if record is None:
+        return f"no earlier run of gate {gate.number} is recorded"
+    if record.get("gate") != gate.number:
+        return f"the record is for gate {record.get('gate')}"
+    if not record.get("clean") or not clean:
+        return "a resumed gate needs a clean working tree, when the earlier attempt started and now: commit first"
+    if record.get("commit") != head:
+        return f"the earlier attempt tested {str(record.get('commit'))[:12]}, and HEAD is now {head[:12]}"
+    planned = [(name, " ".join(argv)) for name, argv, _ in gate.steps]
+    for step in record.get("steps", []):
+        index = step["index"]
+        if index > len(planned) or planned[index - 1] != (step["name"], step["command"]):
+            return f"step {index} differs from the gate's steps"
+    return None
+
+
+def save_record(path: Path, record: dict[str, Any]) -> None:
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    partial.replace(path)  # atomic: a restart leaves the old record or the new one, never half of one
+
+
+def reused_step(step: dict[str, Any]) -> StepResult:
+    """An earlier attempt's step, read back from its record entry and log (`$ command`, the output, `[exit N]`)."""
+    log = REPO / step["log"]
+    _, _, rest = log.read_text(encoding="utf-8").partition("\n")
+    output = rest[: rest.rindex("\n[exit ")]
+    return StepResult(
+        step["name"], step["command"], step["returncode"], step["seconds"], log, output, reused_from=step["attempt"]
+    )
 
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -2453,21 +2532,49 @@ def _gate_10a() -> Gate:
 GATES["10a"] = _gate_10a()
 
 
-def _environment() -> list[tuple[str, str]]:
-    def sh(argv: list[str]) -> str:
-        return subprocess.run(argv, capture_output=True, text=True, check=False).stdout.strip()
+def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
+    """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 
+    def sh(argv: list[str]) -> str:
+        try:
+            return subprocess.run(argv, capture_output=True, text=True, check=False).stdout.strip()
+        except OSError:  # no such command on this OS
+            return ""
+
+    def cpu() -> str:
+        if mac := sh(["sysctl", "-n", "machdep.cpu.brand_string"]):
+            return mac
+        try:  # Linux
+            lines = Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            lines = []
+        model = next((line.split(":", 1)[1].strip() for line in lines if line.startswith("model name")), "")
+        return f"{model or platform.machine()}, {os.cpu_count()} CPUs"
+
+    def memory() -> int:
+        if mac := sh(["sysctl", "-n", "hw.memsize"]):
+            return int(mac)
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")  # Linux
+
+    commit = (sh(["git", "log", "-1", "--format=%h %s", head]) if head else "") or "no commits yet"
     return [
         ("Host", f"{platform.system()} {platform.release()} ({platform.machine()})"),
-        ("CPU", sh(["sysctl", "-n", "machdep.cpu.brand_string"]) or "?"),
-        ("Memory", f"{int(sh(['sysctl', '-n', 'hw.memsize']) or 0) // 2**30} GiB"),
+        ("CPU", cpu()),
+        ("Memory", f"{memory() // 2**30} GiB"),
         ("Docker VM memory", f"{int(sh(['docker', 'info', '--format', '{{.MemTotal}}']) or 0) / 2**30:.2f} GiB"),
-        ("Git", sh(["git", "log", "-1", "--format=%h %s"]) or "no commits yet (nothing is committed until asked)"),
+        ("Git", commit if clean else f"{commit} (with uncommitted changes)"),
     ]
 
 
 def write_report(
-    gate: Gate, results: list[StepResult], verdicts: list[tuple[str, bool, str]], started: datetime
+    gate: Gate,
+    results: list[StepResult],
+    verdicts: list[tuple[str, bool, str]],
+    started: datetime,
+    *,
+    head: str = "",
+    clean: bool = False,
+    resumed: tuple[str, ...] = (),
 ) -> Path:
     passed = all(r.ok for r in results) and all(ok for _, ok, _ in verdicts)
     out = REPO / "docs" / "stages" / f"stage-{gate.number}-report.md"
@@ -2479,17 +2586,25 @@ def write_report(
         f"{started:%Y-%m-%d %H:%M} UTC. Total time {sum(r.seconds for r in results) / 60:.1f} min.",
         "",
     ]
+    reused = [i for i, r in enumerate(results, 1) if r.reused_from]
+    if resumed:
+        when = ", ".join(f"{datetime.fromisoformat(t):%Y-%m-%d %H:%M}" for t in resumed)
+        kept = f"steps 1 to {reused[-1]} are the earlier attempts' results" if reused else "no step was reused"
+        lines += [
+            f"**Resumed** at {when} UTC after an interruption: {kept}, on the same commit with a clean working "
+            "tree (marked _reused_ below), and the rest ran again.",
+            "",
+        ]
     if summary.exists():
         lines += [summary.read_text(encoding="utf-8").strip(), ""]
     lines += ["## Gate criteria", "", "| Criterion | Result | Evidence |", "|---|---|---|"]
     lines += [f"| {name} | {'PASS' if ok else 'FAIL'} | {detail} |" for name, ok, detail in verdicts]
     lines += ["", "## Steps", "", "| # | Step | Result | Time | Log |", "|---|---|---|---|---|"]
     for i, r in enumerate(results, 1):
-        lines.append(
-            f"| {i} | {r.name} | {'ok' if r.ok else 'FAILED'} | {r.seconds:.1f}s | `{r.log.relative_to(REPO)}` |"
-        )
+        result = ("ok" if r.ok else "FAILED") + (" (_reused_)" if r.reused_from else "")
+        lines.append(f"| {i} | {r.name} | {result} | {r.seconds:.1f}s | `{r.log.relative_to(REPO)}` |")
     lines += ["", "## Environment", "", "| Item | Value |", "|---|---|"]
-    lines += [f"| {k} | {v} |" for k, v in _environment()]
+    lines += [f"| {k} | {v} |" for k, v in _environment(head, clean)]
     lines += ["", "## Command output (tails)", ""]
     for r in results:
         lines += [f"**{r.name}** (`$ {r.command}`)", "", "```text", _tail(r.output), "```", ""]
@@ -2501,13 +2616,43 @@ def write_report(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("gate", choices=sorted(GATES))
+    parser.add_argument("--resume", action="store_true", help="reuse what an interrupted attempt finished")
     args = parser.parse_args(argv)
     gate = GATES[args.gate]
     CURRENT["stage"] = gate.number
-    started = datetime.now(tz=UTC)
+    now = datetime.now(tz=UTC)
     log_dir = REPO / ".local" / "gate" / f"stage-{gate.number}"
     log_dir.mkdir(parents=True, exist_ok=True)
-    results = [_run_step(name, cmd, exp, log_dir, i) for i, (name, cmd, exp) in enumerate(gate.steps, 1)]
+    record_path = log_dir / RECORD
+    head, clean = tree_state()
+    start = 1
+    record: dict[str, Any]
+    if args.resume or os.environ.get("GATE_RESUME") == "1":
+        earlier = json.loads(record_path.read_text(encoding="utf-8")) if record_path.exists() else None
+        refused = resumable(earlier, gate, head, clean)
+        if refused or earlier is None:
+            print(f"[gate] can't resume: {refused}. Run `make gate-{gate.number}` afresh.", flush=True)
+            return 2
+        record = earlier
+        start = resume_point([name for name, _, _ in gate.steps], {s["index"] for s in record["steps"]})
+        record["steps"] = [s for s in record["steps"] if s["index"] < start]
+        record["resumed"] = [*record.get("resumed", []), now.isoformat()]
+        print(f"[gate] resuming at step {start:02d}: steps before it are the earlier attempts'", flush=True)
+    else:
+        record = {"gate": gate.number, "started": now.isoformat(), "commit": head, "clean": clean, "steps": []}
+    save_record(record_path, record)
+    results = [reused_step(step) for step in record["steps"]]
+    for i, (name, cmd, exp) in enumerate(gate.steps, 1):
+        if i < start:
+            continue
+        result = _run_step(name, cmd, exp, log_dir, i)
+        results.append(result)
+        record["steps"].append(
+            {"index": i, "name": name, "command": result.command, "returncode": result.returncode,
+             "seconds": result.seconds, "log": str(result.log.relative_to(REPO)), "attempt": now.isoformat()}
+        )  # fmt: skip
+        save_record(record_path, record)
+    started = datetime.fromisoformat(record["started"])
     by_name = {r.name: r for r in results}
     verdicts = []
     for name, check in gate.criteria:
@@ -2517,7 +2662,10 @@ def main(argv: list[str] | None = None) -> int:
             ok, detail = False, f"could not evaluate: {exc}"
         verdicts.append((name, ok, detail))
         print(f"[gate] {'PASS' if ok else 'FAIL'}  {name}: {detail}", flush=True)
-    report = write_report(gate, results, verdicts, started)
+    report = write_report(
+        gate, results, verdicts, started, head=record["commit"], clean=record["clean"],
+        resumed=tuple(record.get("resumed", ())),
+    )  # fmt: skip
     passed = all(r.ok for r in results) and all(ok for _, ok, _ in verdicts)
     print(f"[gate] Stage {gate.number}: {'PASS' if passed else 'FAIL'}. Report: {report.relative_to(REPO)}")
     return 0 if passed else 1
