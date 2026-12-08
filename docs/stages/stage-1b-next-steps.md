@@ -1,6 +1,6 @@
 # Where we are, and what happens next (resume note)
 
-## Progress checkpoint (2026-12-08, Stage 10a built and committed; its gate is rerunning on Linux)
+## Progress checkpoint (2026-12-08, Stage 10a built and its gate passed on Linux; waiting for the owner's sign-off)
 
 - **The owner's decisions on 2026-12-07.**
   - **The product:** a Databricks App that companies install from Databricks Marketplace into their own workspace, for 10,000+ users, with an enterprise-grade UI.
@@ -15,11 +15,11 @@
   - 10c: the read path on a SQL warehouse;
   - 10d: install, packaging, CI/CD and a second workspace.
 - **10a is built** in commit 2829a42 ([stage-10a-summary.md](stage-10a-summary.md), [ADR-0021](../adr/0021-the-app-and-lakebase-on-databricks.md)). The app runs on the dev workspace on Lakebase Autoscaling with no passwords, and the local role design holds there.
-- **Gate 10a** runs in this cloud session's Linux container, the first gate run off the Mac.
-  - Its runs found things that assumed a Mac, or a tool that prints nothing extra; all are fixed ([stage-10a-summary.md](stage-10a-summary.md), items 6 and 8). Container restarts cut two runs short, so gates now resume (item 7).
-  - The third run finished all 35 steps and failed one check: a uv warning followed the fingerprint JSON.
-  - The fourth run is on the commit with that fix, the second fix pass and the CI changes. Its report is `stage-10a-report.md`.
-- **A second fix pass, on 2026-12-08**, took the 2026-12-07 "found, not fixed" list now that those decisions are Claude's. It's a fix pass, not a stage. Each fix has a regression test, and the app suite (244, plus 1 known xfail) and the contracts suite (507) pass. The fixes:
+- **Gate 10a passed** on 2026-12-08: all 35 steps on commit 0ef9f9b, in 144 minutes ([stage-10a-report.md](stage-10a-report.md)). It ran in this cloud session's Linux container, the first gate run off the Mac. Its last step started `close-dev`, checked it and stopped it again.
+  - Its earlier runs found things that assumed a Mac, or a tool that prints nothing extra; all are fixed ([stage-10a-summary.md](stage-10a-summary.md), items 6 and 8). Container restarts cut two runs short, so gates now resume (item 7).
+  - The third run finished all 35 steps and failed one check: a uv warning followed the fingerprint JSON. Two later runs were stopped when new fixes changed the commit, so the report covers the commit that was pushed, with the second fix pass and the CI changes.
+  - The suites in it: unit 558, app 247 (plus 1 known xfail), control plane and read path 89, emulator 21, end-to-end 54 on a fresh stack.
+- **A second fix pass, on 2026-12-08**, took the 2026-12-07 "found, not fixed" list now that those decisions are Claude's. It's a fix pass, not a stage. Each fix has a regression test, and gate 10a ran them all. The fixes:
   - **The audit head is always the last lock.** Events are recorded on the transaction and written at its commit, under one lock of the head held only until the commit. This ends the deadlocks (a 500), and an import no longer holds the head for its whole run. Rolled-back savepoints drop their events.
   - **Automatic reversals are never lost.** A reversal whose next period isn't open waits: the history records it, the exception report lists it, and reopening that period creates it.
   - **Periods close in order.** A close needs every earlier period closed or locked, and a lock needs every earlier one locked. A reopen is refused while a later period is closed or locked. An entity's moves take turns.
@@ -30,8 +30,9 @@
   - **Big numbers.** An integer beyond 2**53 - 1 in a configuration, or an FX journal converting past a line's limit or a JSON-safe total, is a 422, never a 500. So is any journal whose debits or credits pass 2**53 - 1 (`total_too_large`): JavaScript clients would round such a total.
   - **Close tasks take turns.** A checklist's task moves run one at a time, so a preparation can't pass its check while what it depends on is being reopened, and two reopens can't deadlock. Found reviewing the pass itself, with a test that races the two.
   - **Still open from that list:** RE2 for regex backtracking (a new package) and, for scale, per-entity audit chains, missing indexes, cached role lookups, purging expired idempotency keys, and paging the unbounded lists (Stage 12).
-- **CI** last ran on `main` on 2026-10-03, and three jobs failed. SeaweedFS's unreadable credentials file was fixed on 2026-12-07. The Docker floor is now 28.0.0, the version on GitHub's runners (it was the Mac's 29). CI and e2e now run on the session branches (`claude/**`) too, and a failed run prints each container's last log lines in the job's log.
+- **CI passes on GitHub.** Before 2026-12-08 it had last run on `main` on 2026-10-03, and three jobs failed. SeaweedFS's unreadable credentials file was fixed on 2026-12-07. The Docker floor is now 28.0.0, the version on GitHub's runners (it was the Mac's 29). CI and e2e now run on the session branches (`claude/**`) too, and a failed run prints each container's last log lines in the job's log.
   - On 2026-12-08 e2e passed on the runner, and CI's tests found one more failure: the workbook-parsing child ran out of its 256 MiB address space there (it imported the app and numpy). It now imports neither ([stage-10a-summary.md](stage-10a-summary.md), item 10).
+  - With that, CI passed on GitHub for the first time, on 0ef9f9b, and e2e passed again.
 - **The dev workspace** is the owner's, and its URL is not in this repository.
   - **App `close-dev`, normally stopped:** a running app bills by the hour.
     - `tools/databricks_dev.py verify` starts it for the check and stops it again.
@@ -51,10 +52,11 @@
     - `close-trivy-ca:local`, from the Makefile's pinned trivy image.
   - **Running with them.** Set `BUILD_FLAGS="--build-arg PYTHON_IMAGE=close-python-ca:local"`, `TRIVY_IMAGE=close-trivy-ca:local`, and `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` to the bundle.
   - **uv.** The container's `uv` can be older than the project's floor: `python3 -m pip install --user --upgrade "uv>=0.12,<0.13"`.
+  - **uv's warning.** The container sets `UV_NATIVE_TLS`, and uv warns on every call that it is deprecated. Unset it and set `UV_SYSTEM_CERTS=true` before a gate, or the warnings fill the report's command output.
   - **Gates.** A full gate takes about 2.5 hours here, so run it detached. Commit first: if a restart cuts the run short, `make gate-N GATE_RESUME=1` resumes it, and it resumes only on the same clean commit.
   - **Restarts.** The container can restart without warning. Files survive, but dockerd, the test Postgres and background runs stop. Start dockerd by hand again.
 - **Next, once the owner answers:**
-  1. Stage 9, the enterprise UI, built and tested locally;
+  1. Stage 9, the enterprise UI, built and tested locally ([stage-9-plan.md](stage-9-plan.md), which now names the supported browsers; each has what the UI needs to read money exactly);
   2. 8c, account reconciliations;
   3. 10b to 10d, in short sessions on the workspace;
   4. Stage 11, hardening: security, disaster recovery and audit evidence;
