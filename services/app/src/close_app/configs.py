@@ -11,6 +11,9 @@ the journaling configurations (``journal_configs``).
 - **References between configurations.** A match set can be submitted only when every data source it names
   has a version, and activated only when each has an active one. A version that an active configuration uses
   cannot be retired (a new version can replace it).
+- **Activations and retirements take turns** (:func:`lifecycle_turn`). Their checks read other configurations
+  (one active close checklist, no active match set on a retired source...), so two at once could each pass the
+  check the other was about to break. The turn is taken before any version is locked.
 - **Audit.** Every change records one audit event in its transaction, written at commit, so the audit head is
   the last lock it takes.
 
@@ -360,6 +363,17 @@ def sod_violation(row: RowMapping, verb: str, actor: str) -> str | None:
     return None
 
 
+_LIFECYCLE_TURN: Final = text("SELECT pg_advisory_xact_lock(hashtextextended('config:lifecycle', 0))")
+
+
+def lifecycle_turn(tx: Connection, verb: str) -> None:
+    """Wait for any other activation or retirement to commit, if ``verb`` is one. Take it before locking the version:
+    activating a version also locks the active one it retires, so taking it after a version lock could deadlock
+    with a retirement of that version. Advisory locks are re-entrant, so taking it again is harmless."""
+    if verb in ("activate", "retire"):
+        tx.execute(_LIFECYCLE_TURN)
+
+
 def transition(
     tx: Connection,
     row: RowMapping,
@@ -370,6 +384,7 @@ def transition(
     reason: str | None = None,
     effective_to: date | None = None,
 ) -> RowMapping:
+    lifecycle_turn(tx, verb)  # the router takes it first; this covers any other caller
     wanted = FROM_STATUS[verb]
     if row["status"] != wanted:
         detail = f"{verb} needs a {wanted} version"

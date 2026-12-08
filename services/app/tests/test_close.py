@@ -15,6 +15,9 @@
 
 from __future__ import annotations
 
+import json
+import threading
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -44,11 +47,13 @@ from test_journal_fx import _alembic
 from test_journal_posting import start_run as start_posting
 from test_ledger import manual, rollup
 
+from close_app import configs
 from close_app.close import checklists
 from close_app.context import SCHEMA_HEAD
+from close_app.errors import Problem
 from close_app.journals import tasks as journal_tasks
 from close_contracts.config.close import CloseChecklist, CloseTask, TaskReminders
-from close_contracts.config.envelope import ConfigKind
+from close_contracts.config.envelope import ConfigKind, spec_hash
 from close_contracts.samples.journal_workflow import SAMPLE_RECURRING
 from close_platform.query.calendars import ReferenceCalendars
 from close_platform.query.reference import ReferenceBackend
@@ -251,6 +256,57 @@ def test_a_checklist_needs_people_with_the_roles_and_entities_in_the_set(client:
 
 
 # ---------------------------------------------------------------------------------------------- generating
+
+
+def _approved_checklist(engine: Engine, config_id: str) -> None:
+    """An approved close checklist with one automatic task, so activating it needs nobody's roles."""
+    model = CloseChecklist(
+        checklist_id=config_id,
+        name=config_id,
+        tasks=(CloseTask(task_id="settled", name="Journals settled", due_day=1, check="journals_settled"),),
+        reminders=TaskReminders(escalate_after_days=2),
+    )
+    with engine.begin() as tx:
+        tx.execute(
+            text(
+                "INSERT INTO config_versions (kind, config_id, version, status, effective_from, spec, content_hash, "
+                "entity_ids, authors, created_by, approved_by, approved_at) VALUES ('close_checklist', :c, 1, "
+                "'approved', '2026-06-01', CAST(:spec AS jsonb), :h, '{}', '{seed}', 'seed', 'seed-approver', now())"
+            ),
+            {"c": config_id, "spec": json.dumps(model.model_dump(mode="json")), "h": spec_hash(model)},
+        )
+
+
+def test_two_checklists_activated_at_once_never_both_become_active(engine: Engine) -> None:
+    """Each activation checked that no other close checklist was active, and neither saw the other's uncommitted
+    activation: both became active, and the close used whichever one a query returned first. They take turns now."""
+    set_up(engine)
+    for config_id in ("checklist_a", "checklist_b"):
+        _approved_checklist(engine, config_id)
+    first_checked = threading.Event()
+
+    def activate(config_id: str) -> None:
+        with engine.begin() as tx:
+            configs.lifecycle_turn(tx, "activate")  # as the router does, before locking the version
+            row = configs.load(tx, ConfigKind.CLOSE_CHECKLIST, config_id, 1, lock=True)
+            assert row is not None
+            configs.transition(tx, row, "activate", actor="activator", request_id=None)
+            if config_id == "checklist_a":
+                first_checked.set()
+                time.sleep(0.5)  # B waits for its turn here; it used to run its check now and pass
+
+    first = threading.Thread(target=activate, args=("checklist_a",))
+    first.start()
+    assert first_checked.wait(10)
+    with pytest.raises(Problem) as refused:
+        activate("checklist_b")
+    first.join(10)
+    assert (refused.value.status, refused.value.title) == (409, "Another one is active")
+    with engine.connect() as conn:
+        active = conn.execute(
+            text("SELECT config_id FROM config_versions WHERE kind = 'close_checklist' AND status = 'active'")
+        )
+        assert active.scalars().all() == ["checklist_a"]
 
 
 def test_a_checklist_is_generated_with_business_day_due_dates_and_frozen(

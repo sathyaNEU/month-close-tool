@@ -239,6 +239,7 @@ def _register_transition(base: str, kind: ConfigKind, verb: str, action: Action)
         payload = (body or TransitionBody()).model_dump(mode="json")
 
         def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+            configs.lifecycle_turn(tx, verb)  # before the version's lock: see configs.lifecycle_turn
             row = _found(tx, kind, config_id, version, lock=True)
             entities = configs.entities(row)
             _guard(p, kind, action, entities, configs.target(row))
