@@ -19,7 +19,7 @@ import json
 import threading
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -48,7 +48,7 @@ from test_journal_posting import start_run as start_posting
 from test_ledger import manual, rollup
 
 from close_app import configs
-from close_app.close import checklists
+from close_app.close import checklists, gate
 from close_app.context import SCHEMA_HEAD
 from close_app.errors import Problem
 from close_app.journals import tasks as journal_tasks
@@ -530,19 +530,48 @@ def test_a_gl_check_made_before_the_ledger_changed_is_made_again(
     assert generate(client).status_code == 201
     assert move_period(client, "soft-close").status_code == 200
     _finish(client)
-    with engine.begin() as tx:  # an ERP extract accepted after the check read the GL
+    with engine.begin() as tx:  # a journaling run that failed after its Delta commit: its lines are in the GL
         tx.execute(
             text(
-                "INSERT INTO erp_trial_balances (extract_id, entity_id, period, version, status, sha256, currency, "
-                "line_count, uploaded_by) VALUES (:id, 'US01', :p, 1, 'accepted', :h, 'USD', 0, 'erp')"
+                "INSERT INTO config_snapshots (snapshot_hash, purpose, configuration_hash, entity_id, content, "
+                "created_by) VALUES (:h, 'journaling', :h, 'US01', '{}'::jsonb, 't')"
             ),
-            {"id": uuid.uuid4(), "p": PERIOD, "h": "e" * 64},
+            {"h": "a" * 64},
         )
+        tx.execute(
+            text(
+                "INSERT INTO journaling_runs (run_id, entity_id, requested_by, snapshot_hash, configuration_hash, "
+                "status, reconciled_at) VALUES (:id, 'US01', 't', :h, :h, 'failed', clock_timestamp())"
+            ),
+            {"id": uuid.uuid4(), "h": "a" * 64},
+        )  # with no counts: only reconciled runs record them, so this one used to go unnoticed
     stale = move_period(client, "close")
     assert stale.status_code == 409
     assert stale.json()["detail"] == "balanced was checked before the ledger last changed: check it again"
     assert done(client, "balanced", "check", PREPARER)["passed"]
     assert move_period(client, "close").json()["status"] == "closed"
+
+
+def _checked(check: str, evidence: dict[str, Any], at: datetime) -> dict[str, Any]:
+    return {"check_name": check, "checked_at": at, "evidence": {**evidence, "passed": True}}
+
+
+def test_a_check_is_out_of_date_when_what_it_compared_against_changed_whatever_the_stamps_say() -> None:
+    """An ERP extract or a flux explanation is stamped when its row is inserted, which can be seconds before it
+    commits. A check that started in between missed it, yet its time was later than the stamp, so the close took
+    it as current. Now the close compares what the check saw with what is committed."""
+    at = datetime(2026, 10, 5, 12, tzinfo=UTC)
+    ties = _checked("erp_ties", {"extract_id": "extract-1", "version": 1}, at)
+    assert gate.stale(ties, None, "extract-1", 0) is None
+    assert gate.stale(ties, None, "extract-2", 0) == "tied to an ERP extract that is no longer the latest accepted one"
+    assert gate.stale(_checked("erp_ties", {}, at), None, None, 0) is not None  # evidence from before: check again
+    flux = _checked("flux_reviewed", {"flux_hash": "h", "review_id": "r", "explanations": 3}, at)
+    assert gate.stale(flux, None, None, 3) is None
+    assert gate.stale(flux, None, None, 4) == "was checked before the latest flux explanations"
+    assert gate.stale(_checked("flux_reviewed", {"flux_hash": "h"}, at), None, None, 0) is not None
+    later = at + timedelta(seconds=1)
+    assert gate.stale(_checked("gl_balanced", {}, at), later, None, 0) == "was checked before the ledger last changed"
+    assert gate.stale(_checked("journals_settled", {}, at), later, None, 0) is None  # Postgres only, not the GL
 
 
 def test_the_downgrade_refuses_while_a_period_is_soft_closed(
