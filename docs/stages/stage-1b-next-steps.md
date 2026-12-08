@@ -29,7 +29,8 @@
   - **Configurations.** Activations and retirements take turns, so concurrent ones can't both pass a check that spans configurations.
   - **The close gate.** It compares what a check tied to (the ERP extract, the flux explanations) with what is committed, instead of trusting insert-time stamps. A journaling run that failed after its Delta commit now counts as a ledger change.
   - **Big numbers.** An integer beyond 2**53 - 1 in a configuration, or an FX journal converting past a line's limit or a JSON-safe total, is a 422, never a 500.
-  - **Still open from that list:** RE2 for regex backtracking (a new package), CI's Docker floor (29.0.0) against the runners' 28, and, for scale, per-entity audit chains, missing indexes, cached role lookups, purging expired idempotency keys, and paging the unbounded lists (Stage 12).
+  - **Still open from that list:** RE2 for regex backtracking (a new package) and, for scale, per-entity audit chains, missing indexes, cached role lookups, purging expired idempotency keys, and paging the unbounded lists (Stage 12).
+- **CI** last ran on `main` on 2026-10-03, and three jobs failed. SeaweedFS's unreadable credentials file was fixed on 2026-12-07. The Docker floor is now 28.0.0, the version on GitHub's runners (it was the Mac's 29). CI and e2e now run on the session branches (`claude/**`) too, and a failed run prints each container's last log lines in the job's log.
 - **The dev workspace** is the owner's, and its URL is not in this repository.
   - **App `close-dev`, normally stopped:** a running app bills by the hour.
     - `tools/databricks_dev.py verify` starts it for the check and stops it again.

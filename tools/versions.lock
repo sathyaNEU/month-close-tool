@@ -5,7 +5,9 @@
 [toolchain]
 uv_min = "0.12.0"
 java_major = 21
-docker_server_min = "29.0.0"
+# 28: the GitHub runners' ubuntu-24.04 image ships Docker 28.0.4 (CI on 2026-10-03), and CI runs every
+# suite on it; the gates were calibrated on 29.4.
+docker_server_min = "28.0.0"
 python = "3.12"
 
 # The Databricks Runtime we mirror locally (DBR 18 LTS, supported until Jun 2029).

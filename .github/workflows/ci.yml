@@ -5,8 +5,11 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    # main, and the branches the development sessions push to (claude/...), so a session sees its
+    # own CI result before anything is merged.
+    branches: [main, "claude/**"]
   pull_request:
+  workflow_dispatch:
 
 permissions: {}
 
@@ -57,6 +60,11 @@ jobs:
       - run: uv sync --all-packages --locked
       - run: make secrets
       - run: make test-unit test-reference test-spark wheel-smoke test-parity test-platform test-app test-emulator
+      - name: show the test containers' logs
+        if: failure()
+        run: |
+          docker compose -f compose.test.yaml --profile pg ps -a
+          docker compose -f compose.test.yaml --profile pg logs --no-color --timestamps --tail=200
 
   security:
     name: bandit, pip-audit, gitleaks, trivy
