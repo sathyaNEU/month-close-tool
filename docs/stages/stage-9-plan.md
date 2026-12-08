@@ -26,8 +26,8 @@ This is a draft. Building starts once you approve the packages (CLAUDE.md rule 3
    - Every page is checked with axe in the browser tests, and any serious or critical finding fails the gate.
 4. **Locales.** Numbers, money and dates go through the browser's `Intl`, which needs no package; money stays in integer minor units until it is displayed. Every string sits in a message catalog from the first page, so translations can come later without touching the screens.
    - **Money is read exactly.** The API sends amounts as JSON integers in minor units, and a browser's `JSON.parse` rounds any integer above 2**53 - 1 without a word. One journal stays under that (it is a 422 otherwise), but a balance summed over a year can pass it for a large ledger in a currency with small units: 2**53 - 1 minor units of IDR is about USD 5.5 billion. So the UI's API client reads amount fields from their source text into `BigInt`, and formats them with `Intl.NumberFormat`, which takes `BigInt`. A test sends 2**60 and gets every digit back.
-     - `JSON.parse`'s source-text reviver does this without a package. Chrome and Edge have it since 114, Firefox since 135; Safari's support wasn't confirmed on 2026-12-08, so 9a checks it against the browsers we support.
-     - Where a supported browser lacks it, the client reads the amount fields with a small parser of our own, still without a package.
+     - `JSON.parse`'s source-text reviver does this without a package, and every browser we support (decision 8) has it: Chrome and Edge since 114, Firefox since 135, and Safari on macOS and iOS since 18.4, from March 2025 (caniuse and the web-features data, checked on 2026-12-08).
+     - A browser without it gets the update page, never rounded amounts, so no parser of our own is needed.
 5. **Security.**
    - A content security policy with no inline scripts.
    - Same origin only.
@@ -41,6 +41,8 @@ This is a draft. Building starts once you approve the packages (CLAUDE.md rule 3
    - `frontend/` has its own lockfile.
    - `make ui` builds it, and `tools/build_dist.py` puts the built files into both app artifacts, so the Databricks App needs no Node.js when it deploys.
    - Node.js LTS joins the toolchain (`tools/versions.lock`, `make check-versions`), and CI gets a UI job.
+8. **Supported browsers:** the current and previous major versions of Chrome, Edge, Firefox and Safari on macOS and iOS, and the current Firefox ESR, which is what enterprise browser policies usually allow.
+   - A browser without something the UI needs, such as the source-text reviver, gets a page asking for an update instead of a UI that could mislead. A test checks that page.
 
 ## Three parts, each with its own gate
 
@@ -66,7 +68,7 @@ This is a draft. Building starts once you approve the packages (CLAUDE.md rule 3
 
 - **Static checks:** `tsc --noEmit`, ESLint (with the accessibility rules), and the OpenAPI types drift check.
 - **Tests:** component tests (Vitest and Testing Library).
-- **The browser suite:** Playwright on a fresh local stack, following the same flows as the Python end-to-end suite, with axe on every page.
+- **The browser suite:** Playwright on a fresh local stack, following the same flows as the Python end-to-end suite, with axe on every page. It runs in Chromium, and its smoke flows also run in Firefox and WebKit.
 - **The bundle budget.**
 - **The app serves the built UI,** and the artifact holds it.
 - **Regression:** every 10a step.
