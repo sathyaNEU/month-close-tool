@@ -151,10 +151,16 @@ def _tail(text: str, lines: int = 25) -> str:
 # ---------------------------------------------------------------- Gate 0 criteria helpers
 
 
+def json_document(output: str) -> Any:
+    """The JSON document a step printed. A step's output is its stdout followed by its stderr, so what the tools
+    around it warn about (uv, for one) comes after the document and is left out; text before it is not."""
+    return json.JSONDecoder().raw_decode(output.lstrip())[0]
+
+
 def _bootstrap_idempotent(r: dict[str, StepResult]) -> tuple[bool, str]:
     a, b = r["fingerprint after 1st bootstrap"].output, r["fingerprint after 2nd bootstrap"].output
     try:
-        same = json.loads(a) == json.loads(b)
+        same = json_document(a) == json_document(b)
     except json.JSONDecodeError:
         return False, "fingerprints were not valid JSON"
     ok = same and r["bootstrap (1st run)"].ok and r["bootstrap (2nd run)"].ok

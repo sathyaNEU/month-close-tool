@@ -15,11 +15,10 @@
   - 10c: the read path on a SQL warehouse;
   - 10d: install, packaging, CI/CD and a second workspace.
 - **10a is built** in commit 2829a42 ([stage-10a-summary.md](stage-10a-summary.md), [ADR-0021](../adr/0021-the-app-and-lakebase-on-databricks.md)). The app runs on the dev workspace on Lakebase Autoscaling with no passwords, and the local role design holds there.
-- **Gate 10a.** Its first run in this cloud session's Linux container found two more Mac assumptions, both now fixed:
-  - `make bootstrap` needed Homebrew;
-  - the emulator's SDK tests read a workspace from the shell.
-
-  The first was the fault-marker folder, fixed on 2026-12-07. The gate is rerunning, and its report is `stage-10a-report.md`.
+- **Gate 10a** runs in this cloud session's Linux container, the first gate run off the Mac.
+  - Its runs found things that assumed a Mac, or a tool that prints nothing extra; all are fixed ([stage-10a-summary.md](stage-10a-summary.md), items 6 and 8). Container restarts cut two runs short, so gates now resume (item 7).
+  - The third run finished all 35 steps and failed one check: a uv warning followed the fingerprint JSON.
+  - The fourth run is on the commit with that fix, the second fix pass and the CI changes. Its report is `stage-10a-report.md`.
 - **A second fix pass, on 2026-12-08**, took the 2026-12-07 "found, not fixed" list now that those decisions are Claude's. It's a fix pass, not a stage. Each fix has a regression test, and the app suite (244, plus 1 known xfail) and the contracts suite (507) pass. The fixes:
   - **The audit head is always the last lock.** Events are recorded on the transaction and written at its commit, under one lock of the head held only until the commit. This ends the deadlocks (a 500), and an import no longer holds the head for its whole run. Rolled-back savepoints drop their events.
   - **Automatic reversals are never lost.** A reversal whose next period isn't open waits: the history records it, the exception report lists it, and reopening that period creates it.

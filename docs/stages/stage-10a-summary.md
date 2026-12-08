@@ -48,6 +48,12 @@ On 2026-12-07 you set a new goal: a product any company installs from Databricks
    - It reuses only steps the earlier attempt recorded as finished, and only on the same commit with a clean working tree, then and now; otherwise it refuses.
    - A step inside a phase that started something (the test databases, the stack, the memory watcher) goes back to that phase's first step, because a restart loses what it started.
    - The report says the run was resumed and marks every reused step. A restart therefore costs at most one phase, under an hour, instead of the whole run.
+8. **A tool's warning failed a check.** The third run finished all 35 steps, then failed one check: two `make bootstrap` runs must leave identical fingerprints, and the fingerprint is JSON.
+   - A step's output is its stdout followed by its stderr. This container sets `UV_NATIVE_TLS`, which uv now warns is deprecated, so a warning followed the JSON.
+   - The check now reads the JSON document and leaves out what follows it, with a test. The gate then ran again from the start.
+9. **This gate also covers the second fix pass** of 2026-12-08 and the CI changes, because they share its commit.
+   - The fixes: the audit head, automatic reversals, period order, close-task dependencies, batch ETags, configurations taking turns, the close gate's checks and big numbers. The resume note lists them.
+   - CI last ran on `main` on 2026-10-03, and three jobs failed. The Docker floor is now 28.0.0, the version on GitHub's runners (it was the Mac's 29); SeaweedFS's unreadable credentials file was already fixed. CI now also runs on the session branches, and a failed run prints each container's log lines in the job's log.
 
 ## Where the build differs from the plan
 
