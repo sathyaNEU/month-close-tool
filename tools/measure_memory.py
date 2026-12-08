@@ -2,7 +2,9 @@
 
 Every couple of seconds it reads each running container's cgroup v2 ``memory.peak`` (the highest
 usage since the container started, page cache included), ``memory.max`` (its limit) and
-``memory.events`` (``oom_kill``). Peaks are kept per container name across restarts, and the verdict
+``memory.events`` (``oom_kill``). On a host still on cgroup v1 (Docker says which), it reads the same
+three facts from ``memory.max_usage_in_bytes``, ``memory.limit_in_bytes`` and ``memory.oom_control``.
+Peaks are kept per container name across restarts, and the verdict
 uses their sum: an upper bound on what the stack ever used at once. Because the limits themselves add
 up to about 6.4 GiB, the signal that really binds is ``oom_kill = 0`` (no container ever hit its
 limit hard enough to be killed); the report prints each peak against its limit to show the headroom.
@@ -23,6 +25,7 @@ import signal
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -30,6 +33,45 @@ STATE = REPO / ".local" / "gate" / "memory"
 DEFAULT_BUDGET_GIB = 6.5
 INTERVAL_S = 2.0
 STALE_S = 60.0  # the verdict fails if the watcher stopped sampling this long before `stop`
+
+
+@dataclass(frozen=True)
+class Layout:
+    """Where a container's cgroup keeps, in order: its peak, its limit, a file with the ``oom_kill`` count, and
+    ``memory.stat``, with the name ``memory.stat`` gives anonymous memory."""
+
+    files: tuple[str, str, str, str]
+    anon_key: str
+
+
+V2 = Layout(
+    ("/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory.events",
+     "/sys/fs/cgroup/memory.stat"),
+    "anon",
+)  # fmt: skip
+V1 = Layout(
+    ("/sys/fs/cgroup/memory/memory.max_usage_in_bytes", "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+     "/sys/fs/cgroup/memory/memory.oom_control", "/sys/fs/cgroup/memory/memory.stat"),
+    "rss",
+)  # fmt: skip
+NO_LIMIT_V1 = 2**62  # cgroup v1 reports "no limit" as about 2**63, rounded down to a page
+
+
+def host_layout() -> Layout:
+    """The cgroup version Docker runs containers under: cgroup v2 unless Docker says 1."""
+    version = subprocess.run(
+        ["docker", "info", "--format", "{{.CgroupVersion}}"], capture_output=True, text=True, check=False
+    ).stdout.strip()
+    return V1 if version == "1" else V2
+
+
+def parse(text: str, layout: Layout) -> tuple[int, int, int, int]:
+    """(peak, limit, oom_kill, anon) from the layout's four files, read in order. A limit of 0 means none."""
+    lines = text.split("\n")
+    pairs = dict(line.split()[:2] for line in lines[2:] if len(line.split()) >= 2)
+    raw = lines[1].strip()
+    limit = 0 if raw == "max" or int(raw) >= NO_LIMIT_V1 else int(raw)
+    return int(lines[0]), limit, int(pairs.get("oom_kill", "0")), int(pairs.get(layout.anon_key, "0"))
 
 
 def _containers() -> list[str]:
@@ -40,28 +82,25 @@ def _containers() -> list[str]:
     return sorted(name for name in out.split() if name)
 
 
-def _read(container: str) -> tuple[int, int, int, int] | None:
+def _read(container: str, layout: Layout) -> tuple[int, int, int, int] | None:
     """(peak, limit, oom_kill, anon) of one container, or None if it cannot be read right now.
     ``anon`` is the process memory that cannot be reclaimed (no page cache) at this instant."""
     try:
         proc = subprocess.run(
-            ["docker", "exec", container, "cat", "/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory.max",
-             "/sys/fs/cgroup/memory.events", "/sys/fs/cgroup/memory.stat"],
-            capture_output=True, text=True, check=False, timeout=20,
-        )  # fmt: skip
+            ["docker", "exec", container, "cat", *layout.files], capture_output=True, text=True, check=False, timeout=20
+        )
         if proc.returncode != 0:  # paused, stopping, or gone
             return None
-        lines = proc.stdout.split("\n")
-        pairs = dict(line.split()[:2] for line in lines[2:] if len(line.split()) >= 2)
-        limit = 0 if lines[1].strip() == "max" else int(lines[1])
-        return int(lines[0]), limit, int(pairs.get("oom_kill", "0")), int(pairs.get("anon", "0"))
+        return parse(proc.stdout, layout)
     except (subprocess.SubprocessError, OSError, ValueError, IndexError):
         return None
 
 
-def sample(peaks: dict[str, int], ooms: dict[str, int], limits: dict[str, int], anon: dict[str, int]) -> None:
+def sample(
+    peaks: dict[str, int], ooms: dict[str, int], limits: dict[str, int], anon: dict[str, int], layout: Layout
+) -> None:
     for name in _containers():
-        read = _read(name)
+        read = _read(name, layout)
         if read is None:
             continue
         peak, limit, oom, anon_now = read
@@ -115,9 +154,10 @@ def watch(out: Path) -> None:
 
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
+    layout = host_layout()
     while running:
         try:
-            sample(peaks, ooms, limits, anon)
+            sample(peaks, ooms, limits, anon, layout)
             samples += 1
         except Exception:  # never let one bad sample end the watch; the verdict checks freshness
             errors += 1
@@ -171,7 +211,7 @@ def main(argv: list[str]) -> int:
         ooms: dict[str, int] = {}
         limits: dict[str, int] = {}
         anon: dict[str, int] = {}
-        sample(peaks, ooms, limits, anon)
+        sample(peaks, ooms, limits, anon, host_layout())
         ok, detail = verdict(peaks, ooms, 1, limits=limits, anon=anon, budget_gib=budget_gib)
     else:
         raise SystemExit("usage: measure_memory.py start|stop|once")
