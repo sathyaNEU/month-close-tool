@@ -52,7 +52,7 @@ On 2026-12-07 you set a new goal: a product any company installs from Databricks
    - A step's output is its stdout followed by its stderr. This container sets `UV_NATIVE_TLS`, which uv now warns is deprecated, so a warning followed the JSON.
    - The check now reads the JSON document and leaves out what follows it, with a test. The gate then ran again from the start.
 9. **This gate also covers the second fix pass** of 2026-12-08 and the CI changes, because they share its commit.
-   - The fixes: the audit head, automatic reversals, period order, close-task dependencies, batch ETags, configurations taking turns, the close gate's checks and big numbers. The resume note lists them.
+   - The fixes: the audit head, automatic reversals, period order, close-task dependencies and turns, batch ETags, configurations taking turns, the close gate's checks, and big numbers (journal totals included). The resume note lists them.
    - CI last ran on `main` on 2026-10-03, and three jobs failed. The Docker floor is now 28.0.0, the version on GitHub's runners (it was the Mac's 29); SeaweedFS's unreadable credentials file was already fixed. CI now also runs on the session branches, and a failed run prints each container's log lines in the job's log.
 
 ## Where the build differs from the plan
