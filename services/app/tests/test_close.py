@@ -391,6 +391,32 @@ def _notices(engine: Engine) -> set[tuple[str, str]]:
     return {(str(u), str(k)) for u, k in rows}
 
 
+def test_reopening_a_task_reopens_the_tasks_that_depend_on_it(client: TestClient, engine: Engine, ready: None) -> None:
+    """The accrual was signed off on settled journals. Once they're no longer settled, the sign-off no longer holds,
+    so the accrual is open again too and the close waits for both. It used to stay done."""
+    assert generate(client).status_code == 201
+    assert done(client, "settled", "check", PREPARER)["status"] == "done"
+    done(client, "accrual", "prepare", PREPARER, note="carrier accrual booked")
+    assert done(client, "accrual", "review", APPROVER_2)["status"] == "done"
+    journal = moved(client, create(client), "submit", PREPARER)  # a journal now waits for approval...
+    rechecked = done(client, "settled", "check", PREPARER)  # ...so the check fails and settled is open again
+    assert (rechecked["passed"], rechecked["status"]) == (False, "open")
+    accrual = client.get(f"{TASKS}/accrual", headers=h(AUDITOR)).json()
+    assert (accrual["status"], accrual["prepared_by"], accrual["reviewed_by"]) == ("open", None, None)
+    assert (accrual["history"][-1]["action"], accrual["history"][-1]["note"]) == (
+        "reopen",
+        "settled, which it depends on, was reopened",
+    )
+    assert client.get(f"{TASKS}/balanced", headers=h(AUDITOR)).json()["history"][-1]["action"] == "generate"  # open
+    # A prepared task waiting for its review goes back too, when the controller reopens what it depends on.
+    assert step(client, journal, "recall", PREPARER).status_code == 200
+    done(client, "settled", "check", PREPARER)
+    assert done(client, "accrual", "prepare", PREPARER)["status"] == "prepared"
+    done(client, "settled", "reopen", CONTROLLER, reason="a late carrier invoice")
+    assert client.get(f"{TASKS}/accrual", headers=h(AUDITOR)).json()["status"] == "open"
+    assert act(client, "accrual", "review", APPROVER_2).status_code == 409  # nothing prepared to review
+
+
 def test_reminders_go_once_a_day_to_whoever_a_task_waits_on(client: TestClient, engine: Engine, ready: None) -> None:
     assert generate(client).status_code == 201
     ref = f"US01:{PERIOD}"

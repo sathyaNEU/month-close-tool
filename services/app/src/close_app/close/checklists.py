@@ -9,9 +9,13 @@
   - **A manual task** is prepared by its preparer, only once the tasks it depends on are done.
   - **An automatic task** is completed by its check (:func:`record_check`), which a user runs. A failing check
     leaves it open, and a passing one that is run again is recorded again.
-  - **Reviewing.** Its reviewer reviews it or sends it back. A reviewer never reviews their own preparation, which
-    the table's constraints also enforce.
+  - **Reviewing.** Its reviewer reviews it, once the tasks it depends on are still done, or sends it back. A
+    reviewer never reviews their own preparation, which the table's constraints also enforce.
   - **The controller** reassigns a task that isn't done, or reopens one with a reason.
+  - **Reopening reaches downstream.** When a task goes back to open (reopened, sent back, or its check failing),
+    every task that depends on it, directly or through others, and has moved on is reopened too: work prepared or
+    signed off on an input that is being redone isn't done. Dependents are locked in checklist order, and
+    dependencies only run one way, so two reopens can't deadlock.
   - **Assignment.** Acting on a task assigned to someone else is a 409, never a 403, because the role allows it.
 - **Periods.** Tasks move only while their period takes entries (open or soft-closed), read ``FOR SHARE``, so a
   close can't interleave with a task move.
@@ -76,6 +80,10 @@ _REOPENED: Final = text(
     "UPDATE close_tasks SET status = 'open', prepared_by = NULL, prepared_at = NULL, reviewed_by = NULL, "
     "reviewed_at = NULL, checked_at = NULL, evidence = CAST(:evidence AS jsonb), row_version = row_version + 1 "
     "WHERE entity_id = :e AND period = :p AND task_id = :t"
+)
+_DEPENDENTS: Final = text(  # the tasks waiting on any of :ids that have moved on, locked in checklist order
+    "SELECT * FROM close_tasks WHERE entity_id = :e AND period = :p AND depends_on && CAST(:ids AS text[]) "
+    "AND status <> 'open' ORDER BY position FOR UPDATE"
 )
 _REASSIGNED: Final = text(
     "UPDATE close_tasks SET preparer = :prep, reviewer = :rev, row_version = row_version + 1 "
@@ -317,6 +325,25 @@ def _dependencies_done(tx: Connection, row: RowMapping) -> None:
         raise _conflict("The tasks it depends on aren't done", ", ".join(waiting))
 
 
+def _reopen_downstream(tx: Connection, row: RowMapping, actor: str, request_id: str | None) -> None:
+    """Reopen every task that depends on ``row`` (open again), directly or through others, and has moved on."""
+    reopened = [row["task_id"]]
+    while reopened:
+        found = tx.execute(_DEPENDENTS, {"e": row["entity_id"], "p": row["period"], "ids": reopened}).mappings().all()
+        upstream, reopened = set(reopened), []
+        for dependent in found:
+            tx.execute(
+                _REOPENED,
+                {"evidence": None, "e": dependent["entity_id"], "p": dependent["period"], "t": dependent["task_id"]},
+            )
+            new = _reload(tx, dependent)
+            causes = ", ".join(t for t in dependent["depends_on"] if t in upstream)
+            reason = f"{causes}, which it depends on, {'was' if ', ' not in causes else 'were'} reopened"
+            _event(tx, new, "reopen", actor, note=reason)
+            _audit(tx, actor, "reopen", new, request_id, reason=reason)
+            reopened.append(dependent["task_id"])
+
+
 def prepare(
     tx: Connection, entity_id: str, period: str, task_id: str, *, p: Principal, note: str | None, request_id: str | None
 ) -> RowMapping:
@@ -378,6 +405,8 @@ def record_check(
     new = _reload(tx, row)
     _event(tx, new, "check", p.user_id, detail=recorded)
     _audit(tx, p.user_id, "check", new, request_id, passed=passed)
+    if not passed:
+        _reopen_downstream(tx, new, p.user_id, request_id)
     return new
 
 
@@ -391,6 +420,7 @@ def review(
         raise _conflict(f"Cannot review a {row['status']} task", "review needs a prepared task")
     if row["prepared_by"] == p.user_id:
         raise _conflict("A reviewer can't review their own preparation", f"{p.user_id} prepared {task_id}")
+    _dependencies_done(tx, row)  # reopening one reopens this too; this is the second guard
     tx.execute(_REVIEWED, {"by": p.user_id, "e": entity_id, "p": period, "t": task_id})
     new = _reload(tx, row)
     _event(tx, new, "review", p.user_id)
@@ -410,6 +440,7 @@ def send_back(
     new = _reload(tx, row)
     _event(tx, new, "reject", p.user_id, note=reason)
     _audit(tx, p.user_id, "reject", new, request_id, reason=reason)
+    _reopen_downstream(tx, new, p.user_id, request_id)
     return new
 
 
@@ -424,6 +455,7 @@ def reopen(
     new = _reload(tx, row)
     _event(tx, new, "reopen", p.user_id, note=reason)
     _audit(tx, p.user_id, "reopen", new, request_id, reason=reason)
+    _reopen_downstream(tx, new, p.user_id, request_id)
     return new
 
 
