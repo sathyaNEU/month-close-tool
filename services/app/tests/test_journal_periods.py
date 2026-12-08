@@ -106,6 +106,25 @@ def test_closed_and_locked_periods_refuse_journals(
     assert moved(client, draft, "cancel", CONTROLLER)["status"] == "cancelled"  # the controller may cancel a draft
 
 
+def test_periods_close_and_lock_in_order_and_reopen_from_the_latest(client: TestClient, ready: None) -> None:
+    """Closing September while August is open would let an August posting move September's opening balances after
+    September closed, so its tie-out and reviewed flux would no longer hold."""
+    for period in ("2026-08", "2026-09"):
+        opened = client.post("/api/v1/periods", json={"entity_id": "US01", "period": period}, headers=h(CONTROLLER))
+        assert opened.status_code == 201
+    august, september = (client.get(f"{BASE}/{p}", headers=h(CONTROLLER)).json() for p in ("2026-08", "2026-09"))
+    refused = move(client, september, "close")
+    assert (refused.status_code, refused.json()["title"]) == (409, "Periods close in order")
+    assert refused.json()["detail"] == "US01 2026-08 is open: close it first"
+    august = move(client, august, "close").json()
+    september = move(client, september, "close").json()
+    assert move(client, september, "lock").json()["detail"] == "US01 2026-08 is closed: lock it first"
+    refused = move(client, august, "reopen", reason="a late carrier invoice")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "US01 2026-09 is closed: reopen it first")
+    assert move(client, september, "reopen", reason="a late carrier invoice").json()["status"] == "open"
+    assert move(client, august, "reopen", reason="a late carrier invoice").json()["status"] == "open"
+
+
 PREPARER_PRINCIPAL = Principal(PREPARER, "p@x", "p", frozenset({"US01"}), frozenset({("journal_preparer", "US01")}))
 
 

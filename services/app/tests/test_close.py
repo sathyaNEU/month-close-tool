@@ -164,6 +164,22 @@ def test_a_soft_closed_period_refuses_automated_entries(client: TestClient, engi
     approved(client, accrual)
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM journals WHERE source = 'reversal'")).scalar_one() == 0
+        waiting = conn.execute(
+            text("SELECT reason FROM journal_history WHERE journal_id = :j AND action = 'auto_reverse_deferred'"),
+            {"j": accrual["journal_id"]},
+        ).scalar_one()  # the exception report lists it until then
+    assert waiting == f"{PERIOD} is soft-closed: the reversal is created when it reopens"
+    # Reopening September creates it (ADR-0016: "otherwise when it opens"). It used to be lost for good, and the
+    # accrual was counted twice once the real invoice was booked.
+    assert move_period(client, "reopen", reason="a late audit adjustment").status_code == 200
+    with engine.connect() as conn:
+        reversal = conn.execute(
+            text("SELECT accounting_date, reverses_journal_id FROM journals WHERE source = 'reversal'")
+        ).one()
+    assert (reversal.accounting_date.isoformat(), str(reversal.reverses_journal_id)) == (
+        f"{PERIOD}-01",
+        accrual["journal_id"],
+    )
 
 
 def test_a_soft_close_waits_for_a_journaling_run(client: TestClient, engine: Engine, ready: None) -> None:

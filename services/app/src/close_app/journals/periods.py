@@ -10,8 +10,13 @@ from Stage 8b ``open -> soft_closed -> closed`` (ADR-0020).
   Journal moves hold the row ``FOR SHARE``, so the two can't interleave. A period with a close checklist closes only
   from ``soft_closed``, once every task is done and no GL check is stale (``close.gate``).
 - **Reopening** needs a reason. A locked period can't be reopened.
+- **In order.** A period closes only once every earlier period of its entity is closed or locked, locks only once
+  every earlier one is locked, and reopens only while no later one is closed or locked: otherwise a change in an
+  earlier period would move the opening balances of a later one that was already closed. An entity's moves take
+  turns (an advisory lock), so two moves can't each pass the other's check.
 - **Opening** a period also creates the automatic reversals due in it, for approved journals of the previous
-  period whose template reverses automatically.
+  period whose template reverses automatically. **Reopening** creates those that waited for it (ADR-0016:
+  "otherwise when it opens"), because a reversal isn't created into a period that isn't open.
 """
 
 from __future__ import annotations
@@ -27,7 +32,7 @@ from close_app import audit
 from close_app.close import gate
 from close_app.errors import Problem
 from close_app.journals import store, workflow
-from close_app.journals.setup import Setup
+from close_app.journals.setup import Setup, active
 
 FIELDS: Final = (
     "entity_id", "period", "starts_on", "ends_on", "status", "opened_by", "opened_at", "soft_closed_by",
@@ -69,6 +74,21 @@ FROM_STATUS: Final = {
     "reopen": ("soft_closed", "closed"),
 }
 _JOURNALING: Final = text("SELECT 1 FROM journaling_runs WHERE entity_id = :e AND status = 'running' LIMIT 1")
+_MOVES_TAKE_TURNS: Final = text("SELECT pg_advisory_xact_lock(hashtext('close.period_moves:' || :e))")
+_EARLIER_NOT_IN: Final = text(  # the first earlier period whose status isn't one of :wanted
+    "SELECT period, status FROM accounting_periods WHERE entity_id = :e AND period < :p "
+    "AND NOT (status = ANY (:wanted)) ORDER BY period LIMIT 1"
+)
+_LATER_IN: Final = text(  # the first later period whose status is one of :wanted
+    "SELECT period, status FROM accounting_periods WHERE entity_id = :e AND period > :p "
+    "AND status = ANY (:wanted) ORDER BY period LIMIT 1"
+)
+# What each move needs of the entity's other periods: the query that finds the first one in the way, and its statuses.
+_IN_ORDER: Final = {
+    "close": (_EARLIER_NOT_IN, ["closed", "locked"]),
+    "lock": (_EARLIER_NOT_IN, ["locked"]),
+    "reopen": (_LATER_IN, ["closed", "locked"]),
+}
 _DUE_REVERSALS: Final = text(  # approved, or posted since (Stage 7b): either way its reversal is due
     "SELECT * FROM journals WHERE entity_id = :e AND period = :p AND status = ANY (:done) AND auto_reverse "
     "ORDER BY number"
@@ -134,10 +154,28 @@ def open_new(
     if row is None:
         raise RuntimeError("the period just opened is missing")
     _audit(tx, actor, "open", row, request_id)
+    create_due_reversals(tx, setup, entity_id, period, request_id)
+    return row
+
+
+def create_due_reversals(tx: Connection, setup: Setup, entity_id: str, period: str, request_id: str | None) -> None:
+    """The automatic reversals due in ``period`` (now open) that don't exist yet: approved journals of the previous
+    period whose template reverses automatically. ``auto_reverse`` skips any that already has its reversal."""
     due = {"e": entity_id, "p": previous(period), "done": list(store.APPROVED_OR_LATER)}
     for journal in tx.execute(_DUE_REVERSALS, due).mappings().all():
         workflow.auto_reverse(tx, setup, journal, request_id)
-    return row
+
+
+def _in_order(tx: Connection, row: RowMapping, verb: str) -> None:
+    """Refuse a close, lock or reopen that would leave the entity's periods out of order (see the module notes)."""
+    if verb not in _IN_ORDER:
+        return
+    query, wanted = _IN_ORDER[verb]
+    tx.execute(_MOVES_TAKE_TURNS, {"e": row["entity_id"]})
+    other = tx.execute(query, {"e": row["entity_id"], "p": row["period"], "wanted": wanted}).first()
+    if other is not None:
+        detail = f"{row['entity_id']} {other.period} is {other.status.replace('_', '-')}: {verb} it first"
+        raise Problem(409, f"Periods {verb} in order", detail, kind="conflict")
 
 
 def move(
@@ -152,6 +190,7 @@ def move(
             else f"{verb} needs a {' or '.join(wanted)} period"
         )
         raise Problem(409, f"Cannot {verb} a {row['status']} period", detail, kind="conflict")
+    _in_order(tx, row, verb)
     if verb in ("soft-close", "close") and tx.execute(_JOURNALING, {"e": row["entity_id"]}).first() is not None:
         raise Problem(  # Stage 8a: its snapshot holds the period statuses it started with
             409, "A journaling run is in progress", f"for {row['entity_id']}; {verb} when it ends", kind="conflict"
@@ -176,4 +215,6 @@ def move(
     if new is None:
         raise RuntimeError("the period disappeared")
     _audit(tx, actor, verb, new, request_id, **({"reason": reason} if reason else {}))
+    if verb == "reopen":  # reversals that waited for this period to take automated entries again
+        create_due_reversals(tx, active(tx), new["entity_id"], new["period"], request_id)
     return new

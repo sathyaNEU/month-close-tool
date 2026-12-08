@@ -731,14 +731,24 @@ def bypass(
 def auto_reverse(tx: Connection, setup: Setup, row: RowMapping, request_id: str | None) -> RowMapping | None:
     """Create the automatic reversal of an approved journal, if its next period is open and it has none yet.
 
+    A next period that doesn't exist yet gets the reversal when it opens. One that exists but doesn't take
+    automated entries (soft-closed, closed or locked) gets it when it reopens, and the wait is recorded in the
+    history, where the exception report finds it (ADR-0016: "otherwise when it opens").
+
     It runs in a savepoint, so a reversal that can't be created (its template retired, say) never undoes the
     approval that triggered it. The failure is recorded in the history, where the exception report finds it."""
     if not row["auto_reverse"] or row["status"] not in store.APPROVED_OR_LATER:  # posted before the period opened
         return None
     if tx.execute(_LIVE_REVERSAL, {"id": row["journal_id"]}).first() is not None:
         return None
-    period = tx.execute(_PERIOD_SHARE, {"e": row["entity_id"], "p": next_period(row["period"])}).mappings().first()
-    if period is None or period["status"] not in store.TAKES_AUTOMATED:
+    following = next_period(row["period"])
+    period = tx.execute(_PERIOD_SHARE, {"e": row["entity_id"], "p": following}).mappings().first()
+    if period is None:  # periods.open_new creates it
+        return None
+    if period["status"] not in store.TAKES_AUTOMATED:  # periods.move creates it on reopening
+        status = str(period["status"]).replace("_", "-")
+        reason = f"{following} is {status}: the reversal is created when it reopens"
+        store.history(tx, action="auto_reverse_deferred", actor=store.SYSTEM, journal=row, reason=reason)
         return None
     savepoint = tx.begin_nested()
     try:
