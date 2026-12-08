@@ -8,7 +8,19 @@ from typing import Any
 import pytest
 from apptestkit import assign
 from fastapi.testclient import TestClient
-from journalkit import APPROVER_1, APPROVER_2, APPROVER_3, PREPARER, PREPARER_2, create, get, h, open_period, set_up
+from journalkit import (
+    APPROVER_1,
+    APPROVER_2,
+    APPROVER_3,
+    PREPARER,
+    PREPARER_2,
+    body,
+    create,
+    get,
+    h,
+    open_period,
+    set_up,
+)
 from sqlalchemy import Engine
 
 from close_app.journals import batches, posting
@@ -76,6 +88,26 @@ def test_a_batch_is_approved_all_or_none(client: TestClient, ready: None) -> Non
             (1, APPROVER_3, batch["batch_id"]),
             (2, APPROVER_2, batch["batch_id"]),
         ]
+
+
+def test_the_batch_etag_changes_with_its_members(client: TestClient, ready: None) -> None:
+    """An If-Match on a batch is about the content its creator saw. Adding, removing or editing a member used to
+    leave the ETag alone, so a batch could go for approval with content nobody submitting it had seen."""
+    batch = new_batch(client)
+    member = create(client)
+    seen = add(client, batch, member).json()  # the creator's view: one journal of 123.45
+    assert seen["etag"] != batch["etag"]  # adding a member changes it
+    edited = client.put(
+        f"/api/v1/journals/{member['journal_id']}",
+        json=body(("5020", "DR", 90_000_000), ("2410", "CR", 90_000_000)),
+        headers=h(PREPARER, get(client, member)["etag"]),
+    )
+    assert edited.status_code == 200, edited.text
+    stale = act(client, seen, "submit", PREPARER)
+    assert (stale.status_code, stale.json()["title"]) == (412, "It has changed")  # the member changed since
+    current = client.get(f"/api/v1/journal-batches/{batch['batch_id']}", headers=h(PREPARER))
+    assert current.headers["ETag"] == current.json()["etag"] != seen["etag"]
+    assert acted(client, current.json(), "submit", PREPARER)["status"] == "pending_approval"
 
 
 def test_separation_of_duties_covers_every_member(client: TestClient, engine: Engine, ready: None) -> None:

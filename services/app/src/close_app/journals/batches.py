@@ -6,10 +6,14 @@
 - **Separation of duties** covers the batch's creator and every member's preparer. One person approves at most
   one level of the batch.
 - **Locks.** Members are locked in id order, then their periods ``FOR SHARE``.
+- **The ETag** is the batch's version and a digest of its members' versions, so adding, removing or editing a
+  member changes it: an If-Match on a batch is about its content, not just its header. A move reads the members
+  locked, in the order a submit locks them, so nothing changes between the check and the move.
 """
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -86,8 +90,23 @@ def members(tx: Connection, row: RowMapping, *, lock: bool = False) -> list[RowM
     return list(tx.execute(_MEMBERS_LOCKED if lock else _MEMBERS, {"id": row["batch_id"]}).mappings())
 
 
-def etag(row: RowMapping) -> str:
-    return f'"{row["row_version"]}-{str(row["batch_id"])[:8]}"'
+_VERSIONS: Final = text("SELECT journal_id, row_version FROM journals WHERE batch_id = :id")
+_VERSIONS_LOCKED: Final = text(
+    "SELECT journal_id, row_version FROM journals WHERE batch_id = :id ORDER BY journal_id FOR UPDATE"
+)
+
+
+def _etag(row: RowMapping, versions: list[tuple[Any, Any]]) -> str:
+    digest = hashlib.sha256()
+    for journal_id, version in sorted((str(j), int(v)) for j, v in versions):
+        digest.update(f"{journal_id}:{version};".encode())
+    return f'"{row["row_version"]}-{str(row["batch_id"])[:8]}-{digest.hexdigest()[:12]}"'
+
+
+def etag(tx: Connection, row: RowMapping, *, lock: bool = False) -> str:
+    """The batch's version and its members': ``lock`` for a move, which then works on exactly what was matched."""
+    found = tx.execute(_VERSIONS_LOCKED if lock else _VERSIONS, {"id": row["batch_id"]}).all()
+    return _etag(row, [(j, v) for j, v in found])
 
 
 def target(row: RowMapping) -> str:
@@ -96,8 +115,9 @@ def target(row: RowMapping) -> str:
 
 def as_json(tx: Connection, row: RowMapping) -> dict[str, Any]:
     out = {name: _plain(row[name]) for name in FIELDS}
-    out["etag"] = etag(row)
-    out["journals"] = [store.as_json(tx, m, detail=False) for m in members(tx, row)]
+    found = members(tx, row)
+    out["etag"] = _etag(row, [(m["journal_id"], m["row_version"]) for m in found])
+    out["journals"] = [store.as_json(tx, m, detail=False) for m in found]
     return out
 
 

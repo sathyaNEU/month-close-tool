@@ -505,7 +505,8 @@ def create_batch(
 def get_batch(request: Request, p: Caller, batch_id: UUID) -> JSONResponse:
     with _ctx(request).engine.connect() as conn:
         row = _batch(conn, p, batch_id, Action.JOURNAL_READ)
-        return JSONResponse(batches.as_json(conn, row), headers={"ETag": batches.etag(row)})
+        body = batches.as_json(conn, row)
+        return JSONResponse(body, headers={"ETag": body["etag"]})
 
 
 @router.post(
@@ -522,7 +523,7 @@ def add_to_batch(
 ) -> Any:
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         row = _batch(tx, p, batch_id, Action.JOURNAL_PREPARE, lock=True)
-        check_if_match(request, batches.etag(row))
+        check_if_match(request, batches.etag(tx, row, lock=True))
         journal = _journal(tx, p, body.journal_id, Action.JOURNAL_PREPARE, lock=True)
         new = batches.add(tx, row, journal, p=p, request_id=_rid())
         return 200, batches.as_json(tx, new), batches.target(new)
@@ -546,7 +547,7 @@ def remove_from_batch(
 ) -> Any:
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         row = _batch(tx, p, batch_id, Action.JOURNAL_PREPARE, lock=True)
-        check_if_match(request, batches.etag(row))
+        check_if_match(request, batches.etag(tx, row, lock=True))
         journal = _journal(tx, p, journal_id, Action.JOURNAL_PREPARE, lock=True)
         new = batches.remove(tx, row, journal, p=p, request_id=_rid())
         return 200, batches.as_json(tx, new), batches.target(new)
@@ -605,7 +606,7 @@ def _register_batch_step(verb: str, action: Action) -> None:
         def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
             row = _batch(tx, p, batch_id, visibility, lock=True)
             authorize(tx, verb, row, p, batches.target(row))
-            check_if_match(request, batches.etag(row))
+            check_if_match(request, batches.etag(tx, row, lock=True))
             new = _batch_step(tx, verb, row, p, payload, rates=rates)
             return 200, batches.as_json(tx, new), batches.target(new)
 
@@ -618,7 +619,7 @@ def _batch_rates(request: Request, p: Principal, batch_id: UUID) -> dict[UUID, R
     with ctx.engine.connect() as conn:
         row = _batch(conn, p, batch_id, Action.JOURNAL_PREPARE)
         authorize(conn, "submit", row, p, batches.target(row))
-        check_if_match(request, batches.etag(row))
+        check_if_match(request, batches.etag(conn, row))
         batches.submittable(p, row)
         members = batches.members(conn, row)
         needs = {m["journal_id"]: workflow.rate_need(conn, m) for m in members}
