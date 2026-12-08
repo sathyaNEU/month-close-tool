@@ -20,6 +20,16 @@
   - the emulator's SDK tests read a workspace from the shell.
 
   The first was the fault-marker folder, fixed on 2026-12-07. The gate is rerunning, and its report is `stage-10a-report.md`.
+- **A second fix pass, on 2026-12-08**, took the 2026-12-07 "found, not fixed" list now that those decisions are Claude's. It's a fix pass, not a stage. Each fix has a regression test, and the app suite (244, plus 1 known xfail) and the contracts suite (507) pass. The fixes:
+  - **The audit head is always the last lock.** Events are recorded on the transaction and written at its commit, under one lock of the head held only until the commit. This ends the deadlocks (a 500), and an import no longer holds the head for its whole run. Rolled-back savepoints drop their events.
+  - **Automatic reversals are never lost.** A reversal whose next period isn't open waits: the history records it, the exception report lists it, and reopening that period creates it.
+  - **Periods close in order.** A close needs every earlier period closed or locked, and a lock needs every earlier one locked. A reopen is refused while a later period is closed or locked. An entity's moves take turns.
+  - **Close tasks.** Reopening a task, or its check failing, reopens every task downstream of it, and review checks the dependencies again.
+  - **Batches.** A batch's ETag covers its members, so an If-Match is about the content its creator saw.
+  - **Configurations.** Activations and retirements take turns, so concurrent ones can't both pass a check that spans configurations.
+  - **The close gate.** It compares what a check tied to (the ERP extract, the flux explanations) with what is committed, instead of trusting insert-time stamps. A journaling run that failed after its Delta commit now counts as a ledger change.
+  - **Big numbers.** An integer beyond 2**53 - 1 in a configuration, or an FX journal converting past a line's limit or a JSON-safe total, is a 422, never a 500.
+  - **Still open from that list:** RE2 for regex backtracking (a new package), CI's Docker floor (29.0.0) against the runners' 28, and, for scale, per-entity audit chains, missing indexes, cached role lookups, purging expired idempotency keys, and paging the unbounded lists (Stage 12).
 - **The dev workspace** is the owner's, and its URL is not in this repository.
   - **App `close-dev`, normally stopped:** a running app bills by the hour.
     - `tools/databricks_dev.py verify` starts it for the check and stops it again.
