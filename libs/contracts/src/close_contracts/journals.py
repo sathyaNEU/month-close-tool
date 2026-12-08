@@ -225,6 +225,15 @@ def journal_issues(
                 f"debits {draft.total_debits()} don't equal credits {draft.total_credits()}",
             )
         )
+    if max(draft.total_debits(), draft.total_credits()) > MAX_SAFE_INTEGER:  # as for a converted journal (convert)
+        issues.append(
+            Issue(
+                "total_too_large",
+                "/lines",
+                f"the journal totals more than one journal may ({MAX_SAFE_INTEGER} minor units, the most a JSON "
+                "number holds exactly): split it",
+            )
+        )
     return issues
 
 

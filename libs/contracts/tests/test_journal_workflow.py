@@ -122,6 +122,10 @@ def test_journal_validation_codes() -> None:
     assert codes(draft(*BALANCED).model_copy(update={"lines": tuple(unknown)})) == {"unknown_dimension"}
     small = STANDARD.model_copy(update={"max_lines": 2})
     assert codes(draft(*BALANCED, ("5020", "DR", 1), ("2410", "CR", 1)), small) == {"too_many_lines"}
+    # Ten lines at the line limit total 10**16 a side, past 2**53 - 1: JavaScript clients would round it.
+    huge = [("5020", "DR", 10**15)] * 10 + [("2410", "CR", 10**15)] * 10
+    assert codes(draft(*huge)) == {"total_too_large"}
+    assert codes(draft(*huge[:9], *huge[10:19])) == set()  # 9 * 10**15 a side fits
 
 
 def test_accounts_must_suit_the_entity_and_its_currency() -> None:
