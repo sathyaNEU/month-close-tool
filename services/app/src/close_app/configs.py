@@ -11,7 +11,8 @@ the journaling configurations (``journal_configs``).
 - **References between configurations.** A match set can be submitted only when every data source it names
   has a version, and activated only when each has an active one. A version that an active configuration uses
   cannot be retired (a new version can replace it).
-- **Audit.** Every change appends one audit event in the same transaction, as the last lock it takes.
+- **Audit.** Every change records one audit event in its transaction, written at commit, so the audit head is
+  the last lock it takes.
 
 Validation uses ``close_contracts`` only (the app does not ship the engine): the pydantic models, ``bind()`` for a
 data source, and :func:`close_contracts.config.validate.match_set_issues` for a match set.

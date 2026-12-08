@@ -4,10 +4,12 @@ tampering by the migrator role detected by the verifier."""
 from __future__ import annotations
 
 import threading
+import time
 from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import OperationalError
 
 from close_app import audit
 
@@ -116,6 +118,80 @@ def test_concurrent_appends_never_fork_or_gap(engine: Engine) -> None:
     verdict = _verify(engine)
     assert verdict.ok, verdict
     assert verdict.events == 80
+
+
+def test_work_after_an_append_never_deadlocks_with_a_writer_that_locked_first(engine: Engine) -> None:
+    """T1 records an event, then needs a lock T2 holds; T2 then records its own event and commits. When an append
+    locked the head at once, T1 held the head while waiting for T2, and T2 waited for the head: a deadlock, a 500.
+    Now the head is locked at commit, after everything else."""
+    t1_recorded, t2_locked = threading.Event(), threading.Event()
+    errors: list[BaseException] = []
+
+    def first() -> None:
+        try:
+            with engine.begin() as tx:
+                audit.append(tx, audit.Event("t1", "test.event", target="t1"))  # e.g. approving an accrual...
+                t1_recorded.set()
+                t2_locked.wait(5)
+                tx.execute(text("SELECT pg_advisory_xact_lock(4242)"))  # ...then creating its reversal
+        except BaseException as exc:
+            errors.append(exc)
+
+    def second() -> None:
+        try:
+            with engine.begin() as tx:
+                tx.execute(text("SELECT pg_advisory_xact_lock(4242)"))  # e.g. a journal create holding the counter
+                t2_locked.set()
+                t1_recorded.wait(5)
+                time.sleep(0.3)  # T1 is now waiting for this lock
+                audit.append(tx, audit.Event("t2", "test.event", target="t2"))
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=first), threading.Thread(target=second)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert errors == []
+    verdict = _verify(engine)
+    assert verdict.ok, verdict
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT target FROM audit_events ORDER BY seq")).scalars().all() == ["t2", "t1"]
+
+
+def test_a_savepoint_that_rolls_back_drops_only_its_events(engine: Engine) -> None:
+    with engine.begin() as tx:
+        audit.append(tx, audit.Event("u1", "test.event", target="kept-1"))
+        savepoint = tx.begin_nested()  # as an automatic reversal that fails does
+        audit.append(tx, audit.Event("u1", "test.event", target="dropped"))
+        savepoint.rollback()
+        audit.append(tx, audit.Event("u1", "test.event", target="kept-2"))
+    assert _verify(engine).ok
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT target FROM audit_events ORDER BY seq")).scalars().all() == [
+            "kept-1",
+            "kept-2",
+        ]
+
+
+def test_when_the_events_cannot_be_written_nothing_commits(engine: Engine, admin_engine: Engine) -> None:
+    _append(engine, 1)
+
+    def record_two_events() -> None:
+        with engine.begin() as tx:
+            tx.execute(text("SET LOCAL lock_timeout = '200ms'"))
+            audit.append(tx, audit.Event("u1", "test.event", target="never"))
+            audit.append(tx, audit.Event("u1", "test.event", target="never either"))
+
+    with admin_engine.connect() as holder:
+        holder.execute(text("SELECT 1 FROM audit_chain_head WHERE id = 1 FOR UPDATE"))  # the head is busy
+        with pytest.raises(OperationalError, match="lock"):
+            record_two_events()
+        holder.rollback()
+    verdict = _verify(engine)
+    assert verdict.ok, verdict
+    assert verdict.events == 1  # neither event, and so nothing the transaction changed, was committed
 
 
 TAMPERS = {

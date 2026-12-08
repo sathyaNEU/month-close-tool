@@ -92,7 +92,7 @@ def start_smoke_run(
         event = audit.Event(
             principal.user_id, "smoke.run", target=f"run:{started.run.run_id}", payload=body.model_dump()
         )
-        audit.append(tx, event, request_id_var.get())  # the last lock this transaction takes
+        audit.append(tx, event, request_id_var.get())  # written at commit, the head the last lock taken
         return 202, response, f"run:{started.run.run_id}"
 
     return idempotency.run_once(ctx.engine, request, principal.user_id, body.model_dump(), effect)

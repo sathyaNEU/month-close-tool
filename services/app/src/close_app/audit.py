@@ -2,12 +2,17 @@
 
     python -m close_app.audit verify     # exit 0 when the chain is intact, 1 at the first broken position
 
-- **Append.** An event is appended in the transaction that makes the change it records. The chain head
-  (``last_seq``, ``last_hash``) is locked as the **last** lock the transaction takes, so the event gets the next
-  contiguous position even when other transactions roll back, and appends never deadlock with the leases,
-  runs or outbox rows a request holds first.
-- **The record.** The event is stamped with ``clock_timestamp()`` after the lock. Its hash is SHA-256 of the
-  previous hash and the RFC 8785 JSON of the record, with the timestamp in one UTC format.
+- **Append.** An event is recorded in the transaction that makes the change it records, and written when that
+  transaction commits: a listener on every engine writes the transaction's events just before its COMMIT. So the
+  chain head (``last_seq``, ``last_hash``) is always the **last** lock the transaction takes, held only until
+  the commit. Events get the next contiguous positions even when other transactions roll back, and appends
+  never deadlock with the counters, periods, leases, runs or outbox rows a request locks first, however much
+  work follows the call to :func:`append`.
+- **Rollback.** A transaction that rolls back writes none of its events, and a savepoint that rolls back drops
+  the events recorded since it began. A connection in autocommit mode has no commit to write them with, so
+  audited changes run in a transaction.
+- **The record.** A transaction's events are stamped with one ``clock_timestamp()``, read after the lock. Each
+  hash is SHA-256 of the previous hash and the RFC 8785 JSON of the record, with the timestamp in one UTC format.
 - **Payloads** are limited to what survives ``jsonb`` unchanged (strings without NUL, JSON-safe integers,
   booleans, null, lists and string-keyed objects), so the verifier re-derives each hash from what Postgres
   returns.
@@ -23,12 +28,14 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import threading
+import weakref
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine, event, text
 
 from close_contracts.canonical_json import MAX_SAFE_INTEGER, canonical_json
 
@@ -100,38 +107,117 @@ def _record(seq: int, at: datetime, event: Event, request_id: str | None, payloa
     }
 
 
-def append(tx: Connection, event: Event, request_id: str | None = None) -> int:
-    """Append ``event`` in the caller's transaction and return its position."""
+@dataclass(frozen=True)
+class _Pending:
+    event: Event
+    request_id: str | None
+    payload: dict[str, Any]
+
+
+@dataclass
+class _Buffer:
+    """A transaction's events not yet written, and the buffer's length when each open savepoint began."""
+
+    events: list[_Pending] = field(default_factory=list)
+    savepoints: list[int] = field(default_factory=list)
+
+
+_BUFFERS: weakref.WeakKeyDictionary[Connection, _Buffer] = weakref.WeakKeyDictionary()
+_BUFFERS_LOCK: Final = threading.Lock()
+_INSERT: Final = text(
+    "INSERT INTO audit_events (seq, recorded_at, actor, action, outcome, entity_ids, target, request_id, payload, "
+    "prev_hash, hash) VALUES (:seq, :at, :actor, :action, :outcome, :entities, :target, :rid, CAST(:payload AS jsonb), "
+    ":prev, :hash)"
+)
+
+
+def _buffer(conn: Connection) -> _Buffer:
+    with _BUFFERS_LOCK:
+        found = _BUFFERS.get(conn)
+        if found is None:
+            found = _BUFFERS[conn] = _Buffer()
+        return found
+
+
+def _take(conn: Connection) -> _Buffer | None:
+    with _BUFFERS_LOCK:
+        return _BUFFERS.pop(conn, None)
+
+
+def append(tx: Connection, event: Event, request_id: str | None = None) -> None:
+    """Record ``event`` in the caller's transaction. It is written when the transaction commits, after every other
+    lock the transaction takes, and it is dropped if the transaction, or a savepoint it was recorded in, rolls
+    back. A payload that wouldn't round-trip is refused here, at once."""
     if event.outcome not in OUTCOMES:
         raise PayloadError(f"unknown outcome {event.outcome}")
     payload = dict(event.payload)
     _check(payload)
+    if not tx.in_transaction():  # as running SQL would: the event commits or rolls back with what follows
+        tx.begin()
+    _buffer(tx).events.append(_Pending(event, request_id, payload))
+
+
+def _write(tx: Connection, pending: list[_Pending]) -> None:
+    """Append ``pending`` to the chain, in order, under one lock of the head."""
     head = tx.execute(text("SELECT last_seq, last_hash FROM audit_chain_head WHERE id = 1 FOR UPDATE")).one()
     at = tx.execute(text("SELECT clock_timestamp()")).scalar_one()
-    seq = int(head.last_seq) + 1
-    digest = record_hash(bytes(head.last_hash), _record(seq, at, event, request_id, payload))
-    tx.execute(
-        text(
-            "INSERT INTO audit_events (seq, recorded_at, actor, action, outcome, entity_ids, target, request_id, "
-            "payload, prev_hash, hash) VALUES (:seq, :at, :actor, :action, :outcome, :entities, :target, :rid, "
-            "CAST(:payload AS jsonb), :prev, :hash)"
-        ),
-        {
-            "seq": seq,
-            "at": at,
-            "actor": event.actor,
-            "action": event.action,
-            "outcome": event.outcome,
-            "entities": sorted(event.entity_ids),
-            "target": event.target,
-            "rid": request_id,
-            "payload": json.dumps(payload, ensure_ascii=False),
-            "prev": bytes(head.last_hash),
-            "hash": digest,
-        },
-    )
-    tx.execute(text("UPDATE audit_chain_head SET last_seq = :s, last_hash = :h WHERE id = 1"), {"s": seq, "h": digest})
-    return seq
+    seq, prev = int(head.last_seq), bytes(head.last_hash)
+    rows = []
+    for p in pending:
+        seq += 1
+        digest = record_hash(prev, _record(seq, at, p.event, p.request_id, p.payload))
+        rows.append(
+            {
+                "seq": seq,
+                "at": at,
+                "actor": p.event.actor,
+                "action": p.event.action,
+                "outcome": p.event.outcome,
+                "entities": sorted(p.event.entity_ids),
+                "target": p.event.target,
+                "rid": p.request_id,
+                "payload": json.dumps(p.payload, ensure_ascii=False),
+                "prev": prev,
+                "hash": digest,
+            }
+        )
+        prev = digest
+    tx.execute(_INSERT, rows)
+    tx.execute(text("UPDATE audit_chain_head SET last_seq = :s, last_hash = :h WHERE id = 1"), {"s": seq, "h": prev})
+
+
+# Listeners on every engine (the Engine class), so no engine and no transaction can commit without writing its
+# events. SQLAlchemy calls "commit" just before the database COMMIT, while the transaction is still active.
+@event.listens_for(Engine, "commit")
+def _on_commit(conn: Connection) -> None:
+    buffer = _take(conn)
+    if buffer is not None and buffer.events:
+        _write(conn, buffer.events)  # if this fails, the transaction doesn't commit and rolls back
+
+
+@event.listens_for(Engine, "rollback")
+def _on_rollback(conn: Connection) -> None:
+    _take(conn)
+
+
+@event.listens_for(Engine, "savepoint")
+def _on_savepoint(conn: Connection, _name: str | None) -> None:
+    buffer = _buffer(conn)
+    buffer.savepoints.append(len(buffer.events))  # savepoints nest, so a stack: SQLAlchemy names them later
+
+
+@event.listens_for(Engine, "rollback_savepoint")
+def _on_rollback_savepoint(conn: Connection, _name: str, _context: object) -> None:
+    buffer = _buffer(conn)
+    if buffer.savepoints:
+        del buffer.events[buffer.savepoints.pop() :]
+
+
+@event.listens_for(Engine, "release_savepoint")
+def _on_release_savepoint(conn: Connection, _name: str, _context: object) -> None:
+    buffer = _buffer(conn)
+    if buffer.savepoints:
+        buffer.savepoints.pop()  # its events now belong to the enclosing transaction
 
 
 @dataclass(frozen=True)
