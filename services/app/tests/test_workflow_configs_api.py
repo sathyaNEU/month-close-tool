@@ -63,6 +63,17 @@ def test_the_matrix_needs_every_functional_currency_and_one_is_active(client: Te
     assert refused(client, "approval-matrices", other)["title"] == "Another one is active"
 
 
+def test_a_number_canonical_json_cannot_hold_exactly_is_a_422_not_a_500(client: TestClient, people: None) -> None:
+    """A "no limit" threshold of 10**18 passed the model, then storing the version failed to hash it (a 500)."""
+    matrix = samples("approval-matrices")[0]
+    thresholds = [dict(matrix["spec"]["thresholds"][0], level_3_from_minor=10**18), *matrix["spec"]["thresholds"][1:]]
+    body = {"effective_from": EFFECTIVE, "spec": matrix["spec"] | {"thresholds": thresholds}}
+    r = create(client, "approval-matrices", body)
+    assert r.status_code == 422, r.text
+    [issue] = r.json()["issues"]
+    assert (issue["code"], issue["path"]) == ("not_representable", "/thresholds/0/level_3_from_minor")
+
+
 def test_templates_need_the_chart_and_its_accounts(client: TestClient, people: None) -> None:
     standard = one("journal-templates", "sample_standard_journal")
     early = standard | {"spec": standard["spec"] | {"template_id": "template_before_the_chart"}}

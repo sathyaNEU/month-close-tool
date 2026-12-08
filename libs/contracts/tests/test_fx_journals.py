@@ -11,9 +11,11 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from close_contracts.canonical_json import content_sha256
+from close_contracts.canonical_json import MAX_SAFE_INTEGER, content_sha256
 from close_contracts.fx import MAX_KEYS, Rate, RateKey, RateKeyError, check_keys, latest, rate_text
 from close_contracts.journals import (
+    MAX_AMOUNT_MINOR,
+    ConversionRangeError,
     JournalDraft,
     content_hash,
     convert,
@@ -133,8 +135,14 @@ def test_every_conversion_balances_within_half_a_minor_unit_per_line(
     src, dst = pair
     d = draft(*lines, currency=src)
     r = Rate(RateKey(src, dst, DAY), rate_value, 1, "generated")
+    exact = [convert_minor(ln.amount_minor, src, dst, rate_value) for ln in d.lines]
+    sides = [sum(a for a, ln in zip(exact, d.lines, strict=True) if ln.side == side) for side in ("DR", "CR")]
+    if max(exact) > MAX_AMOUNT_MINOR or max(sides) > MAX_SAFE_INTEGER:  # beyond the ledger: refused whole
+        with pytest.raises(ConversionRangeError):
+            convert(d, functional=dst, rate=r, rounding_account="7010")
+        return
     c = convert(d, functional=dst, rate=r, rounding_account="7010")
-    assert list(c.lines) == [convert_minor(ln.amount_minor, src, dst, rate_value) for ln in d.lines]
+    assert list(c.lines) == exact
     dr = sum(a for a, ln in zip(c.lines, d.lines, strict=True) if ln.side == "DR")
     cr = sum(a for a, ln in zip(c.lines, d.lines, strict=True) if ln.side == "CR")
     rounding = {"DR": c.rounding_minor, "CR": 0} if c.rounding_side == "DR" else {"DR": 0, "CR": c.rounding_minor}
@@ -143,6 +151,24 @@ def test_every_conversion_balances_within_half_a_minor_unit_per_line(
 
 
 # ---------------------------------------------------------------------------------------------- hashes and checks
+
+
+def test_a_conversion_too_large_for_the_ledger_is_refused_not_a_crash() -> None:
+    """An IDR entity booking a USD journal of 6,000,000,000.00 at 16,250 converts to 9.75e15 IDR minor units: more
+    than a line may hold, and more than the conversion's hash represents exactly. Submit used to raise a 500, and
+    stop every recurring journal after it."""
+    usd_idr = rate("USD", "IDR", "16250.000000000000")
+    big = draft(("5020", "DR", 600_000_000_000), ("2410", "CR", 600_000_000_000), currency="USD")
+    with pytest.raises(ConversionRangeError, match="more than a journal line may hold"):
+        convert(big, functional="IDR", rate=usd_idr, rounding_account="7990")
+    each = MAX_AMOUNT_MINOR // 16_250  # converts to just under what a line may hold...
+    many = draft(*[("5020", "DR", each)] * 20, *[("2410", "CR", each)] * 20, currency="USD")
+    with pytest.raises(ConversionRangeError, match="more than one journal may total"):  # ...but 20 of them don't fit
+        convert(many, functional="IDR", rate=usd_idr, rounding_account="7990")
+    fine = draft(("5020", "DR", 1_000_000), ("2410", "CR", 1_000_000), currency="USD")
+    assert (
+        convert(fine, functional="IDR", rate=usd_idr, rounding_account="7990").functional_total == 16_250_000_000
+    )  # 10,000.00 USD is 162,500,000.00 IDR
 
 
 def test_a_functional_currency_draft_hashes_as_before_stage_7c() -> None:

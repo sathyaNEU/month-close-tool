@@ -20,7 +20,7 @@ from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from close_contracts.canonical_json import content_sha256
+from close_contracts.canonical_json import MAX_SAFE_INTEGER, content_sha256
 from close_contracts.config.envelope import SLUG
 from close_contracts.config.journal_workflow import (
     RISK_FACTORS,
@@ -33,7 +33,7 @@ from close_contracts.config.journal_workflow import (
 from close_contracts.config.journaling import ACCOUNT_CODE, ENTITY, ChartOfAccounts, DimensionSet
 from close_contracts.dsl import Issue
 from close_contracts.fx import Rate
-from close_contracts.money import CURRENCY_EXPONENTS, convert_minor
+from close_contracts.money import CURRENCY_EXPONENTS, AmountRangeError, convert_minor
 
 MAX_AMOUNT_MINOR: Final = 10**15
 
@@ -421,6 +421,11 @@ class Conversion:
         return content_sha256(data)
 
 
+class ConversionRangeError(ValueError):
+    """A journal converts to more than the functional ledger takes: a line beyond what any journal line may hold
+    (``MAX_AMOUNT_MINOR``), or a total beyond what the conversion's hash represents exactly (2**53 - 1)."""
+
+
 def convert(
     draft: JournalDraft, *, functional: str, rate: Rate, rounding_account: str, reused_from: str | None = None
 ) -> Conversion:
@@ -429,14 +434,30 @@ def convert(
         raise ValueError("only a foreign-currency journal is converted")
     if (rate.key.from_currency, rate.key.to_currency) != (draft.currency, functional):
         raise ValueError(f"a {rate.key.label()} rate can't convert {draft.currency} to {functional}")
-    amounts = tuple(convert_minor(ln.amount_minor, draft.currency, functional, rate.rate) for ln in draft.lines)
+    try:
+        amounts = tuple(convert_minor(ln.amount_minor, draft.currency, functional, rate.rate) for ln in draft.lines)
+    except AmountRangeError as exc:
+        raise ConversionRangeError(f"a line converts to more than a {functional} amount can hold") from exc
+    over = next((i for i, a in enumerate(amounts, start=1) if a > MAX_AMOUNT_MINOR), None)
+    if over is not None:
+        raise ConversionRangeError(
+            f"line {over} converts to {amounts[over - 1]} {functional} minor units, more than a journal line may "
+            f"hold ({MAX_AMOUNT_MINOR})"
+        )
+    debits = sum(a for a, ln in zip(amounts, draft.lines, strict=True) if ln.side == "DR")
+    credits = sum(a for a, ln in zip(amounts, draft.lines, strict=True) if ln.side == "CR")
+    if max(debits, credits) > MAX_SAFE_INTEGER:
+        raise ConversionRangeError(
+            f"the journal converts to {max(debits, credits)} {functional} minor units, more than one journal may "
+            f"total ({MAX_SAFE_INTEGER}): split it"
+        )
     return Conversion(
         currency=draft.currency,
         functional_currency=functional,
         rate=rate,
         lines=amounts,
-        debits_minor=sum(a for a, ln in zip(amounts, draft.lines, strict=True) if ln.side == "DR"),
-        credits_minor=sum(a for a, ln in zip(amounts, draft.lines, strict=True) if ln.side == "CR"),
+        debits_minor=debits,
+        credits_minor=credits,
         rounding_account=rounding_account,
         reused_from=reused_from,
     )

@@ -24,6 +24,7 @@ data source, and :func:`close_contracts.config.validate.match_set_issues` for a 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -35,6 +36,7 @@ from sqlalchemy import Connection, RowMapping, text
 from close_app import audit, close_configs, journal_configs, workflow_configs
 from close_app.errors import Problem
 from close_contracts.binding import bind
+from close_contracts.canonical_json import CanonicalJSONError
 from close_contracts.config.data_source import DataSource
 from close_contracts.config.envelope import ConfigKind, ConfigStatus, spec_hash
 from close_contracts.config.match_set import MatchSet
@@ -129,6 +131,20 @@ def _invalid(issues: list[dict[str, Any]]) -> Problem:
 
 
 def parse(kind: ConfigKind, spec: Any) -> Parsed:
+    """The validated model, its id and entities. Its hash is worked out here too, so a value canonical JSON can't
+    represent exactly (an integer beyond 2**53 - 1, say a "no limit" threshold of 10**18) is a 422 naming its path,
+    not a 500 when the version is stored."""
+    parsed = _parse(kind, spec)
+    try:
+        spec_hash(parsed.model)
+    except CanonicalJSONError as exc:
+        where, _, why = str(exc).partition(": ")
+        path = re.sub(r"\[(\d+)\]", r".\1", where).removeprefix("$").replace(".", "/") or "/"
+        raise _invalid([{"code": "not_representable", "path": path, "message": why}]) from None
+    return parsed
+
+
+def _parse(kind: ConfigKind, spec: Any) -> Parsed:
     if kind in journal_configs.KINDS:
         model, config_id = journal_configs.parse(kind, spec)
         return Parsed(model, config_id, None)

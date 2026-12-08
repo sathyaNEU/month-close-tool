@@ -43,6 +43,7 @@ from close_contracts.canonical_json import content_sha256
 from close_contracts.fx import Rate, RateKey
 from close_contracts.journals import (
     Conversion,
+    ConversionRangeError,
     JournalDraft,
     RiskContext,
     RoutingError,
@@ -342,13 +343,16 @@ def frozen_amounts(tx: Connection, setup: Setup, row: RowMapping, rate: Rate | N
         raise no_rate(need.key) if need.key is not None else RuntimeError("no rate and no key")
     if need.key is not None and used.key != need.key:
         raise conflict("The journal changed", f"its rate was read as {used.key.label()}; submit it again")
-    conversion = convert(
-        store.draft_of(tx, row),
-        functional=row["functional_currency"],
-        rate=used,
-        rounding_account=setup.chart.fx_rounding_account,
-        reused_from=need.reused_from,
-    )
+    try:
+        conversion = convert(
+            store.draft_of(tx, row),
+            functional=row["functional_currency"],
+            rate=used,
+            rounding_account=setup.chart.fx_rounding_account,
+            reused_from=need.reused_from,
+        )
+    except ConversionRangeError as exc:  # a 422 to fix, not a 500 (and a skip, not a stop, for recurring journals)
+        raise Problem(422, "The journal converts to too much", str(exc), kind="validation-failed") from None
     rounding = 1 if conversion.rounding_side else 0
     total = conversion.functional_total
     return Frozen(total, total, row["line_count"] + rounding, conversion)

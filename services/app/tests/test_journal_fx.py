@@ -154,6 +154,16 @@ def test_a_missing_rate_refuses_the_submit(client: TestClient, engine: Engine, r
     assert get(client, late)["status"] == "draft"
 
 
+def test_a_journal_that_converts_to_too_much_is_refused_at_submit(client: TestClient, ready: None) -> None:
+    """10**15 cents is the most a euro line may hold; at about 1.08 it converts to more than a dollar line may. Its
+    conversion couldn't be hashed and the submit gave a 500 (and stopped the recurring run, for a recurring one)."""
+    huge = euro(client, lines=(("5020", "DR", 10**15), ("2410", "CR", 10**15)))
+    r = step(client, huge, "submit", PREPARER)
+    assert (r.status_code, r.json()["title"]) == (422, "The journal converts to too much"), r.text
+    assert "more than a journal line may hold" in r.json()["detail"]
+    assert get(client, huge)["status"] == "draft"
+
+
 def test_a_changed_conversion_is_caught_when_approving(client: TestClient, admin_engine: Engine, ready: None) -> None:
     sub = submitted(client, euro(client))
     with admin_engine.begin() as tx:  # as the superuser: the app role can't change a frozen conversion at all
