@@ -28,6 +28,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
+from close_contracts.personal import TEST_KEY, Tokenizer
 from close_contracts.samples.journaling import SAMPLE_POLICY
 from close_datagen.generate import generate
 from close_datagen.profiles import PROFILES
@@ -75,7 +76,7 @@ def _flips(config: JournalConfig, derived: Derived, ref: ReferenceData) -> dict[
 
 
 def score_run(profile: str, seed: int, *, matrix: bool, flip: bool) -> dict[str, Any]:
-    b = generate(seed, PROFILES[profile], f"journal-{profile}-{seed}")
+    b = generate(seed, PROFILES[profile], f"journal-{profile}-{seed}", tokenizer=Tokenizer(TEST_KEY))
     config, ref = sample_config(), reference_from(b.rows)
     started = time.monotonic()
     derived = derive(list(config.event_types.values()), b.rows, CALENDARS)

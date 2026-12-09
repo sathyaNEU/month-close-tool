@@ -21,6 +21,7 @@ from tools.databricks_install import (
     _upsert_run_as,
     backups_of,
     inventory,
+    pii_guard,
     remove,
 )
 
@@ -63,7 +64,9 @@ def workspace(*, empty: bool) -> SimpleNamespace:
         ),
         apps=Recorder(get=missing if empty else {}),
         jobs=Recorder(list=lambda: jobs),
-        secrets=Recorder(list_scopes=lambda: [] if empty else [SimpleNamespace(name=names.scope)]),
+        secrets=Recorder(
+            list_scopes=lambda: [] if empty else [SimpleNamespace(name=n) for n in (names.scope, names.pii_scope)]
+        ),
     )
 
 
@@ -76,6 +79,7 @@ def test_every_name_of_an_install_comes_from_its_own() -> None:
         "close-test-migrate",
     )
     assert names.engine_job("journal_ref") == "close-test-journal-ref"
+    assert names.pii_scope == "close-test-pii"  # Stage 11d: not the app's scope, which the app reads
     for bad in ("Test", "t", "close-test", "a" * 17, "1test", "te_st"):
         with pytest.raises(ValueError, match="lowercase letters and digits"):
             Names(bad)
@@ -256,3 +260,60 @@ def test_an_install_keeps_a_week_of_history_and_a_month_of_daily_snapshots(capsy
     assert limited.calls == [f"snapshots {branch}/snapshot-schedule (schedule)"]
     assert "WARNING: the workspace keeps its own history window" in capsys.readouterr().out
     assert backups_of(SimpleNamespace(postgres=limited), "projects/close-test", branch) != expected_backups()
+
+
+def _secrets(scopes: list[str], keys: list[str], acls: dict[str, str]) -> Recorder:
+    from databricks.sdk.service.workspace import AclPermission
+
+    return Recorder(
+        list_scopes=lambda: [SimpleNamespace(name=n) for n in scopes],
+        list_secrets=lambda _scope: [SimpleNamespace(key=k) for k in keys],
+        list_acls=lambda _scope: [SimpleNamespace(principal=p, permission=AclPermission(v)) for p, v in acls.items()],
+    )
+
+
+def test_the_personal_data_key_is_made_once_in_its_own_scope_for_the_jobs_to_read(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Stage 11d: 32 random bytes, base64, put once and never changed; READ for the jobs' service principal."""
+    import base64
+
+    w = SimpleNamespace(secrets=_secrets([], [], {}))
+    assert dev.ensure_pii_key(w, "close-test-pii", readers=["sp-1"]) is True
+    calls = {name: (args, kw) for name, args, kw in w.secrets.calls}
+    assert calls["create_scope"] == ((), {"scope": "close-test-pii"})
+    (scope, key), put = calls["put_secret"]
+    value = base64.b64decode(put["string_value"], validate=True)
+    assert (scope, key, len(value)) == ("close-test-pii", "pii-key", 32)
+    assert [(a[0], a[1], a[2].value) for n, a, _ in w.secrets.calls if n == "put_acl"] == [
+        ("close-test-pii", "sp-1", "READ")
+    ]
+    assert put["string_value"] not in capsys.readouterr().out
+    again = SimpleNamespace(secrets=_secrets(["close-test-pii"], ["pii-key"], {}))
+    assert dev.ensure_pii_key(again, "close-test-pii") is False
+    assert [n for n, _, _ in again.secrets.calls if n in {"create_scope", "put_secret"}] == []  # never a new key
+
+
+def test_verify_holds_the_key_to_the_jobs_and_away_from_the_app() -> None:
+    names = Names("test")
+    tables = Recorder(exists=SimpleNamespace(table_exists=True))
+    good = SimpleNamespace(
+        secrets=_secrets([names.pii_scope], ["pii-key"], {"me": "MANAGE", "sp-1": "READ"}), tables=tables
+    )
+    assert pii_guard(good, names, "sp-1", "app-sp") == {
+        "key": True,
+        "jobs_read": True,
+        "app_cannot": True,
+        "vault": True,
+    }
+    leaky = SimpleNamespace(
+        secrets=_secrets([names.pii_scope], ["pii-key"], {"sp-1": "READ", "app-sp": "READ"}), tables=tables
+    )
+    assert pii_guard(leaky, names, "sp-1", "app-sp")["app_cannot"] is False
+    keyless = SimpleNamespace(secrets=_secrets([names.pii_scope], [], {}), tables=tables)
+    assert pii_guard(keyless, names, "sp-1", "app-sp") == {
+        "key": False,
+        "jobs_read": False,
+        "app_cannot": True,
+        "vault": True,
+    }

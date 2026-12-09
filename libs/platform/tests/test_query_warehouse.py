@@ -45,6 +45,7 @@ from close_platform.query.engine import (
     TableMissingError,
 )
 from close_platform.query.sql import render
+from close_platform.query.vault import MAX_FOUND, Revealed, VaultRequestError
 from close_platform.query.warehouse import (
     JOB,
     StatementError,
@@ -53,6 +54,7 @@ from close_platform.query.warehouse import (
     WarehouseCalendars,
     WarehouseHistory,
     WarehouseRates,
+    WarehouseVault,
 )
 from close_platform.query.writers import Commit
 
@@ -343,3 +345,58 @@ def test_a_calendar_is_two_pinned_reads_with_its_dates_as_dates() -> None:
     disagree = answer([("calendar_code", ColumnInfoTypeName.STRING)], [["US"], ["GB"]])
     none = WarehouseCalendars(warehouse(FakeStatements(version("5"), version("8"), disagree)), RESOLVER)
     assert none.calendar("US01", date(2026, 10, 1), date(2026, 10, 3)) is None  # rows that disagree: no calendar
+
+
+# ---------------------------------------------------------------------------------------------- the vault (Stage 11d)
+
+VAULT_COLUMNS = [
+    ("token", ColumnInfoTypeName.STRING),
+    ("source_column", ColumnInfoTypeName.STRING),
+    ("value", ColumnInfoTypeName.STRING),
+]
+TOKEN_A = "pii_" + "a" * 32
+TOKEN_B = "pii_" + "b" * 32
+
+
+def test_a_reveal_is_one_read_of_the_current_vault_with_tokens_and_scope_as_parameters() -> None:
+    statements = FakeStatements(answer(VAULT_COLUMNS, [[TOKEN_A, "landing.orders.buyer_id", "BUS01000001"]]))
+    found = WarehouseVault(warehouse(statements), RESOLVER).reveal("US01", [TOKEN_B, TOKEN_A, TOKEN_A])
+    assert found == [Revealed(TOKEN_A, "landing.orders.buyer_id", "BUS01000001")]
+    (call,) = statements.calls
+    assert params_of(call)["scope"] == ("STRING", "US01")
+    assert json.loads(params_of(call)["tokens"][1]) == [TOKEN_B, TOKEN_A]  # each once
+    assert "pii_" not in call["statement"]
+    assert "US01" not in call["statement"]
+    assert "VERSION AS OF" not in call["statement"]  # an erased value must be gone from the next read
+    assert "`close_dev`.`pii`.`vault`" in call["statement"]
+    assert call["statement"].endswith("LIMIT 2")
+
+
+def test_a_search_keeps_the_searched_value_out_of_the_statement() -> None:
+    statements = FakeStatements(answer(VAULT_COLUMNS, []))
+    assert WarehouseVault(warehouse(statements), RESOLVER).search("GLOBAL", "SMITH 0012") == []
+    (call,) = statements.calls
+    assert params_of(call)["needle"] == ("STRING", "SMITH 0012")
+    assert "SMITH" not in call["statement"]
+    assert call["statement"].endswith(f"LIMIT {MAX_FOUND}")
+
+
+def test_the_vault_refuses_a_bad_request_before_reading_and_reads_nothing_for_nothing() -> None:
+    statements = FakeStatements()
+    vault = WarehouseVault(warehouse(statements), RESOLVER)
+    for scope, tokens in (
+        ("US01", ["pii_short"]),
+        ("us01", [TOKEN_A]),
+        ("US01", [f"pii_{n:032x}" for n in range(101)]),
+    ):
+        with pytest.raises(VaultRequestError):
+            vault.reveal(scope, tokens)
+    with pytest.raises(VaultRequestError):
+        vault.search("US01", "abc")
+    assert vault.reveal("US01", []) == []
+    assert statements.calls == []
+
+
+def test_a_vault_not_written_yet_reveals_nothing() -> None:
+    missing = ended(StatementState.FAILED, "[TABLE_OR_VIEW_NOT_FOUND] The table `pii`.`vault` cannot be found")
+    assert WarehouseVault(warehouse(FakeStatements(missing)), RESOLVER).reveal("US01", [TOKEN_A]) == []

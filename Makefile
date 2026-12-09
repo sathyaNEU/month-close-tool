@@ -242,6 +242,9 @@ gate-11b: ## Stage 11b: every 11a step as regression + the threat model and what
 gate-11c: ## Stage 11c: every 11b step as regression + a restore drill on the dev workspace
 	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 11c
 
+gate-11d: ## Stage 11d: every 11c step as regression + personal data tokenized where it lands, revealed on request
+	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 11d
+
 GATES ?=
 gates: ## Several gates sharing one run of the last one's steps, a report each: make gates GATES="8c1 8c2 10b 10c"
 	@test -n "$(GATES)" || (echo 'name them: make gates GATES="8c1 8c2 10b 10c"' && exit 2)

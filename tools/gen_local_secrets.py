@@ -24,10 +24,13 @@ Each compose service gets only the credentials it needs (least privilege, Stage 
   jobs-server.env    jobs emulator: accepted PAT and OAuth client credentials
   jobs-client.env    app: Databricks SDK settings pointing at the emulator (M2M OAuth, like an App)
   app.env            app: the key that signs read-path page cursors (Stage 1b)
+  jobs-pii.env       jobs service only (Stage 11d): the key that tokenizes personal data where it lands; the app
+                     never has it, so it can reveal a token only through the vault
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import secrets
 from collections.abc import Callable
@@ -120,7 +123,10 @@ def _load_master() -> tuple[dict[str, str], bool]:
 
 def _ADDED_LATER() -> dict[str, str]:  # noqa: N802 (a fixed table of later credentials)
     """Credentials added after master.json existed; missing ones are generated once and kept."""
-    return {"pg_ledger_reader_password": secrets.token_urlsafe(24)}
+    return {
+        "pg_ledger_reader_password": secrets.token_urlsafe(24),
+        "pii_key": base64.b64encode(secrets.token_bytes(32)).decode("ascii"),  # Stage 11d: never changes once made
+    }
 
 
 def main() -> int:
@@ -247,6 +253,10 @@ def main() -> int:
         "app.env": _env(
             "app: the key that signs read-path page cursors (a Databricks secret in production)",
             {"CLOSE_CURSOR_SECRET": m["app_hmac_secret"]},
+        ),
+        "jobs-pii.env": _env(
+            "jobs service: the key that tokenizes personal data as it lands (a Databricks secret scope in production)",
+            {"CLOSE_PII_KEY": m["pii_key"]},
         ),
     }
     created += [name for name, content in files.items() if _write_or_extend(SECRETS / name, content)]

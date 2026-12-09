@@ -96,6 +96,7 @@ def test_default_job_ids_never_collide_with_configured_ones() -> None:
         "datagen",
         "ddl_apply",
         "journal_ref",
+        "pii_erase",  # Stage 11d
         "post_journals",
         "smoke",
         "supporting_ref",

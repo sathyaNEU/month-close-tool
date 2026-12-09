@@ -24,6 +24,7 @@ from close_app.routers import (
     ledger,
     people,
     periods,
+    personal_data,
     posting,
     rates,
     reconciliations,
@@ -69,6 +70,7 @@ def create_app(settings: Settings | None = None, *, context: AppContext | None =
     app.include_router(close.router)
     app.include_router(reconciliations.router)
     app.include_router(people.router)
+    app.include_router(personal_data.router)
     ui.install(app, configured.ui_dir)
     return app
 

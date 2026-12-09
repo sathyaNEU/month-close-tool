@@ -19,6 +19,7 @@ from datetime import date
 from functools import cache
 from pathlib import Path
 
+from close_contracts.personal import TEST_KEY, Tokenizer
 from close_contracts.samples.journaling import PROGRAMS, SAMPLE_POLICY
 from close_datagen.generate import generate
 from close_datagen.landing import Builder
@@ -37,7 +38,7 @@ GOLDEN = Path(__file__).parent.parent / "golden" / "journal-tiny-11.json"
 
 @cache
 def _world(profile: str) -> tuple[Builder, JournalConfig, ReferenceData, Derived]:
-    b = generate(11, PROFILES[profile], f"journal-{profile}")
+    b = generate(11, PROFILES[profile], f"journal-{profile}", tokenizer=Tokenizer(TEST_KEY))
     config = sample_config()
     return b, config, reference_from(b.rows), derive(list(config.event_types.values()), b.rows, CALENDARS)
 

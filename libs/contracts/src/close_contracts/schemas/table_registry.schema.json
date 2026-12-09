@@ -2616,6 +2616,36 @@
         "resource"
       ]
     },
+    "pii.vault": {
+      "append_only": false,
+      "columns": [
+        [
+          "token",
+          "string",
+          false
+        ],
+        [
+          "scope",
+          "string",
+          false
+        ],
+        [
+          "source_column",
+          "string",
+          false
+        ],
+        [
+          "value",
+          "string",
+          false
+        ]
+      ],
+      "natural_key": [
+        "token",
+        "scope"
+      ],
+      "partitioned_by": []
+    },
     "ref.account_mappings": {
       "append_only": true,
       "columns": [

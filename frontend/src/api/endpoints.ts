@@ -3,6 +3,9 @@ import { request, type Answer } from "./client";
 import type {
   AccessReview,
   AccessReviewSummary,
+  Found,
+  PiiErasure,
+  Revealed,
   Assignment,
   Attachment,
   AuditEventList,
@@ -327,6 +330,15 @@ export const governanceApi = {
     ),
   closeReview: (reviewId: string, key: string) =>
     data(request<AccessReview>(`/api/v1/access-reviews/${reviewId}:close`, { method: "POST", idempotencyKey: key })),
+  // Stage 11d: personal data. A reveal or a search changes nothing and is never cached.
+  reveal: (body: { scope: string; tokens: string[]; case: string }) =>
+    data(request<Revealed>("/api/v1/personal-data/reveal", { method: "POST", body })),
+  searchPersonal: (body: { scope: string; value: string; case: string }) =>
+    data(request<Found>("/api/v1/personal-data/search", { method: "POST", body })),
+  erasures: (signal?: AbortSignal) =>
+    data(request<{ items: PiiErasure[] }>("/api/v1/personal-data/erasures", { signal })),
+  erase: (body: { tokens: string[]; case: string }, key: string) =>
+    data(request<PiiErasure>("/api/v1/personal-data/erasures", { method: "POST", body, idempotencyKey: key })),
   searchPeople: (q: string, signal?: AbortSignal) =>
     data(request<{ items: Person[] }>("/api/v1/people", { query: { q }, signal })),
   delegations: (signal?: AbortSignal) => data(request<{ items: Delegation[] }>("/api/v1/delegations", { signal })),

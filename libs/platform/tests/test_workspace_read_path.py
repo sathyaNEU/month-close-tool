@@ -227,3 +227,25 @@ def test_only_the_jobs_identity_wrote_the_engines_tables(client: WorkspaceClient
     assert len(found.tables) == 14
     assert all(t.verdicts for t in found.tables)  # every table was made by the jobs, inside the window
     assert {v.commit.user_name for t in found.tables for v in t.verdicts if v.why == JOBS_WHY} == {identity}
+
+
+def test_the_vault_reveals_a_landed_token_through_the_warehouse(warehouse: Warehouse) -> None:
+    """Stage 11d: a seller's id is a token in the landing data, and the vault, read through the warehouse at its current
+    version, turns it back into a value in the row's entity; a search by part of that value finds the token again. The
+    log gets counts, never a value."""
+    from close_contracts.enums import Schema
+    from close_contracts.personal import is_token
+    from close_contracts.tables import LogicalTable
+    from close_platform.query.warehouse import WarehouseVault
+
+    orders = RESOLVER.table(LogicalTable(Schema.LANDING, "orders"))
+    (row,) = warehouse.rows(f"SELECT `seller_id`, `entity_id` FROM {orders} LIMIT 1", {})  # nosec B608
+    seller, entity = str(row["seller_id"]), str(row["entity_id"])
+    assert is_token(seller), "the landing data holds a clear seller id"
+    vault = WarehouseVault(warehouse, RESOLVER)
+    (found,) = vault.reveal(entity, [seller])
+    assert found.value
+    assert not is_token(found.value)
+    assert seller in {r.token for r in vault.search(entity, found.value)}
+    assert vault.reveal("GLOBAL", [seller]) == []  # a seller belongs to an entity
+    print("CLOSE_VAULT_CHECK " + json.dumps({"revealed": 1, "found_again": True, "column": found.source_column}))

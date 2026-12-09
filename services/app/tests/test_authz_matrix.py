@@ -40,6 +40,7 @@ pytestmark = pytest.mark.pg
 ROLES = (
     "platform_admin", "config_author", "config_approver", "match_preparer", "match_approver", "journal_preparer",
     "journal_approver_l1", "journal_approver_l2", "journal_approver_l3", "controller", "auditor", "integration_client",
+    "pii_viewer", "privacy_officer",
 )  # fmt: skip
 SCOPES = ("US01", "EU01", "GLOBAL")
 EVERYONE = frozenset(ROLES)
@@ -58,6 +59,8 @@ EXPORTERS = frozenset({"controller", "auditor"})
 INTEGRATIONS = frozenset({"integration_client"})  # the ERP feed and write-back
 CLOSE_PREPARERS = frozenset({"journal_preparer", "controller"})  # Stage 8b: close.prepare
 CLOSE_REVIEWERS = APPROVE_ANY | {"controller"}  # close.review
+PII_READERS = frozenset({"pii_viewer", "privacy_officer"})  # Stage 11d: pii.read
+PRIVACY = frozenset({"privacy_officer"})  # pii.erase
 
 Rule = Callable[[str, str], bool]
 
@@ -289,6 +292,16 @@ RECONCILIATION_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8c: assigned 
     ("GET", SR + "/{run_id}", in_us01(READERS), None),
 ]
 
+PD = "/api/v1/personal-data"  # Stage 11d
+MATRIX_TOKEN = "pii_" + "0" * 32
+PERSONAL_DATA_ROWS: list[tuple[str, str, Rule, Any]] = [
+    ("POST", PD + "/reveal", in_us01(PII_READERS), {"scope": "US01", "tokens": [MATRIX_TOKEN], "case": "MATRIX-1"}),
+    ("POST", PD + "/search", in_us01(PII_READERS), {"scope": "US01", "value": "SUS01", "case": "MATRIX-1"}),
+    ("POST", PD + "/erasures", global_(PRIVACY), {"tokens": [MATRIX_TOKEN], "case": "MATRIX-1"}),  # then 409: in turn
+    ("GET", PD + "/erasures", global_(PRIVACY), None),
+    ("GET", PD + "/erasures/{run_id}", global_(PRIVACY), None),
+]
+
 MATRIX: list[tuple[str, str, Rule, Any]] = [
     *(row for resource in GLOBAL_RESOURCES for row in _global_rows(resource)),
     *_entity_rows("recurring-journals", "rj"),
@@ -297,6 +310,7 @@ MATRIX: list[tuple[str, str, Rule, Any]] = [
     *CLOSE_ROWS,
     *RECONCILIATION_ROWS,
     *ACCESS_REVIEW_ROWS,
+    *PERSONAL_DATA_ROWS,
     ("GET", MS, in_us01(EVERYONE), None),
     ("POST", MS, in_us01(AUTHORS), "ms"),
     ("GET", MS + "/{config_id}/versions", in_us01(EVERYONE), None),
@@ -483,7 +497,7 @@ def _ledger_world(engine: Engine) -> dict[str, str]:
 
 def _close_world(engine: Engine) -> dict[str, str]:
     """Stage 8b: US01's September checklist with one automatic task, written directly; and (8c) a reconciliation."""
-    item_id, supporting_run = uuid.uuid4(), uuid.uuid4()
+    item_id, supporting_run, erasure_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     with engine.begin() as tx:
         tx.execute(
             text(
@@ -522,11 +536,19 @@ def _close_world(engine: Engine) -> dict[str, str]:
             ),
             {"id": supporting_run, "d": "f" * 64},
         )
+        tx.execute(  # Stage 11d: a settled erasure
+            text(
+                "INSERT INTO pii_erasures (run_id, requested_by, case_ref, tokens, status, deleted_rows, settled_at) "
+                "VALUES (:id, 'matrix', 'MATRIX-0', ARRAY[:t], 'erased', 1, clock_timestamp())"
+            ),
+            {"id": erasure_id, "t": MATRIX_TOKEN},
+        )
     return {
         "task_id": "matrix_check",
         "profile_id": "matrix_rec",
         "item_id": str(item_id),
         "supporting_run_id": str(supporting_run),
+        "erasure_id": str(erasure_id),
     }
 
 
@@ -572,6 +594,8 @@ def _call(client: TestClient, engine: Engine, world: dict[str, str], user: str, 
         values["run_id"] = world["journaling_run_id"]
     if path.startswith(SR):
         values["run_id"] = world["supporting_run_id"]
+    if path.startswith(PD):
+        values["run_id"] = world["erasure_id"]
     url = path.format(**values)
     if path.startswith(("/api/v1/gl/", "/api/v1/erp/")) or path in QUERY:
         url += "?" + QUERY.get(path, "entity_id=US01")

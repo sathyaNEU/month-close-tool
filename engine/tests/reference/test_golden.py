@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from close_contracts.personal import TEST_KEY, Tokenizer
 from close_contracts.templates import BY_ID, FAMILIES
 from close_datagen.generate import generate
 from close_datagen.landing import Builder
@@ -33,7 +34,7 @@ GOLDEN = Path(__file__).parent / "golden" / "tiny-11.json"
 
 @cache
 def _data(profile: str, seed: int) -> tuple[Builder, dict[str, list[Item]]]:
-    b = generate(seed, PROFILES[profile], f"golden-{seed}")
+    b = generate(seed, PROFILES[profile], f"golden-{seed}", tokenizer=Tokenizer(TEST_KEY))
     return b, normalize_all(b.rows, CALENDARS)
 
 
@@ -96,7 +97,7 @@ def test_a_carrier_correction_equal_to_the_quote_is_expected_and_made_as_a_sugge
     orders, _ = build_plan(11, PROFILES["tiny"])
     order = next(o for o in orders if o.order_id == label["order_id"])
     order.breaks["carrier_correction"] = ("weight_adjustment", int(label["quoted_minor"]))
-    b = Builder(11, "tie")
+    b = Builder(11, "tie", tokenizer=Tokenizer(TEST_KEY))
     b.rows["landing.shipping_labels"] = [label]
     carrier_flows(b, [order])
     groups, members = list(b.group_rows()), list(b.member_rows())

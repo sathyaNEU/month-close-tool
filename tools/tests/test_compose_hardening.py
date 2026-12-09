@@ -39,3 +39,19 @@ def test_every_third_party_image_is_pinned_by_its_digest(name: str) -> None:
     assert images
     loose = [i for i in images if not i.endswith(":local") and not DIGEST.fullmatch(i)]
     assert loose == []
+
+
+def test_only_the_jobs_get_the_personal_data_key() -> None:
+    """Stage 11d: the key that tokenizes personal data is the jobs' alone. The app reveals a token through the vault
+    and never holds the key, so it can't make the token of a value it guesses."""
+    stack = services("compose.yaml")
+    holders = {
+        name
+        for name, service in stack.items()
+        for env_file in (
+            [service["env_file"]] if isinstance(service.get("env_file"), str) else service.get("env_file", [])
+        )
+        if str(env_file).endswith("jobs-pii.env")
+    }
+    assert holders == {"jobs"}
+    assert not [name for name, service in stack.items() if "CLOSE_PII_KEY" in str(service.get("environment", ""))]

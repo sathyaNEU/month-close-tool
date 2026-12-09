@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 from pyspark.sql import SparkSession
 
+from close_contracts.personal import TEST_KEY
 from close_contracts.resolver import PathTableResolver
 from close_datagen.job import run as generate_lake
 from close_engine.io.tables import read_table
@@ -41,7 +42,7 @@ def lake(tmp_path_factory: pytest.TempPathFactory) -> Path:
         root_uri=root.as_uri(),
         request_id=None,
     )
-    outcome = generate_lake(ctx, "tiny", 11)
+    outcome = generate_lake(ctx, "tiny", 11, TEST_KEY)
     assert outcome["ok"], outcome
     return root
 

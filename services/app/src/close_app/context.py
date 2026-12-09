@@ -15,13 +15,14 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.core import Config
 from sqlalchemy import Engine, text
 
-from close_app import idempotency
+from close_app import idempotency, pii
 from close_app.close import checklists as close_checklists
 from close_app.close import supporting as close_supporting
 from close_app.journals import posting as journal_posting
 from close_app.journals import tasks as journal_tasks
 from close_app.ledger import journaling as ledger_journaling
 from close_app.settings import Settings
+from close_contracts.personal import TOKEN_RE
 from close_contracts.query_cursor import CursorCodec
 from close_contracts.resolver import PathTableResolver, resolver_for
 from close_contracts.spark_runtime import PINNED_SPARK_CONF
@@ -41,11 +42,12 @@ from close_platform.outbox import Relay
 from close_platform.query import QueryEngine
 from close_platform.query.calendars import CalendarLookup, DataFrameCalendars
 from close_platform.query.rates import DataFrameRates, RateLookup
+from close_platform.query.vault import MAX_TOKENS, DataFrameVault, VaultLookup
 from close_platform.query.writers import DataFrameHistory, HistoryReader
 from close_platform.runs import Attempt, Run
 from close_platform.scheduler import PeriodicTask, Scheduler
 
-SCHEMA_HEAD = "0013"  # must equal the Alembic head; asserted by tests/test_migrations.py
+SCHEMA_HEAD = "0014"  # must equal the Alembic head; asserted by tests/test_migrations.py
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 CREDENTIAL_REFRESH_S: Final = 60  # each instance checks its Lakebase token this often; it renews 10 min before expiry
 
@@ -83,6 +85,11 @@ def job_params(settings: Settings) -> Callable[[Run, Attempt], Mapping[str, str]
             "request_id": request_id,
             "root_uri": settings.lake_root,
         }
+        if run.job_key == "pii_erase":  # Stage 11d: tokens only, each checked again here
+            tokens = str(run.params["tokens"]).split(",")
+            if not 1 <= len(tokens) <= MAX_TOKENS or not all(TOKEN_RE.fullmatch(t) for t in tokens):
+                raise ValueError("invalid erasure tokens")
+            return common | {"tokens": ",".join(tokens)}
         if run.job_key == "supporting_ref":  # Stage 8c-2
             entity_id, through = str(run.params["entity_id"]), str(run.params["through"])
             if not _ENTITY_RE.fullmatch(entity_id) or not _PERIOD_RE.fullmatch(through):
@@ -137,6 +144,7 @@ def configured_jobs(settings: Settings) -> dict[str, int]:
         "post_journals": settings.job_id_post_journals,
         "journal_ref": settings.job_id_journal_ref,
         "supporting_ref": settings.job_id_supporting_ref,
+        "pii_erase": settings.job_id_pii_erase,
     }
     return {key: job_id for key, job_id in found.items() if job_id is not None}
 
@@ -151,6 +159,7 @@ class AppContext:
     rates: RateLookup | None = None  # Stage 7c: the narrow FX rate lookup, over the same Spark Connect pool
     calendars: CalendarLookup | None = None  # Stage 8b: the narrow business-calendar lookup, over the same pool
     history: HistoryReader | None = None  # Stage 11a: the engine's tables' commit history, for the writer check
+    vault: VaultLookup | None = None  # Stage 11d: the narrow vault lookup, for pii.read only
     readiness: list[tuple[str, ReadinessCheck]] = field(default_factory=list)
     credentials: PgCredentialProvider | None = None  # renewed on every instance, whatever the scheduler does
     _stop: threading.Event = field(default_factory=threading.Event)
@@ -198,6 +207,11 @@ class AppContext:
                     timedelta(seconds=self.settings.poll_interval_s),
                     lambda: close_supporting.reconcile(self.engine),
                 ),
+                PeriodicTask(
+                    "erasure-reconcile",
+                    timedelta(seconds=self.settings.poll_interval_s),
+                    lambda: pii.reconcile(self.engine),
+                ),
             ],
             instance_id=self.settings.instance_id,
         )
@@ -223,10 +237,13 @@ class AppContext:
                 log.exception("renewing the database credential failed; retrying")
 
 
-def read_path(settings: Settings) -> tuple[QueryEngine, RateLookup, CalendarLookup, HistoryReader, ReadinessCheck]:
-    """The query engine, the narrow rate and calendar lookups and the engine tables' history over one Spark Connect
-    session pool, and a readiness check that holds the server to the Spark version and pinned settings the results
-    depend on."""
+ReadPath = tuple[QueryEngine, RateLookup, CalendarLookup, HistoryReader, VaultLookup, ReadinessCheck]
+
+
+def read_path(settings: Settings) -> ReadPath:
+    """The query engine, the narrow rate, calendar and vault lookups and the engine tables' history over one Spark
+    Connect session pool, and a readiness check that holds the server to the Spark version and pinned settings the
+    results depend on."""
     from close_platform.query.connect import ConnectSessions
     from close_platform.query.dataframe import DataFrameBackend
 
@@ -243,14 +260,13 @@ def read_path(settings: Settings) -> tuple[QueryEngine, RateLookup, CalendarLook
         return sessions.readiness(settings.spark_version, PINNED_SPARK_CONF)
 
     rates, calendars = DataFrameRates(sessions.run, resolver), DataFrameCalendars(sessions.run, resolver)
-    return engine, rates, calendars, DataFrameHistory(sessions.run, resolver), check
+    vault = DataFrameVault(sessions.run, resolver)
+    return engine, rates, calendars, DataFrameHistory(sessions.run, resolver), vault, check
 
 
-def warehouse_read_path(
-    settings: Settings,
-) -> tuple[QueryEngine, RateLookup, CalendarLookup, HistoryReader, ReadinessCheck]:
-    """Stage 10c (ADR-0021): the query engine, the rate and calendar lookups and the engine tables' history on a SQL
-    warehouse, for an app on Databricks, and a readiness check that the warehouse exists and the app may use it. The
+def warehouse_read_path(settings: Settings) -> ReadPath:
+    """Stage 10c (ADR-0021): the query engine, the rate, calendar and vault lookups and the engine tables' history on a
+    SQL warehouse, for an app on Databricks, and a readiness check that the warehouse exists and the app may use it. The
     check runs no statement, so a probe never starts a stopped warehouse."""
     from close_platform.query.warehouse import (
         Warehouse,
@@ -258,6 +274,7 @@ def warehouse_read_path(
         WarehouseCalendars,
         WarehouseHistory,
         WarehouseRates,
+        WarehouseVault,
     )
 
     if settings.sql_warehouse_id is None or settings.cursor_secret is None:
@@ -282,7 +299,8 @@ def warehouse_read_path(
         return True, f"SQL warehouse {warehouse.warehouse_id} ({state}; started on demand)"
 
     rates, calendars = WarehouseRates(warehouse, resolver), WarehouseCalendars(warehouse, resolver)
-    return engine, rates, calendars, WarehouseHistory(warehouse, resolver), check
+    vault = WarehouseVault(warehouse, resolver)
+    return engine, rates, calendars, WarehouseHistory(warehouse, resolver), vault, check
 
 
 def build_context(
@@ -294,6 +312,7 @@ def build_context(
     rates: RateLookup | None = None,
     calendars: CalendarLookup | None = None,
     history: HistoryReader | None = None,
+    vault: VaultLookup | None = None,
 ) -> AppContext:
     credentials = None
     if engine is None:
@@ -308,16 +327,18 @@ def build_context(
         if job_ids:  # a deployment without jobs (Stage 10a) has no Jobs API dependency to check
             readiness.append(("jobs_api", jobs_readiness(next(iter(job_ids.values())))))
     if query is None and settings.spark_remote:
-        query, found_rates, found_calendars, found_history, spark_ready = read_path(settings)
+        query, found_rates, found_calendars, found_history, found_vault, spark_ready = read_path(settings)
         rates = rates or found_rates
         calendars = calendars or found_calendars
         history = history or found_history
+        vault = vault or found_vault
         readiness.append(("spark_connect", spark_ready))
     elif query is None and settings.sql_warehouse_id:
-        query, found_rates, found_calendars, found_history, warehouse_ready = warehouse_read_path(settings)
+        query, found_rates, found_calendars, found_history, found_vault, warehouse_ready = warehouse_read_path(settings)
         rates = rates or found_rates
         calendars = calendars or found_calendars
         history = history or found_history
+        vault = vault or found_vault
         readiness.append(("sql_warehouse", warehouse_ready))
     coordinator = RunCoordinator(
         engine,
@@ -330,7 +351,16 @@ def build_context(
         token_window=timedelta(seconds=settings.token_window_s),
     )
     ctx = AppContext(
-        settings, engine, compute, coordinator, query, rates, calendars, history=history, credentials=credentials
+        settings,
+        engine,
+        compute,
+        coordinator,
+        query,
+        rates,
+        calendars,
+        history=history,
+        vault=vault,
+        credentials=credentials,
     )
 
     def database() -> tuple[bool, str]:

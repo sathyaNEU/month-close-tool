@@ -9,6 +9,8 @@ Users (ids match deploy/devproxy/Caddyfile). Each user's visible entities are th
                                platform_admin and auditor GLOBAL
   erin  1005  sees US01        journal_approver_l2 US01 (Stage 7)
   erp   1006  sees US01        integration_client US01: the stub ERP's machine identity (Stage 7b)
+
+Stage 11d: erin may reveal US01's personal data (pii_viewer US01), and dave is the privacy officer (GLOBAL).
 """
 
 from __future__ import annotations
@@ -41,6 +43,9 @@ ASSIGNMENTS = [
     ("1005", "journal_approver_l2", "US01"),
     # Stage 7b: the stub ERP reads the ledger feed and writes document numbers back.
     ("1006", "integration_client", "US01"),
+    # Stage 11d: erin investigates US01's payouts and may reveal its people; dave erases people on request.
+    ("1005", "pii_viewer", "US01"),
+    ("1004", "privacy_officer", "GLOBAL"),
 ]
 
 

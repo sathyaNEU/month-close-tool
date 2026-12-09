@@ -44,6 +44,7 @@ from close_platform.query.engine import (
 from close_platform.query.history import HISTORY_COLUMNS
 from close_platform.query.rates import COLUMNS as RATE_COLUMNS
 from close_platform.query.sql import render
+from close_platform.query.vault import MAX_FOUND, Revealed, check_scope, check_search, check_tokens, found_rows
 from close_platform.query.writers import Commit, commit_of
 
 Param = str | int | date
@@ -268,9 +269,11 @@ READ_TABLES: Final = (
     Tables.REF_FX_RATES,
     Tables.REF_CALENDARS,
     Tables.REF_ENTITIES,
+    Tables.PII_VAULT,
 )
-"""Every table the app reads on Databricks: the query engine's, and those of the rate and calendar lookups. The app
-gets SELECT on each, as a resource, and nothing else in the catalog (Stage 10c)."""
+"""Every table the app reads on Databricks: the query engine's, and those of the rate, calendar and vault lookups. The
+app gets SELECT on each, as a resource, and nothing else in the catalog (Stage 10c). It reads the vault only for
+``pii.read``, which it checks and audits (Stage 11d)."""
 RATE_KEYS_TYPE: Final = "ARRAY<STRUCT<from_currency: STRING, to_currency: STRING, rate_date: DATE, rate_type: STRING>>"
 
 
@@ -341,3 +344,35 @@ class WarehouseCalendars:
             {"code": found[0], "start": start, "end": end},
         )
         return EntityCalendar(found[0], {r["day"]: bool(r["is_business_day"]) for r in rows}, version)
+
+
+class WarehouseVault:
+    """The vault lookup (``close_platform.query.vault``) on a SQL warehouse, at the current version always (an erased
+    value must be gone from the next read). Tokens, scope and the searched value are parameters, never text."""
+
+    def __init__(self, warehouse: Warehouse, resolver: TableResolver) -> None:
+        self._warehouse = warehouse
+        self._resolver = resolver
+
+    def _read(self, where: str, params: Mapping[str, Param], limit: int) -> list[Revealed]:
+        identifier = self._resolver.table(Tables.PII_VAULT)
+        # Only a resolver's identifier, module constants and an integer limit are text.
+        text = (
+            f"SELECT v.`token`, v.`source_column`, v.`value` FROM {identifier} AS v "  # noqa: S608  # nosec B608
+            f"WHERE v.`scope` = :scope AND {where} ORDER BY v.`token` LIMIT {int(limit)}"
+        )
+        try:
+            return found_rows(self._warehouse.rows(text, params))
+        except TableMissingError:
+            return []
+
+    def reveal(self, scope: str, tokens: Sequence[str]) -> list[Revealed]:
+        wanted, at = check_tokens(tokens), check_scope(scope)
+        if not wanted:
+            return []
+        where = "array_contains(from_json(:tokens, 'ARRAY<STRING>'), v.`token`)"
+        return self._read(where, {"scope": at, "tokens": json.dumps(wanted)}, len(wanted))
+
+    def search(self, scope: str, value: str) -> list[Revealed]:
+        at, needle = check_scope(scope), check_search(value)
+        return self._read("contains(v.`value`, :needle)", {"scope": at, "needle": needle}, MAX_FOUND)

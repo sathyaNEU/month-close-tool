@@ -2831,6 +2831,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/personal-data/erasures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Erasures */
+        get: operations["list_erasures_api_v1_personal_data_erasures_get"];
+        put?: never;
+        /** Erase Personal Data */
+        post: operations["erase_personal_data_api_v1_personal_data_erasures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/personal-data/erasures/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Erasure */
+        get: operations["get_erasure_api_v1_personal_data_erasures__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/personal-data/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reveal Personal Data */
+        post: operations["reveal_personal_data_api_v1_personal_data_reveal_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/personal-data/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search Personal Data */
+        post: operations["search_personal_data_api_v1_personal_data_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/posting/runs": {
         parameters: {
             query?: never;
@@ -4766,6 +4835,16 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ErasureBody */
+        ErasureBody: {
+            /**
+             * Case
+             * @description the case or ticket this is for: never a person's name or details
+             */
+            case: string;
+            /** Tokens */
+            tokens: string[];
+        };
         /**
          * ErpExtract
          * @description An ERP trial balance as uploaded, accepted or rejected. A rejected upload answers 422, a problem document
@@ -4938,6 +5017,18 @@ export interface components {
             rules_id: string;
             /** Version */
             version: number;
+        };
+        /**
+         * Found
+         * @description A search: the tokens in the scope whose values contain the text searched for.
+         */
+        Found: {
+            /** Items */
+            items: components["schemas"]["RevealedValue"][];
+            /** Limited */
+            limited: boolean;
+            /** Scope */
+            scope: string;
         };
         /** GeneratedReconciliations */
         GeneratedReconciliations: {
@@ -5847,6 +5938,40 @@ export interface components {
             items: components["schemas"]["Person"][];
         };
         /**
+         * PiiErasure
+         * @description An erasure: people's tokens deleted from the vault by a run of the pii_erase job.
+         */
+        PiiErasure: {
+            /** Case Ref */
+            case_ref: string;
+            /** Deleted Rows */
+            deleted_rows: number | null;
+            /** Failure */
+            failure: string | null;
+            /** Requested At */
+            requested_at: string;
+            /** Requested By */
+            requested_by: string;
+            /** Row Version */
+            row_version: number;
+            /** Run Id */
+            run_id: string;
+            /** Settled At */
+            settled_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "erased" | "failed";
+            /** Tokens */
+            tokens: string[];
+        };
+        /** PiiErasureList */
+        PiiErasureList: {
+            /** Items */
+            items: components["schemas"]["PiiErasure"][];
+        };
+        /**
          * PostingRun
          * @description A posting run (Stage 7b): an entity's approved journals written to the Delta ledger, whole batches only.
          */
@@ -6442,6 +6567,42 @@ export interface components {
             /** Reset */
             reset: string[];
         };
+        /** RevealBody */
+        RevealBody: {
+            /**
+             * Case
+             * @description the case or ticket this is for: never a person's name or details
+             */
+            case: string;
+            /** Scope */
+            scope: string;
+            /** Tokens */
+            tokens: string[];
+        };
+        /**
+         * Revealed
+         * @description A reveal: the values of the tokens seen in the scope, and the tokens asked for that weren't.
+         */
+        Revealed: {
+            /** Items */
+            items: components["schemas"]["RevealedValue"][];
+            /** Missing */
+            missing: string[];
+            /** Scope */
+            scope: string;
+        };
+        /**
+         * RevealedValue
+         * @description A token and its clear value, as the vault keeps it in one scope.
+         */
+        RevealedValue: {
+            /** Source Column */
+            source_column: string;
+            /** Token */
+            token: string;
+            /** Value */
+            value: string;
+        };
         /** RevokedAssignment */
         RevokedAssignment: {
             /** Assignment Id */
@@ -6463,7 +6624,7 @@ export interface components {
          * Role
          * @enum {string}
          */
-        Role: "platform_admin" | "config_author" | "config_approver" | "match_preparer" | "match_approver" | "journal_preparer" | "journal_approver_l1" | "journal_approver_l2" | "journal_approver_l3" | "controller" | "auditor" | "integration_client";
+        Role: "platform_admin" | "config_author" | "config_approver" | "match_preparer" | "match_approver" | "journal_preparer" | "journal_approver_l1" | "journal_approver_l2" | "journal_approver_l3" | "controller" | "auditor" | "integration_client" | "pii_viewer" | "privacy_officer";
         /** RoleInfo */
         RoleInfo: {
             /** Actions */
@@ -6522,6 +6683,18 @@ export interface components {
         RunBody: {
             /** Entity Id */
             entity_id: string;
+        };
+        /** SearchBody */
+        SearchBody: {
+            /**
+             * Case
+             * @description the case or ticket this is for: never a person's name or details
+             */
+            case: string;
+            /** Scope */
+            scope: string;
+            /** Value */
+            value: string;
         };
         /** SmokeRunRequest */
         SmokeRunRequest: {
@@ -13991,6 +14164,158 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Period"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_erasures_api_v1_personal_data_erasures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiiErasureList"];
+                };
+            };
+        };
+    };
+    erase_personal_data_api_v1_personal_data_erasures_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ErasureBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiiErasure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_erasure_api_v1_personal_data_erasures__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiiErasure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reveal_personal_data_api_v1_personal_data_reveal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevealBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Revealed"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_personal_data_api_v1_personal_data_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Found"];
                 };
             };
             /** @description Validation Error */

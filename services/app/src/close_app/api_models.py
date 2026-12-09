@@ -1030,6 +1030,52 @@ class PostingRunList(_Described):
     items: list[PostingRun]
 
 
+# ---------------------------------------------------------------------------------------------- personal data (11d)
+
+
+class RevealedValue(_Described):
+    """A token and its clear value, as the vault keeps it in one scope."""
+
+    token: str
+    source_column: str  # the landing column it was first seen in there, as schema.table.column
+    value: str
+
+
+class Revealed(_Described):
+    """A reveal: the values of the tokens seen in the scope, and the tokens asked for that weren't."""
+
+    scope: str
+    items: list[RevealedValue]
+    missing: list[str]  # unknown in this scope, or erased
+
+
+class Found(_Described):
+    """A search: the tokens in the scope whose values contain the text searched for."""
+
+    scope: str
+    items: list[RevealedValue]
+    limited: bool  # true when more may match than were returned
+
+
+class PiiErasure(_Described):
+    """An erasure: people's tokens deleted from the vault by a run of the pii_erase job."""
+
+    run_id: str
+    requested_by: str
+    requested_at: str
+    case_ref: str
+    tokens: list[str]
+    status: Literal["running", "erased", "failed"]
+    deleted_rows: int | None
+    failure: str | None
+    settled_at: str | None
+    row_version: int
+
+
+class PiiErasureList(_Described):
+    items: list[PiiErasure]
+
+
 JournalSetup.model_rebuild()
 
 

@@ -248,6 +248,57 @@ resources:
               - --through
               - "{{job.parameters.through}}"
 
+    pii_erase:
+      name: close-pii-erase
+      description: >-
+        Erases people from the vault (Stage 11d): deletes the vault rows of the tokens a privacy officer named, in
+        every scope, and vacuums the vault. The tokens stay in the books, with no way back to their values.
+      max_concurrent_runs: 1
+      timeout_seconds: 1800
+      queue:
+        enabled: true
+      parameters:
+        - name: run_id
+          default: ""
+        - name: attempt
+          default: "1"
+        - name: lease_resource
+          default: "pii:vault"
+        - name: fencing_token
+          default: "1"
+        - name: requested_at
+          default: "2000-01-01T00:00:00+00:00"
+        - name: request_id
+          default: "none"
+        - name: root_uri
+          default: ${var.lake_root}
+        - name: tokens
+          default: ""
+      tasks:
+        - task_key: main
+          max_retries: 0   # retries belong to the control plane (new attempt, new fencing token)
+          python_wheel_task:
+            package_name: close_engine
+            entry_point: close-job
+            parameters:
+              - pii_erase
+              - --run-id
+              - "{{job.parameters.run_id}}"
+              - --attempt
+              - "{{job.parameters.attempt}}"
+              - --lease-resource
+              - "{{job.parameters.lease_resource}}"
+              - --fencing-token
+              - "{{job.parameters.fencing_token}}"
+              - --requested-at
+              - "{{job.parameters.requested_at}}"
+              - --request-id
+              - "{{job.parameters.request_id}}"
+              - --root-uri
+              - "{{job.parameters.root_uri}}"
+              - --tokens
+              - "{{job.parameters.tokens}}"
+
     ddl_apply:
       name: close-ddl-apply
       description: Apply the packaged V### Delta migrations to the lake, each exactly once.
@@ -319,6 +370,8 @@ resources:
           default: "small"
         - name: seed
           default: "11"
+        - name: pii_scope  # Stage 11d: on Databricks, the secret scope with the key; locally empty (the jobs' env)
+          default: ""
       tasks:
         - task_key: main
           max_retries: 0
@@ -345,6 +398,8 @@ resources:
               - "{{job.parameters.profile}}"
               - --seed
               - "{{job.parameters.seed}}"
+              - --pii-scope
+              - "{{job.parameters.pii_scope}}"
 
 targets:
   local:

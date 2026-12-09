@@ -719,3 +719,24 @@
     margin-top: $spacing-03;
   }
 }
+
+// Stage 11d: personal data.
+.pii-section {
+  max-width: 60rem;
+  margin-bottom: $spacing-07;
+}
+
+.pii-section__header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-05;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pii-form {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-05;
+  margin-bottom: $spacing-05;
+}

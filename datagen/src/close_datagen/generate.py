@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import date, timedelta
 
 from close_contracts.calendar import CALENDAR_END
+from close_contracts.personal import Tokenizer
 from close_datagen.breaks import apply_order_breaks
 from close_datagen.landing import (
     Builder,
@@ -89,13 +90,21 @@ def reference_tables(b: Builder, profile: Profile, rates: dict[tuple[date, str, 
 ORDER_BATCH = 20_000
 
 
-def generate(seed: int, profile: Profile, run_id: str, sink: Callable[[str, list[Row]], None] | None = None) -> Builder:
-    """Generate a profile. With a ``sink``, each table is handed over and released as soon as nothing later reads
-    it (the order below is chosen for that); without one, every row stays in the returned builder."""
+def generate(
+    seed: int,
+    profile: Profile,
+    run_id: str,
+    sink: Callable[[str, list[Row]], None] | None = None,
+    *,
+    tokenizer: Tokenizer,
+) -> Builder:
+    """Generate a profile. With a ``sink``, each table is handed over tokenized and released as soon as nothing
+    later reads it (the order below is chosen for that); without one, every row stays in the returned builder,
+    tokenized at the end. Either way no personal value leaves the generator in clear (ADR-0027)."""
     orders, pools = build_plan(seed, profile)
     apply_order_breaks(seed, profile, orders)
     rates = fx_rates(seed, profile.start, profile.days)
-    b = Builder(seed, run_id, sink)
+    b = Builder(seed, run_id, sink, tokenizer=tokenizer)
     add_sellers(b, pools, profile.start)
     write_only = ("landing.orders", "landing.order_events", "landing.disputes", "landing.stored_value_ledger")
     for n, o in enumerate(orders, start=1):
@@ -121,6 +130,7 @@ def generate(seed: int, profile: Profile, run_id: str, sink: Callable[[str, list
     bank_flows(b, payouts, fundings, profile.rate("timing"))
     b.flush("landing.bank_statement_lines")
     reference_tables(b, profile, rates)  # type: ignore[arg-type]
+    b.seal()
     return b
 
 

@@ -49,11 +49,23 @@ def test_every_operation_declares_its_access() -> None:
     assert undeclared == []
 
 
+READS_BY_POST = frozenset(
+    {
+        # Stage 11d: POSTs because what they take is personal or long, never in a URL. They change nothing, and
+        # replaying one's answer would keep personal values in the database, so each is a new read, audited again.
+        "/api/v1/personal-data/reveal",
+        "/api/v1/personal-data/search",
+    }
+)
+
+
 def test_every_post_requires_an_idempotency_key() -> None:
     def has_key(op: dict[str, Any]) -> bool:
         return any(q["in"] == "header" and q["name"].lower() == "idempotency-key" for q in op.get("parameters", []))
 
-    assert [p for m, p, op in operations() if m == "POST" and not has_key(op)] == []
+    posts = [(p, has_key(op)) for m, p, op in operations() if m == "POST"]
+    assert [p for p, keyed in posts if not keyed and p not in READS_BY_POST] == []
+    assert [p for p, keyed in posts if keyed and p in READS_BY_POST] == []  # the list names only reads
 
 
 def test_every_authenticated_operation_is_reviewed_for_entity_scoping() -> None:

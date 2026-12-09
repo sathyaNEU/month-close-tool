@@ -29,6 +29,7 @@ TABLES = {
     "supporting_balances",
     "access_reviews",  # Stage 11a
     "access_review_items",
+    "pii_erasures",  # Stage 11d
 }  # fmt: skip
 
 
@@ -122,12 +123,11 @@ def test_up_down_up_is_clean_and_keeps_the_privilege_rules(engine: Engine, admin
 
 
 def test_the_migrations_list_every_role_and_configuration_kind() -> None:
-    """The CHECK constraints' catalogs equal the code's: the roles (0002), and the configuration kinds of the newest
-    migration that sets them."""
+    """The CHECK constraints' catalogs equal the code's: the roles and the configuration kinds, each as the newest
+    migration that sets it lists them (0002 the first roles, 0014 the personal-data roles)."""
     script = ScriptDirectory.from_config(AlembicConfig(str(ALEMBIC_INI)))
-    governance = script.get_revision("0002")
-    assert governance is not None
-    assert set(governance.module.ROLES) == {r.value for r in Role}
+    roles = next(s for s in script.walk_revisions() if hasattr(s.module, "ROLES"))  # head first
+    assert set(roles.module.ROLES) == {r.value for r in Role}
     newest = next(s for s in script.walk_revisions() if hasattr(s.module, "KINDS"))  # head first
     assert set(newest.module.KINDS) == {k.value for k in ConfigKind}
 

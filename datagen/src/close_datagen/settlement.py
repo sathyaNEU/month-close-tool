@@ -516,7 +516,7 @@ def seller_flows(b: Builder, orders: list[Order], rates: Rates, rate_unclaimed: 
         if total <= 0:
             b.answer(
                 6,
-                f"T6-{seller_id}-{paid:%Y%m%d}",
+                f"T6-{b.token(seller_id)}-{paid:%Y%m%d}",  # group keys name no person
                 outcome="open",
                 entity=entity.entity_id,
                 currency=entity.currency,
@@ -564,7 +564,7 @@ def seller_flows(b: Builder, orders: list[Order], rates: Rates, rate_unclaimed: 
             b.brk(reason, "landing.payout_items", key, status)
         b.answer(
             6,
-            f"T6-{payment_id}",
+            f"T6-{b.token(payment_id)}",
             outcome=outcome,
             entity=entity.entity_id,
             currency=entity.currency,

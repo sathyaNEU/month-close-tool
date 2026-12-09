@@ -19,12 +19,17 @@ class MissingTableError(LookupError):
     pass
 
 
+def is_missing(exc: Exception) -> bool:
+    """Whether a read failed because its table isn't there (pyspark's exceptions differ between classic and Connect)."""
+    return any(marker in str(exc) for marker in _MISSING_MARKERS)
+
+
 def latest_version(session: Any, resolver: TableResolver, table: LogicalTable) -> int:
     identifier = resolver.table(table)
     try:
         arrow = session.sql(f"DESCRIBE HISTORY {identifier} LIMIT 1").select("version").toArrow()
     except Exception as exc:  # pyspark raises AnalysisException subclasses that differ between classic and Connect
-        if any(marker in str(exc) for marker in _MISSING_MARKERS):
+        if is_missing(exc):
             raise MissingTableError(table.key) from exc
         raise
     versions = arrow.column("version").to_pylist()
@@ -42,7 +47,7 @@ def describe_history(session: Any, resolver: TableResolver, table: LogicalTable,
     try:
         arrow = session.sql(f"DESCRIBE HISTORY {identifier} LIMIT {int(limit)}").select(*HISTORY_COLUMNS).toArrow()
     except Exception as exc:  # as latest_version's
-        if any(marker in str(exc) for marker in _MISSING_MARKERS):
+        if is_missing(exc):
             raise MissingTableError(table.key) from exc
         raise
     rows: list[dict[str, Any]] = arrow.to_pylist()

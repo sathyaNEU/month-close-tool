@@ -15,6 +15,7 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+from close_contracts.personal import TEST_KEY
 from close_datagen.job import run
 from close_engine.runctx import RunContext
 
@@ -33,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
                 ctx = RunContext(
                     f"det-{seed}-{n}", 1, "datagen:det", 1, datetime(2026, 9, 28, tzinfo=UTC), root.as_uri(), None
                 )
-                result = run(ctx, args.profile, seed)
+                result = run(ctx, args.profile, seed, TEST_KEY)  # temporary lakes: the public test key is enough
                 if not result["ok"]:
                     sys.stdout.write(json.dumps({"error": result}, default=str) + "\n")
                     return 1

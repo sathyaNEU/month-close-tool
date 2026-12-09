@@ -114,3 +114,20 @@ Every 11b criterion runs as regression, and:
    - The key is a secret: a secret scope on Databricks, and `.local/secrets` locally.
 3. **Clear values on request only.** A new action, `pii.read`, held by a new role (`pii_viewer`), turns tokens back into values through the app. Each request is audited with the tokens it revealed.
 4. **Erasure.** Deleting a person's vault rows leaves their tokens in the books with no way back to them, which is the right to be forgotten without rewriting the ledger.
+   - *As built* (ADR-0027):
+     - The token is `pii_` and 32 hex characters, one domain for every column; free bank text keeps the providers' names in clear.
+     - The providers' and the bank's own references stay clear: they identify transfers between companies, and template 3 compares them.
+     - The vault keeps each token by scope (an entity, or GLOBAL for rows of no entity), so `pii.read` is held per entity like every other data action.
+     - Two roles: `pii_viewer` (`pii.read`) and `privacy_officer` (`pii.read`, `pii.erase`).
+     - The key has a secret scope of its own, so the app, which reads the cursor key's scope, can't read it.
+     - Every reveal and search names its case as a reference, and the audit names tokens only.
+
+## Gate 11d
+
+Every Stage 11c criterion runs as regression, and:
+1. No personal value leaves the generator or lands in clear: every token is in the vault for its row's scope before a row holds it, and another key gives the same books.
+2. Matching and the books are unchanged: every template family scores as before and the journal engine equals its oracle.
+3. An erasure deletes a person's values in every scope and leaves their tokens in the books. The files that held the values go at the vacuum, and the log never held them.
+4. Reveal and search need `pii.read` in their scope, and each is audited with tokens only before its answer. Erasure is a privacy officer's.
+5. The key is the jobs' alone, locally and on a clean install. A landed token is revealed through the SQL warehouse.
+6. The UI's page in the browser suite with axe, and ADR-0027.

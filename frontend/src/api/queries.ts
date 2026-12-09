@@ -580,6 +580,36 @@ export function useAccessReviewChanges() {
   return { open, decide, close };
 }
 
+/** Stage 11d: reveal and search hold their answers only while the page shows them (gcTime 0): never in a cache. */
+export function usePersonalData() {
+  const reveal = useMutation({
+    mutationFn: (body: { scope: string; tokens: string[]; case: string }) => governanceApi.reveal(body),
+    gcTime: 0,
+  });
+  const search = useMutation({
+    mutationFn: (body: { scope: string; value: string; case: string }) => governanceApi.searchPersonal(body),
+    gcTime: 0,
+  });
+  return { reveal, search };
+}
+
+export const useErasures = (enabled: boolean) =>
+  useQuery({
+    queryKey: ["erasures"],
+    queryFn: ({ signal }) => governanceApi.erasures(signal),
+    enabled,
+    refetchInterval: (query) => (query.state.data?.items.some((e) => e.status === "running") ? 3000 : false),
+  });
+
+export function useErasureChanges() {
+  const client = useQueryClient();
+  const erase = useMutation({
+    mutationFn: (body: { tokens: string[]; case: string }) => governanceApi.erase(body, newId()),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["erasures"] }),
+  });
+  return { erase };
+}
+
 export const usePeopleSearch = (q: string) =>
   useQuery({
     queryKey: ["people-search", q],

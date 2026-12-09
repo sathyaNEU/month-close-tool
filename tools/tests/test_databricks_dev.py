@@ -119,7 +119,8 @@ def test_the_app_yaml_gives_the_app_its_lake_root_and_job_ids_from_its_resources
     )  # fmt: skip
     assert '  - name: CLOSE_LAKE_ROOT\n    value: "uc://close_dev"\n' in rendered
     assert '  - name: CLOSE_JOB_ID_JOURNAL_REF\n    valueFrom: "job-journal-ref"\n' in rendered
-    assert rendered.count("valueFrom:") == len(APP_JOBS) == 4
+    assert rendered.count("valueFrom:") == len(APP_JOBS) == 5  # Stage 11d: the erase job
+    assert '  - name: CLOSE_JOB_ID_PII_ERASE\n    valueFrom: "job-pii-erase"\n' in rendered
     assert "{" not in rendered.replace('["python", "-m", "close_app"]', "")
 
 

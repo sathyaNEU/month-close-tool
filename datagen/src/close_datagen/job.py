@@ -3,6 +3,10 @@
 It makes sure the lake is migrated, generates the profile in memory, replaces the landing and reference
 tables, appends the run record, answer key, break log and manifest (with a digest per landing table), and
 checks the landing control totals Spark reads back against the ones the generator computed.
+
+The landing rows are tokenized under the install's key as they leave the generator (Stage 11d, ADR-0027). The run
+replaces the vault as it replaces the landing tables: each token's value once per scope, so when the run reports, every
+landed token is in the vault. Without the key the job writes nothing.
 """
 
 from __future__ import annotations
@@ -16,22 +20,26 @@ from pathlib import Path
 from typing import Final
 
 from close_contracts.canonical_json import content_sha256
+from close_contracts.personal import PersonalDataError, Tokenizer
 from close_contracts.resolver import TableResolver, resolver_for
 from close_contracts.table_schemas import REGISTRY, TableSchema
 from close_datagen import __version__
 from close_datagen.controls import accumulate, actual, running
 from close_datagen.generate import break_counts, generate
+from close_datagen.landing import VAULT
 from close_datagen.profiles import PROFILES
 from close_datagen.writer import insert_missing, write
 from close_engine.io.digest import dataframe_digest
 from close_engine.io.tables import read_table
 from close_engine.jobs import RESULT_PREFIX
 from close_engine.jobs.ddl_apply import apply_all
+from close_engine.pii_key import add_key_args, load
 from close_engine.runctx import RunContext, add_contract_args, context_from_args
 from close_engine.session import get_session
 
 EXIT_MIGRATIONS: Final = 3
 EXIT_TOTALS: Final = 4
+EXIT_KEY: Final = 5
 
 
 def schema(key: str) -> TableSchema:
@@ -55,7 +63,7 @@ def append(spark: object, resolver: TableResolver, key: str, rows: list[dict[str
         write(spark, resolver, schema(key), rows, metadata=meta, append=True)  # type: ignore[arg-type]
 
 
-def run(ctx: RunContext, profile_name: str, seed: int) -> dict[str, object]:
+def run(ctx: RunContext, profile_name: str, seed: int, key: bytes) -> dict[str, object]:
     spark = get_session("close-datagen")
     resolver = resolver_for(ctx.root_uri)
     started = time.monotonic()
@@ -68,19 +76,26 @@ def run(ctx: RunContext, profile_name: str, seed: int) -> dict[str, object]:
 
     started_tables: set[str] = set()
 
-    def sink(key: str, rows: list[dict[str, object]]) -> None:
-        if key.startswith("ops."):
-            append(spark, resolver, key, rows, meta)  # the answer key, streamed out while generating
-            return
-        accumulate(totals, key, rows)
-        if key in started_tables:
-            append(spark, resolver, key, rows, meta)  # a later batch of a table already replaced in this run
-        else:
-            store(spark, resolver, key, rows, meta)
-            started_tables.add(key)
+    vault_rows = 0
 
-    built = generate(seed, profile, ctx.run_id, sink)
+    def sink(table: str, rows: list[dict[str, object]]) -> None:
+        nonlocal vault_rows
+        if table.startswith("ops."):
+            append(spark, resolver, table, rows, meta)  # the answer key, streamed out while generating
+            return
+        if table == VAULT:
+            vault_rows += len(rows)  # each token and scope once in a run: replaced, then appended, like landing
+        else:
+            accumulate(totals, table, rows)
+        if table in started_tables:
+            append(spark, resolver, table, rows, meta)  # a later batch of a table already replaced in this run
+        else:
+            store(spark, resolver, table, rows, meta)
+            started_tables.add(table)
+
+    built = generate(seed, profile, ctx.run_id, sink, tokenizer=Tokenizer(key))
     built.flush(*sorted(k for k in built.rows if k.startswith(("landing.", "ref."))))  # the reference tables
+    built.finish()  # the vault's last rows
     generated_s = time.monotonic() - started
     written = sorted(k for k in built.written if k.startswith(("landing.", "ref.")))
     landing = [k for k in written if k.startswith("landing.")]
@@ -123,6 +138,7 @@ def run(ctx: RunContext, profile_name: str, seed: int) -> dict[str, object]:
         "landing_rows": sum(built.count(k) for k in landing),
         "breaks": break_counts(built),
         "answer_key_groups": built.answer_total[0],
+        "vault_rows": vault_rows,  # every token's row, once per scope
         "totals_mismatched": mismatched,
         "digests": table_digests,
         "generate_seconds": round(generated_s, 1),
@@ -136,9 +152,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--profile", choices=sorted(PROFILES), default="small")
     parser.add_argument("--seed", type=int, default=11)
     parser.add_argument("--result-file", type=Path, default=None)
+    add_key_args(parser)
     args = parser.parse_args(argv)
     ctx = context_from_args(parser, args)
-    result = {"job": "datagen", "run_id": ctx.run_id, **run(ctx, args.profile, args.seed)}
+    try:
+        key = load(args.pii_scope)
+    except PersonalDataError as exc:
+        outcome: dict[str, object] = {"ok": False, "exit": EXIT_KEY, "error": str(exc)}
+    else:
+        outcome = run(ctx, args.profile, args.seed, key)
+    result = {"job": "datagen", "run_id": ctx.run_id, **outcome}
     line = json.dumps(result, sort_keys=True, default=str)
     sys.stdout.write(f"{RESULT_PREFIX}{line}\n")
     sys.stdout.flush()

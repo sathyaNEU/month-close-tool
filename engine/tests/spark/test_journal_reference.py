@@ -26,6 +26,7 @@ from pyspark.sql import functions as F
 
 from close_contracts.canonical_json import content_sha256
 from close_contracts.config.journal_workflow import Entity, EntitySet
+from close_contracts.personal import TEST_KEY, Tokenizer
 from close_contracts.resolver import PathTableResolver
 from close_contracts.samples.journal_workflow import SAMPLE_ENTITIES
 from close_contracts.samples.journaling import (
@@ -70,7 +71,7 @@ def _ctx(root: Path) -> RunContext:
 @pytest.fixture(scope="module")
 def generated(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("journal-lake")
-    outcome = generate_lake(_ctx(root), "tiny", 11)
+    outcome = generate_lake(_ctx(root), "tiny", 11, TEST_KEY)
     assert outcome["ok"], outcome
     return root
 
@@ -134,7 +135,7 @@ def test_the_stand_in_writes_what_the_engine_books_in_memory(
     code, result = _run(monkeypatch, capsys, generated, snapshot(), run="a" * 32, token=1)
     assert code == 0, result
     assert "refused" not in result, result
-    rows = generate(11, PROFILES["tiny"], GENERATOR_RUN).rows
+    rows = generate(11, PROFILES["tiny"], GENERATOR_RUN, tokenizer=Tokenizer(TEST_KEY)).rows
     expected = journal(rows, sample_config(), calendars=CALENDARS, ref=reference_from(rows))
     lines = [ln for ln in expected.result.lines if ln.entity_id == ENTITY]
     rollups, links = rollup(lines)
@@ -180,7 +181,7 @@ def test_the_stand_in_writes_what_the_engine_books_in_memory(
 def test_a_rerun_writes_nothing_and_anything_changed_is_refused(
     spark: SparkSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert generate_lake(_ctx(tmp_path), "tiny", 11)["ok"]
+    assert generate_lake(_ctx(tmp_path), "tiny", 11, TEST_KEY)["ok"]
     _, first = _run(monkeypatch, capsys, tmp_path, snapshot(), run="b" * 32, token=1)
     pinned = first["inputs_digest"]
     code, again = _run(monkeypatch, capsys, tmp_path, snapshot(), run="c" * 32, token=2, pinned=pinned)
@@ -208,7 +209,7 @@ def test_a_rerun_writes_nothing_and_anything_changed_is_refused(
 def test_an_event_in_a_closed_period_lands_in_the_first_open_one(
     spark: SparkSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert generate_lake(_ctx(tmp_path), "tiny", 11)["ok"]
+    assert generate_lake(_ctx(tmp_path), "tiny", 11, TEST_KEY)["ok"]
     statuses = {"2026-07": "soft_closed", "2026-08": "locked"}  # a soft close takes no automated entries (8b)
     assert {"soft_closed", "closed", "locked"} == journal_reference.CLOSED
     code, result = _run(monkeypatch, capsys, tmp_path, snapshot(statuses), run="9" * 32, token=1)
@@ -226,7 +227,7 @@ def test_an_event_in_a_closed_period_lands_in_the_first_open_one(
 def test_a_run_that_dies_between_lines_and_rollups_is_completed_by_the_retry(
     spark: SparkSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert generate_lake(_ctx(tmp_path), "tiny", 11)["ok"]
+    assert generate_lake(_ctx(tmp_path), "tiny", 11, TEST_KEY)["ok"]
     real = journal_reference.insert_missing
 
     def dies_before_the_rollups(spark_: SparkSession, resolver_: Any, schema: Any, *a: Any, **kw: Any) -> None:
@@ -250,7 +251,7 @@ def test_rows_an_unpinned_run_would_not_write_as_they_are_are_refused(
     spark: SparkSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The backstop for a ledger an earlier run wrote without pinning it (it failed, or isn't settled yet)."""
-    assert generate_lake(_ctx(tmp_path), "tiny", 11)["ok"]
+    assert generate_lake(_ctx(tmp_path), "tiny", 11, TEST_KEY)["ok"]
     code, first = _run(monkeypatch, capsys, tmp_path, snapshot(), run="1" * 32, token=1)
     assert (code, "refused" in first) == (0, False)
     lines = len(_ledger(spark, tmp_path, Tables.LEDGER_SUBLEDGER_LINES))
@@ -280,7 +281,7 @@ def test_rows_an_unpinned_run_would_not_write_as_they_are_are_refused(
 def test_a_writer_fenced_between_its_commits_writes_no_rollups(
     spark: SparkSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert generate_lake(_ctx(tmp_path), "tiny", 11)["ok"]
+    assert generate_lake(_ctx(tmp_path), "tiny", 11, TEST_KEY)["ok"]
     newer = RunContext(
         run_id="5" * 32,
         attempt=2,

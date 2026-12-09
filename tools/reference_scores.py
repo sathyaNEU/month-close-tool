@@ -21,6 +21,7 @@ import sys
 import time
 from typing import Any
 
+from close_contracts.personal import TEST_KEY, Tokenizer
 from close_datagen.generate import generate
 from close_datagen.profiles import PROFILES
 from close_datagen.world import CALENDARS
@@ -48,7 +49,7 @@ def _family(score: FamilyScore) -> dict[str, Any]:
 
 def score_run(profile: str, seed: int) -> dict[str, Any]:
     started = time.monotonic()
-    b = generate(seed, PROFILES[profile], f"reference-{profile}-{seed}")
+    b = generate(seed, PROFILES[profile], f"reference-{profile}-{seed}", tokenizer=Tokenizer(TEST_KEY))
     items = normalize_all(b.rows, CALENDARS)
     results = run_all(items, CALENDARS, f"reference-{profile}-{seed}")
     families = {s.family: _family(s) for s in score_all(results, b.group_rows(), b.member_rows())}

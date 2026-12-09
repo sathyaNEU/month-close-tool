@@ -24,6 +24,7 @@ Claude Code cloud session, DATABRICKS_TOKEN=proxy-injected while the session's p
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import json
 import shutil
@@ -33,7 +34,7 @@ import uuid
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from secrets import token_urlsafe
+from secrets import token_bytes, token_urlsafe
 from typing import Any, Final
 
 REPO: Final = Path(__file__).resolve().parents[1]
@@ -138,7 +139,7 @@ def job_dependencies(paths: Iterable[str | None]) -> list[str]:
 # ---------------------------------------------------------------------------------------------- the engine (10b)
 
 BUNDLE: Final = REPO / "engine" / "databricks.yml"
-CATALOG_SCHEMAS: Final = ("ops", "ref", "landing", "match", "ledger")  # the engine's logical schemas (close_contracts)
+CATALOG_SCHEMAS: Final = ("ops", "ref", "landing", "match", "ledger", "pii")  # the logical schemas (close_contracts)
 ENGINE_ENVIRONMENT: Final = "engine"
 
 
@@ -336,7 +337,7 @@ def _run_migration(w: Any, job_id: int, extra: Sequence[str] = ()) -> dict[str, 
 
 ENGINE_PREFIX: Final = "CLOSE_DEV_ENGINE "
 JOB_RESULT_PREFIX: Final = "CLOSE_JOB_RESULT "  # close_engine.jobs.RESULT_PREFIX
-APP_JOBS: Final = ("smoke", "post_journals", "journal_ref", "supporting_ref")  # the jobs the app starts
+APP_JOBS: Final = ("smoke", "post_journals", "journal_ref", "supporting_ref", "pii_erase")  # the jobs the app starts
 SEED_ENTITY: Final = "US01"  # the sample entity the dev workspace's engine check journals
 SMOKE_ROWS: Final = 100
 
@@ -474,6 +475,7 @@ def engine(app_name: str, project: str, catalog: str, *, jobs_only: bool = False
     wheels = sorted(f"{engine_folder}/wheels/{p.name}" for p in (built / "wheels").glob("*.whl"))
     pins = json.loads((built / "dependencies.json").read_text())
     overrides = {
+        "pii_scope": pii_scope(app_name),  # Stage 11d: datagen reads the key from it
         "root_uri": f"uc://{catalog}",
         "lakebase_endpoint": endpoint,
         "lakebase_host": host,
@@ -501,6 +503,7 @@ def engine(app_name: str, project: str, catalog: str, *, jobs_only: bool = False
     migration = _migration_job(w, app_name, folder, parameters)
     print("migration (the jobs' reader role):", _run_migration(w, migration), flush=True)
     clock = int(time.time())
+    ensure_pii_key(w, pii_scope(app_name))  # before datagen; the dev workspace's jobs run as its creator
     for key, lease, extra in (
         ("ddl_apply", "ddl:lake", {}),
         ("datagen", "datagen:lake", {"profile": "tiny", "seed": "11"}),
@@ -705,6 +708,31 @@ def _serverless_warehouse(w: Any) -> Any:
     if found is None:
         raise SystemExit("no serverless SQL warehouse in the workspace")
     return found
+
+
+def pii_scope(app_name: str) -> str:
+    """The secret scope of an install's personal-data key (Stage 11d): its own, so the app, which reads the cursor
+    key's scope, can never read it."""
+    return f"{app_name}-pii"
+
+
+def ensure_pii_key(w: Any, scope: str, readers: Sequence[str] = ()) -> bool:
+    """The key that tokenizes personal data where it lands (Stage 11d, ADR-0027), made once in its own scope and
+    never changed: a new key would give every value a new token. ``readers`` (the jobs' service principal) get READ on
+    the scope; its creator manages it; nobody else, the app included, may read it. The value is never printed, written
+    to a file or read back here. Returns whether the key was made now."""
+    from databricks.sdk.service.workspace import AclPermission
+
+    from close_engine.pii_key import KEY_NAME
+
+    if scope not in {x.name for x in w.secrets.list_scopes()}:
+        w.secrets.create_scope(scope=scope)
+    made = KEY_NAME not in {x.key for x in w.secrets.list_secrets(scope)}
+    if made:
+        w.secrets.put_secret(scope, KEY_NAME, string_value=base64.b64encode(token_bytes(32)).decode("ascii"))
+    for principal in readers:
+        w.secrets.put_acl(scope, principal, AclPermission.READ)
+    return made
 
 
 def _ensure_cursor_secret(w: Any, scope: str) -> None:

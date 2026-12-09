@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from journalkit import body as journal_body
 from sqlalchemy import Engine, text
 from test_journal_posting import play_job
-from test_route_inventory import operations
+from test_route_inventory import READS_BY_POST, operations
 
 from close_app.close import supporting
 from close_app.context import AppContext
@@ -36,6 +36,7 @@ from close_platform.query.reference import ReferenceBackend
 pytestmark = pytest.mark.pg
 
 AUTHOR, APPROVER, ADMIN, RUNNER, ERP = "4001", "4002", "4003", "4004", "4005"
+OFFICER = "4006"  # Stage 11d: a privacy officer
 
 
 @pytest.fixture
@@ -492,8 +493,12 @@ def test_every_post_replays_byte_identically_without_a_second_effect(
     r.post("/api/v1/access-reviews/{review_id}:close", f"{reviewed}:close", ADMIN)
     run = r.post("/api/v1/smoke/runs", "/api/v1/smoke/runs", RUNNER, {"rows": 5})
     r.post("/api/v1/smoke/runs/{run_id}:cancel", f"/api/v1/smoke/runs/{run['run_id']}:cancel", RUNNER)
+    # Stage 11d: an erasure; a reveal or a search is a read, never replayed (READS_BY_POST).
+    assign(engine, OFFICER, "privacy_officer", "GLOBAL")
+    erasure = {"tokens": ["pii_" + "1" * 32], "case": "REPLAY-0001"}
+    r.post("/api/v1/personal-data/erasures", "/api/v1/personal-data/erasures", OFFICER, erasure)
     assert active["status"] == "active"
-    served = {(m, p) for m, p, _ in operations() if m == "POST"}
+    served = {(m, p) for m, p, _ in operations() if m == "POST" and p not in READS_BY_POST}
     assert r.seen == served
 
 

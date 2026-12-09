@@ -3,6 +3,11 @@
 ``Builder`` collects rows per landing table as plain dicts keyed by column name; ``close_datagen.writer``
 turns them into typed Arrow tables using the schema registry. Part one here covers the order-level tables;
 ``close_datagen.settlement`` adds the provider, payout and bank tables that aggregate across orders.
+
+Rows leave the builder tokenized (Stage 11d, ADR-0027): the generator works with clear values, and every row it hands
+over, to a sink or in memory once sealed, has its personal columns replaced by tokens under the install's key
+(``close_contracts.personal``). The answer key and the break log name rows by their tokenized source keys. Each
+token's vault row goes to the sink once, in chunks, and the last of them when the run finishes (:meth:`Builder.finish`).
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ from decimal import Decimal
 from typing import Any
 
 from close_contracts.default_sources import source_key
+from close_contracts.personal import Tokenizer, token
 from close_datagen.plan import Order
 from close_datagen.rng import Stream
 from close_datagen.world import CALENDARS, CARRIER, Entity, Seller
@@ -34,6 +40,8 @@ def decimal_text(minor: int, exponent: int = 2) -> str:
 
 
 ANSWER_CHUNK = 200_000
+VAULT = "pii.vault"  # the sink's key for the vault's rows: each token's value, once per scope in a run
+VAULT_CHUNK = 100_000  # vault rows are handed over in chunks this large, and the rest when the run finishes
 GroupTuple = tuple[int, str, str, str | None, str, str]  # template, group key, outcome, break, entity, currency
 MemberTuple = tuple[int, str, str, str, str]  # template, group key, side, source table, source key
 
@@ -41,15 +49,21 @@ MemberTuple = tuple[int, str, str, str, str]  # template, group key, side, sourc
 class Builder:
     """Collects rows per table. With a ``sink``, a table can be flushed (handed to the sink and released) as
     soon as nothing later reads it, which keeps the ``medium`` profile's memory small; without one (unit
-    tests), every row stays in memory. The answer key is kept as compact tuples."""
+    tests), every row stays in memory, tokenized when the generator seals it. The answer key is kept as compact
+    tuples."""
 
-    def __init__(self, seed: int, run_id: str, sink: Callable[[str, list[Row]], None] | None = None) -> None:
+    def __init__(
+        self, seed: int, run_id: str, sink: Callable[[str, list[Row]], None] | None = None, *, tokenizer: Tokenizer
+    ) -> None:
         self.seed = seed
         self.run_id = run_id
         self.rows: dict[str, list[Row]] = defaultdict(list)
         self.groups: list[GroupTuple] = []
         self.members: list[MemberTuple] = []
         self.sink = sink
+        self.tokenizer = tokenizer
+        self.vault: list[Row] = []  # without a sink: the vault rows of everything sealed
+        self.sealed = False
         self.written: dict[str, int] = defaultdict(int)
         self.answer_total = [0, 0]  # groups, members ever recorded (they are streamed out when there is a sink)
 
@@ -57,14 +71,36 @@ class Builder:
         self.rows[table].append(row)
         return row
 
+    def token(self, value: str) -> str:
+        """A personal value as the rows that carry it will hold it (for keys that name it)."""
+        return token(self.tokenizer.key, value)
+
     def flush(self, *tables: str) -> None:
+        """Hand each table to the sink tokenized, and release it; the vault's rows go in chunks (see :meth:`finish`)."""
         if self.sink is None:
             return
         for table in tables:
-            rows = self.rows.pop(table, [])
-            if rows:
-                self.sink(table, rows)
-                self.written[table] += len(rows)
+            rows = self.tokenizer.rows(table, self.rows.pop(table, []))
+            if not rows:
+                continue
+            if self.tokenizer.pending >= VAULT_CHUNK:
+                self.sink(VAULT, self.tokenizer.vault())
+            self.sink(table, rows)
+            self.written[table] += len(rows)
+
+    def finish(self) -> None:
+        """Hand the vault the rows it hasn't had yet: after the run's last flush, every landed token is in it."""
+        if self.sink is not None and self.tokenizer.pending:
+            self.sink(VAULT, self.tokenizer.vault())
+
+    def seal(self) -> None:
+        """Without a sink, tokenize every row still in memory, once, and keep the vault rows."""
+        if self.sink is not None or self.sealed:
+            return
+        for table in list(self.rows):
+            self.rows[table] = self.tokenizer.rows(table, self.rows[table])
+        self.vault = self.tokenizer.vault()
+        self.sealed = True
 
     def count(self, table: str) -> int:
         return self.written[table] + len(self.rows.get(table, []))
@@ -76,7 +112,7 @@ class Builder:
                 "run_id": self.run_id,
                 "break_type": break_type,
                 "source_table": table,
-                "source_key": key,
+                "source_key": self.tokenizer.source_key(table, key),
                 "detail": detail,
             },
         )
@@ -93,7 +129,9 @@ class Builder:
         break_type: str | None = None,
     ) -> None:
         self.groups.append((template, group_key, outcome, break_type, entity, currency))
-        self.members.extend((template, group_key, side, table, key) for side, table, key in members)
+        self.members.extend(
+            (template, group_key, side, table, self.tokenizer.source_key(table, key)) for side, table, key in members
+        )
         self.answer_total[0] += 1
         self.answer_total[1] += len(members)
         if self.sink is not None and len(self.members) >= ANSWER_CHUNK:

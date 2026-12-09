@@ -37,6 +37,8 @@ class Role(StrEnum):
     CONTROLLER = "controller"
     AUDITOR = "auditor"
     INTEGRATION_CLIENT = "integration_client"
+    PII_VIEWER = "pii_viewer"  # Stage 11d: reveals personal values in their scope
+    PRIVACY_OFFICER = "privacy_officer"  # Stage 11d: reveals, and erases people from the vault
 
 
 class Action(StrEnum):
@@ -65,6 +67,8 @@ class Action(StrEnum):
     CLOSE_REVIEW = "close.review"  # review close tasks assigned to you, and sign off the flux review
     EVIDENCE_EXPORT = "evidence.export"  # Stage 11a: download a period's evidence pack
     ACCESS_REVIEW = "access.review"  # Stage 11a: decide access review items in one's scope (never one's own)
+    PII_READ = "pii.read"  # Stage 11d: turn tokens back into values, in one scope; every request is audited
+    PII_ERASE = "pii.erase"  # Stage 11d: erase people's tokens from the vault (at GLOBAL: every scope's rows go)
 
 
 READ_ACTIONS: Final = frozenset(
@@ -114,6 +118,8 @@ POLICY: Final[dict[Role, frozenset[Action]]] = {
     Role.INTEGRATION_CLIENT: frozenset(
         {Action.CONFIG_READ, Action.SMOKE_RUN, Action.LEDGER_FEED, Action.JOURNAL_CONFIRM, Action.ERP_EXTRACT}
     ),
+    Role.PII_VIEWER: frozenset({Action.CONFIG_READ, Action.PII_READ}),
+    Role.PRIVACY_OFFICER: frozenset({Action.CONFIG_READ, Action.PII_READ, Action.PII_ERASE}),
 }
 
 Assignment = tuple[str, str]  # (role, scope)

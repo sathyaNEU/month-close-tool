@@ -82,6 +82,7 @@ REF: Final = Schema.REF
 LANDING: Final = Schema.LANDING
 MATCH: Final = Schema.MATCH
 LEDGER: Final = Schema.LEDGER
+PII: Final = Schema.PII
 
 # ---------------------------------------------------------------- ops: platform bookkeeping (Stage 1 tables keep
 # the exact definitions the smoke job and the fence already create)
@@ -914,7 +915,43 @@ DATAGEN_TABLES: Final = (
     ),
 )
 
-ALL_TABLES: Final = (*OPS_TABLES, *DATAGEN_TABLES, *REF_TABLES, *LANDING_TABLES, *MATCH_TABLES, *LEDGER_TABLES)
+VAULT_RETENTION: Final = "interval 7 days"
+"""How long the vault keeps its Delta history and the files a change removed: an erased value is in no readable version
+once the erasure's commit is older than this, and leaves storage at the vacuum after it (ADR-0027)."""
+PII_TABLES: Final = (
+    TableSchema(
+        _t(PII, "vault"),
+        (
+            _c("token", "string", comment="pii_ and 32 hex characters (close_contracts.personal)"),
+            _c(
+                "scope", "string", comment="the entity whose landing rows carried the token, or GLOBAL for rows of none"
+            ),
+            _c("source_column", "string", comment="the landing column it was first seen in, as schema.table.column"),
+            _c("value", "string", comment="the clear value"),
+        ),
+        comment="The clear value of each token (Stage 11d, ADR-0027): written by the jobs, revealed through pii.read",
+        natural_key=("token", "scope"),
+        extra={
+            # An erasure rewrites the files that held the value (no deletion vectors, which would only mark it), the
+            # files it replaced and the log that named them go after VAULT_RETENTION, and the log's statistics never
+            # hold a value (only the first three columns are indexed).
+            "delta.enableDeletionVectors": "false",
+            "delta.deletedFileRetentionDuration": VAULT_RETENTION,
+            "delta.logRetentionDuration": VAULT_RETENTION,
+            "delta.dataSkippingStatsColumns": "token,scope,source_column",
+        },
+    ),
+)
+
+ALL_TABLES: Final = (
+    *OPS_TABLES,
+    *DATAGEN_TABLES,
+    *REF_TABLES,
+    *LANDING_TABLES,
+    *MATCH_TABLES,
+    *LEDGER_TABLES,
+    *PII_TABLES,
+)
 REGISTRY: Final[dict[LogicalTable, TableSchema]] = {t.table: t for t in ALL_TABLES}
 if len(REGISTRY) != len(ALL_TABLES):  # pragma: no cover - a typo guard at import time
     raise ValueError("duplicate table in the schema registry")

@@ -15,7 +15,9 @@ An install's objects take their names from it (``close-<name>``, ``close_<name>`
   ``remove`` takes it out of the workspace, only an account admin can delete it, and a later install reuses it;
 - the engine's jobs ``close-<name>-<job>``, and the app ``close-<name>`` with its resources: the database, the jobs
   it starts, the SQL warehouse, the cursor key and the tables it reads;
-- the secret scope ``close-<name>``, which holds the cursor key.
+- the secret scope ``close-<name>``, which holds the cursor key;
+- the secret scope ``close-<name>-pii``, which holds the key that tokenizes personal data where it lands (Stage 11d).
+  Only the jobs' service principal may read it; the app never can.
 
 ``plan`` lists them, each to create or kept, and changes nothing. ``apply`` creates what is missing and brings the
 rest up to date; a second ``apply`` changes nothing new. It runs the migration job (which grants the roles) and the
@@ -85,6 +87,10 @@ class Names:
         return self.app
 
     @property
+    def pii_scope(self) -> str:
+        return dev.pii_scope(self.app)
+
+    @property
     def migration_job(self) -> str:
         return f"{self.app}-migrate"
 
@@ -134,6 +140,7 @@ def inventory(w: Any, names: Names) -> list[Item]:
         Item("job", names.migration_job, names.migration_job in jobs),
         *(Item("job", names.engine_job(j.key), names.engine_job(j.key) in jobs) for j in dev.engine_jobs()),
         Item("secret scope", names.scope, names.scope in scopes),
+        Item("secret scope", names.pii_scope, names.pii_scope in scopes),
     ]
 
 
@@ -420,7 +427,9 @@ def apply(w: Any, names: Names, *, sample_data: bool = False, keep_running: bool
     wheels = _upload_wheels(w, names, built)
     pins = json.loads((built / "dependencies.json").read_text())
     overrides = {"root_uri": f"uc://{names.catalog}", "lakebase_endpoint": endpoint, "lakebase_host": host,
-                 "lakebase_database": database_name}  # fmt: skip
+                 "lakebase_database": database_name, "pii_scope": names.pii_scope}  # fmt: skip
+    if dev.ensure_pii_key(w, names.pii_scope, readers=[principal]):  # before any job could land data
+        print(f"made the personal-data key in {names.pii_scope}: the jobs may read it, the app may not", flush=True)
     ids = {
         job.key: _upsert_run_as(
             w, dev.serverless_job(job, prefix=names.app, wheels=[*wheels, *pins], overrides=overrides, run_as=principal)
@@ -463,6 +472,23 @@ def apply(w: Any, names: Names, *, sample_data: bool = False, keep_running: bool
 # ---------------------------------------------------------------------------------------------- verify and remove
 
 
+PII_PREFIX: Final = "CLOSE_PII "
+
+
+def pii_guard(w: Any, names: Names, jobs: str | None, app: str | None) -> dict[str, bool]:
+    """Stage 11d: the personal-data key is in its own scope, the jobs' service principal may read it, the app's may
+    not, and the vault is there."""
+    from close_engine.pii_key import KEY_NAME
+
+    acls = {a.principal: (a.permission.value if a.permission else None) for a in w.secrets.list_acls(names.pii_scope)}
+    return {
+        "key": KEY_NAME in {s.key for s in w.secrets.list_secrets(names.pii_scope)},
+        "jobs_read": jobs is not None and acls.get(jobs) == "READ",
+        "app_cannot": app is not None and app not in acls,
+        "vault": bool(w.tables.exists(f"{names.catalog}.pii.vault").table_exists),
+    }
+
+
 def verify(w: Any, names: Names) -> int:
     """10a's, 10b's and 10c's checks against the install, and that its jobs run as its service principal."""
     principal = _principal(w, names.jobs_principal)
@@ -477,6 +503,9 @@ def verify(w: Any, names: Names) -> int:
     kept = backups_of(w, f"projects/{names.project}", branch)
     backed_up = kept == expected_backups()
     print(BACKUPS_PREFIX + json.dumps(kept | {"ok": backed_up}, sort_keys=True), flush=True)
+    guard = pii_guard(w, names, principal.application_id if principal else None,
+                      w.apps.get(names.app).service_principal_client_id)  # fmt: skip
+    print(PII_PREFIX + json.dumps(guard | {"ok": all(guard.values())}, sort_keys=True), flush=True)
     codes = [
         dev.verify(names.app),
         dev.verify_engine(names.app, names.catalog),
@@ -490,7 +519,7 @@ def verify(w: Any, names: Names) -> int:
             check=False,
         ).returncode,
     ]  # fmt: skip
-    return 0 if as_principal and backed_up and not any(codes) else 1
+    return 0 if as_principal and backed_up and all(guard.values()) and not any(codes) else 1
 
 
 def remove(w: Any, names: Names, *, confirm: str) -> int:
@@ -513,6 +542,7 @@ def remove(w: Any, names: Names, *, confirm: str) -> int:
     for job in [j for j in w.jobs.list() if j.settings and j.settings.name.startswith(names.app + "-")]:
         gone(f"the job {job.settings.name}", lambda job=job: w.jobs.delete(job.job_id))
     gone(f"the secret scope {names.scope}", lambda: w.secrets.delete_scope(names.scope))
+    gone(f"the secret scope {names.pii_scope}", lambda: w.secrets.delete_scope(names.pii_scope))
     gone(f"the catalog {names.catalog}", lambda: w.catalogs.delete(names.catalog, force=True))
     gone(  # purged, not kept for undeleting: the name is free again at once, as removing the catalog frees its own
         f"the Lakebase project {names.project}",

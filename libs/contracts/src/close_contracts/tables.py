@@ -47,6 +47,7 @@ class Tables:
     REF_CALENDARS: Final = LogicalTable(Schema.REF, "calendars")
     LEDGER_SUBLEDGER_LINES: Final = LogicalTable(Schema.LEDGER, "subledger_lines")  # Stage 8a: the journaling stand-in
     LEDGER_GL_ROLLUP_LINES: Final = LogicalTable(Schema.LEDGER, "gl_rollup_lines")
+    PII_VAULT: Final = LogicalTable(Schema.PII, "vault")  # Stage 11d: read only by the narrow reveal lookup
 
     @classmethod
     def all(cls) -> tuple[LogicalTable, ...]:

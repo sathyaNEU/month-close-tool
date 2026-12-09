@@ -22,6 +22,7 @@ class Schema(StrEnum):
     MATCH = "match"
     LEDGER = "ledger"
     OPS = "ops"
+    PII = "pii"  # Stage 11d: the vault of personal values, read only through pii.read
 
 
 class JobKind(StrEnum):

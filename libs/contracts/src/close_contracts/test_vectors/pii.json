@@ -1,0 +1,123 @@
+{
+  "about": "Stage 11d's shared vectors: a later Spark ingest must give these. The keys are public, never an install's: 'test' is close_contracts.personal.TEST_KEY, and 'counting' the 32 bytes 1, 2, ..., 32.",
+  "tag_hex": "636c6f73652d7069692d3100",
+  "tokens": [
+    {
+      "key": "test",
+      "value": "SUS01000123",
+      "expected": "pii_6fe5eafe61505587a00c7d8264ff6a4f"
+    },
+    {
+      "key": "test",
+      "value": "BUK01199999",
+      "expected": "pii_cf6d4f2affc3ac1caf81b3648cd87465"
+    },
+    {
+      "key": "test",
+      "value": "712345678901",
+      "expected": "pii_6a60a7cb843524bb6fb6e21db6b88083"
+    },
+    {
+      "key": "test",
+      "value": "pmt-SEU01000007-20260702",
+      "expected": "pii_b255d197b8ab660c7046df6b1377e97a"
+    },
+    {
+      "key": "test",
+      "value": "Zoë Ñúñez",
+      "expected": "pii_106ecf9683c8de7af9938be83ebb013b"
+    },
+    {
+      "key": "test",
+      "value": "東京都",
+      "expected": "pii_73371e72f514563dfbb3afa64152f807"
+    },
+    {
+      "key": "test",
+      "value": " padded ",
+      "expected": "pii_d7e9733e2961c8c986d8a1aefe87ef0d"
+    },
+    {
+      "key": "test",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected": "pii_eb9e2d81d0379aa0eb6e32dabee13475"
+    },
+    {
+      "key": "counting",
+      "value": "SUS01000123",
+      "expected": "pii_631a2f55b4f0b98bc5ff02b18922ed61"
+    },
+    {
+      "key": "counting",
+      "value": "BUK01199999",
+      "expected": "pii_9a68a96d250afb117cb4ba75bdafc975"
+    },
+    {
+      "key": "counting",
+      "value": "712345678901",
+      "expected": "pii_f27e81d0765a898f14c419a17b9135ab"
+    },
+    {
+      "key": "counting",
+      "value": "pmt-SEU01000007-20260702",
+      "expected": "pii_6411fadddb36e4a5fd01f043585f07c4"
+    },
+    {
+      "key": "counting",
+      "value": "Zoë Ñúñez",
+      "expected": "pii_98f12eb79508537a32eea26843bb8b3f"
+    },
+    {
+      "key": "counting",
+      "value": "東京都",
+      "expected": "pii_c4dce0d2582c7dad7d15254c3f471e04"
+    },
+    {
+      "key": "counting",
+      "value": " padded ",
+      "expected": "pii_b50d6c9f6bc6b818794691391ccece2f"
+    },
+    {
+      "key": "counting",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected": "pii_ab3c60960ff9654a1fbae4f4a063a707"
+    }
+  ],
+  "texts": [
+    {
+      "key": "test",
+      "value": "STRIPE PAYOUT TRC012345678901",
+      "expected": "STRIPE pii_1c77beb768b209eb1577e7ef09a58fd1"
+    },
+    {
+      "key": "test",
+      "value": "ADYEN N.V. PAYOUT TX00012US01XT",
+      "expected": "ADYEN pii_b9b698294aea41b01facbc2dee81fc1e"
+    },
+    {
+      "key": "test",
+      "value": "HYPERWALLET FUNDING FND-HY-US01-20260702",
+      "expected": "HYPERWALLET pii_c7ebf9e1477cec76e591c3ea1d505b89"
+    },
+    {
+      "key": "test",
+      "value": "REFUND J SMITH 0012",
+      "expected": "pii_cefa68e34b3c13543844425b72533883"
+    },
+    {
+      "key": "test",
+      "value": "paypal funding fnd-pa-uk01",
+      "expected": "PAYPAL pii_bc9afa97e302d831009f791137c87075"
+    },
+    {
+      "key": "test",
+      "value": "STRIPED SHIRT RETURN",
+      "expected": "pii_f58f6a96e0a5816d8516e5024629a4a6"
+    },
+    {
+      "key": "test",
+      "value": "STRIPE/ADYEN",
+      "expected": "ADYEN STRIPE pii_86ad76401c625aa242dd14590adf9253"
+    }
+  ]
+}

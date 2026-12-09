@@ -88,6 +88,7 @@ function Frame() {
   const administers = workspace.can("access.read", "GLOBAL");
   const audits = workspace.can("audit.read");
   const reviewsAccess = workspace.can("access.read"); // Stage 11a: anyone who may see some of the access
+  const personal = workspace.can("pii.read") || workspace.can("pii.erase", "GLOBAL"); // Stage 11d
   return (
     <HeaderContainer
       render={({ isSideNavExpanded, onClickSideNavExpand }) => (
@@ -148,12 +149,13 @@ function Frame() {
                       {t("nav.delegations")}
                     </NavItem>
                   )}
-                  {(configures || administers || audits || reviewsAccess) && (
+                  {(configures || administers || audits || reviewsAccess || personal) && (
                     <SideNavMenu renderIcon={Settings} title={t("nav.admin")}>
                       {configures && <NavMenuItem to="/admin/configurations">{t("nav.configurations")}</NavMenuItem>}
                       {administers && <NavMenuItem to="/admin/access">{t("nav.access")}</NavMenuItem>}
                       {reviewsAccess && <NavMenuItem to="/admin/access-reviews">{t("nav.accessReviews")}</NavMenuItem>}
                       {audits && <NavMenuItem to="/admin/audit">{t("nav.audit")}</NavMenuItem>}
+                      {personal && <NavMenuItem to="/admin/personal-data">{t("nav.personalData")}</NavMenuItem>}
                     </SideNavMenu>
                   )}
                 </SideNavItems>

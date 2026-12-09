@@ -2938,6 +2938,33 @@
         "title": "Entity",
         "type": "object"
       },
+      "ErasureBody": {
+        "additionalProperties": false,
+        "properties": {
+          "case": {
+            "description": "the case or ticket this is for: never a person's name or details",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._/#:()-]{2,79}$",
+            "title": "Case",
+            "type": "string"
+          },
+          "tokens": {
+            "items": {
+              "pattern": "^pii_[0-9a-f]{32}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Tokens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tokens",
+          "case"
+        ],
+        "title": "ErasureBody",
+        "type": "object"
+      },
       "ErpExtract": {
         "additionalProperties": false,
         "description": "An ERP trial balance as uploaded, accepted or rejected. A rejected upload answers 422, a problem document\nwith these fields (its status the HTTP status) and its ``issues``.",
@@ -3418,6 +3445,34 @@
           "version"
         ],
         "title": "FluxRules",
+        "type": "object"
+      },
+      "Found": {
+        "additionalProperties": false,
+        "description": "A search: the tokens in the scope whose values contain the text searched for.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RevealedValue"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limited": {
+            "title": "Limited",
+            "type": "boolean"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "items",
+          "limited"
+        ],
+        "title": "Found",
         "type": "object"
       },
       "GeneratedReconciliations": {
@@ -6536,6 +6591,112 @@
         "title": "PersonList",
         "type": "object"
       },
+      "PiiErasure": {
+        "additionalProperties": false,
+        "description": "An erasure: people's tokens deleted from the vault by a run of the pii_erase job.",
+        "properties": {
+          "case_ref": {
+            "title": "Case Ref",
+            "type": "string"
+          },
+          "deleted_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted Rows"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure"
+          },
+          "requested_at": {
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "settled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled At"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "erased",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tokens": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tokens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "requested_by",
+          "requested_at",
+          "case_ref",
+          "tokens",
+          "status",
+          "deleted_rows",
+          "failure",
+          "settled_at",
+          "row_version"
+        ],
+        "title": "PiiErasure",
+        "type": "object"
+      },
+      "PiiErasureList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PiiErasure"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PiiErasureList",
+        "type": "object"
+      },
       "PostingRun": {
         "additionalProperties": false,
         "description": "A posting run (Stage 7b): an entity's approved journals written to the Delta ledger, whole batches only.",
@@ -8685,6 +8846,95 @@
         "title": "RefreshedReconciliations",
         "type": "object"
       },
+      "RevealBody": {
+        "additionalProperties": false,
+        "properties": {
+          "case": {
+            "description": "the case or ticket this is for: never a person's name or details",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._/#:()-]{2,79}$",
+            "title": "Case",
+            "type": "string"
+          },
+          "scope": {
+            "pattern": "^(GLOBAL|[A-Z0-9]{2,16})$",
+            "title": "Scope",
+            "type": "string"
+          },
+          "tokens": {
+            "items": {
+              "pattern": "^pii_[0-9a-f]{32}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Tokens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scope",
+          "tokens",
+          "case"
+        ],
+        "title": "RevealBody",
+        "type": "object"
+      },
+      "Revealed": {
+        "additionalProperties": false,
+        "description": "A reveal: the values of the tokens seen in the scope, and the tokens asked for that weren't.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RevealedValue"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "items",
+          "missing"
+        ],
+        "title": "Revealed",
+        "type": "object"
+      },
+      "RevealedValue": {
+        "additionalProperties": false,
+        "description": "A token and its clear value, as the vault keeps it in one scope.",
+        "properties": {
+          "source_column": {
+            "title": "Source Column",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "source_column",
+          "value"
+        ],
+        "title": "RevealedValue",
+        "type": "object"
+      },
       "RevokedAssignment": {
         "additionalProperties": false,
         "properties": {
@@ -8742,7 +8992,9 @@
           "journal_approver_l3",
           "controller",
           "auditor",
-          "integration_client"
+          "integration_client",
+          "pii_viewer",
+          "privacy_officer"
         ],
         "title": "Role",
         "type": "string"
@@ -8919,6 +9171,35 @@
           "entity_id"
         ],
         "title": "RunBody",
+        "type": "object"
+      },
+      "SearchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "case": {
+            "description": "the case or ticket this is for: never a person's name or details",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._/#:()-]{2,79}$",
+            "title": "Case",
+            "type": "string"
+          },
+          "scope": {
+            "pattern": "^(GLOBAL|[A-Z0-9]{2,16})$",
+            "title": "Scope",
+            "type": "string"
+          },
+          "value": {
+            "maxLength": 200,
+            "minLength": 4,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "value",
+          "case"
+        ],
+        "title": "SearchBody",
         "type": "object"
       },
       "SmokeRunRequest": {
@@ -24408,6 +24689,208 @@
         },
         "summary": "Soft Close Period",
         "x-close-access": "period.manage"
+      }
+    },
+    "/api/v1/personal-data/erasures": {
+      "get": {
+        "operationId": "list_erasures_api_v1_personal_data_erasures_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PiiErasureList",
+                  "title": "Response List Erasures Api V1 Personal Data Erasures Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Erasures",
+        "x-close-access": "pii.erase"
+      },
+      "post": {
+        "operationId": "erase_personal_data_api_v1_personal_data_erasures_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErasureBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PiiErasure",
+                  "title": "Response Erase Personal Data Api V1 Personal Data Erasures Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Erase Personal Data",
+        "x-close-access": "pii.erase"
+      }
+    },
+    "/api/v1/personal-data/erasures/{run_id}": {
+      "get": {
+        "operationId": "get_erasure_api_v1_personal_data_erasures__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PiiErasure",
+                  "title": "Response Get Erasure Api V1 Personal Data Erasures  Run Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Erasure",
+        "x-close-access": "pii.erase"
+      }
+    },
+    "/api/v1/personal-data/reveal": {
+      "post": {
+        "operationId": "reveal_personal_data_api_v1_personal_data_reveal_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevealBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revealed",
+                  "title": "Response Reveal Personal Data Api V1 Personal Data Reveal Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reveal Personal Data",
+        "x-close-access": "pii.read"
+      }
+    },
+    "/api/v1/personal-data/search": {
+      "post": {
+        "operationId": "search_personal_data_api_v1_personal_data_search_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Found",
+                  "title": "Response Search Personal Data Api V1 Personal Data Search Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Personal Data",
+        "x-close-access": "pii.read"
       }
     },
     "/api/v1/posting/runs": {

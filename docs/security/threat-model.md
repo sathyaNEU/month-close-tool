@@ -15,6 +15,7 @@ The month-end close platform as built at Stage 11b ([ADR-0025](../adr/0025-the-t
 | The read path | Spark Connect | a serverless SQL warehouse |
 | The ERP | a client holding the `integration_client` role | the same |
 | The installer | `tools/databricks_install.py` on an admin's workstation, with the admin's token | the same |
+| The vault (11d) | the Delta table `pii.vault` in the lake | `pii.vault` in Unity Catalog: the jobs write it, the app reads it for `pii.read` |
 | CI | GitHub Actions | the same |
 
 ## Trust boundaries
@@ -26,7 +27,7 @@ The month-end close platform as built at Stage 11b ([ADR-0025](../adr/0025-the-t
 | B3 | app to the system of record | the app's database role and its credential |
 | B4 | app to the jobs | a job's start, with its run's parameters and fencing token |
 | B5 | jobs to the lake | the engine's commits |
-| B6 | app to the read path | typed query specs, rate and calendar lookups, history reads |
+| B6 | app to the read path | typed query specs, rate and calendar lookups, history reads, and vault reveals (11d) |
 | B7 | ERP to app | trial balances and posting confirmations |
 | B8 | installer to workspace | an admin's token, and what an install creates and grants |
 | B9 | CI and the build to their sources | packages, images and jars from registries |
@@ -41,12 +42,12 @@ The month-end close platform as built at Stage 11b ([ADR-0025](../adr/0025-the-t
 | A4 | role assignments and delegations | who may do what |
 | A5 | configurations and their maker-checker trail | the rules the books are made by |
 | A6 | credentials: Lakebase tokens, the cursor key, the lake's keys (local), an admin's token, the service principals | each opens one of the others |
-| A7 | personal data in the landing tables (sellers, buyers, addresses) | privacy law; Stage 11d tokenizes it |
+| A7 | personal data: tokens in the landing tables, their values in the vault (Stage 11d) | privacy law |
 | A8 | evidence packs and exports | the period's record, taken away |
 
 ## Threats
 
-Each threat's tests are named as `suite::test` (a gate's JUnit report and a test function's name) or `browser::title`. Status is `held` (its tests pass), `fixed` (Stage 11b changed the code; its tests pass), or `accepted` (no test; the Controls cell gives the reason and what would close it).
+Each threat's tests are named as `suite::test` (a gate's JUnit report and a test function's name) or `browser::title`. Status is `held` (its tests pass), `fixed` (a Stage 11 part changed the code, 11b or 11d; its tests pass), or `accepted` (no test; the Controls cell gives the reason and what would close it).
 
 | ID | Boundary | STRIDE | Threat | Controls | Tests | Status |
 |---|---|---|---|---|---|---|
@@ -89,10 +90,14 @@ Each threat's tests are named as `suite::test` (a gate's JUnit report and a test
 | T37 | B9 | Tampering | A dependency, an image or a jar is swapped upstream | Every version is pinned and checked: Python by lock and hashes, npm exactly and without install scripts, jars by SHA-256, images by digest; pip-audit, npm audit, trivy and gitleaks run in the gate | `unit::test_every_third_party_image_is_pinned_by_its_digest`, `unit::test_the_databricks_pyproject_pins_everything_and_sources_our_wheels`, `unit::test_the_migration_job_installs_our_wheels_and_nothing_else` | fixed |
 | T38 | B9 | Elevation of privilege | A compromised container escalates on its host | Our images run as a non-root user; no container may gain privileges, and those that need no capability have none | `unit::test_no_container_of_the_stack_can_gain_privileges_and_most_have_no_capabilities` | fixed |
 | T39 | B9 | Tampering | A CI workflow is abused: a token with write rights, an action moved upstream | Workflows have no standing permissions, each job reads only, a checkout keeps no credentials, and every action is pinned to a commit; actionlint and zizmor run in the gate | `unit::test_every_workflow_has_no_standing_permissions_and_pins_every_action` | held |
-| T40 | B6 | Information disclosure | Personal data in the landing tables (seller and buyer ids, bank references, tracking numbers) read in clear | Accepted until Stage 11d tokenizes it as it lands: today only the engine reads the landing tables, and the app serves none of them | | accepted |
+| T40 | B6 | Information disclosure | Personal data in the landing tables (seller and buyer ids, bank references, tracking numbers) read in clear | Personal values are tokens where they land: an HMAC under the install's key, made before a row is written, the same for the same value in every column, so matching and the books are unchanged; the clear values are only in the vault, revealed through `pii.read` (Stage 11d, ADR-0027) | `unit::test_no_personal_value_leaves_the_generator_in_clear`, `unit::test_a_sink_gets_every_tokens_vault_row_once_by_the_end_of_the_run`, `spark::test_the_lake_holds_personal_values_only_in_the_vault`, `unit::test_another_key_gives_other_tokens_and_the_same_books` | fixed |
 | T41 | B2 | Spoofing | A container on the local stack's network calls the app with forged identity headers | Accepted for the local stack: it runs on one developer's machine, and every container on it is theirs. On Databricks only the Apps proxy reaches the app | | accepted |
 | T42 | B7 | Spoofing | A machine client (the ERP) is impersonated on Databricks | Accepted until the owner decides how machine clients sign in on Databricks (ADR-0014): locally the ERP holds `integration_client` only, scoped to its entities, through the same proxy as people | | accepted |
 | T43 | B3 | Tampering, Denial of service | The system of record or the lake is lost or damaged: a bad deploy, a mistaken bulk change, a dropped table | Lakebase keeps 7 days of history to restore any second of, and a daily snapshot kept 30 days; a Delta table restores to a version; a drill rehearses both and checks the copy, and the runbook gives the steps (Stage 11c) | `unit::test_an_install_keeps_a_week_of_history_and_a_month_of_daily_snapshots`, `app::test_a_copy_holding_the_head_read_before_it_was_made_passes_and_one_without_it_fails`, `unit::test_a_drill_restores_checks_and_leaves_nothing_behind`, `unit::test_each_engine_table_is_cloned_at_its_version_from_the_moment_and_counted` | held |
+| T44 | B6 | Information disclosure, Repudiation | A reveal discloses personal values outside the caller's scope, or leaves no record | Revealing needs `pii.read` in the scope asked for, and finds only tokens seen in that scope's landing rows (GLOBAL: rows of no entity); a refusal is audited; every reveal and search is committed to the audit log, with its case and tokens, before its answer leaves; no answer is cached | `app::test_a_viewer_reveals_only_the_tokens_seen_in_their_scope_and_each_reveal_is_audited_with_tokens`, `app::test_revealing_needs_pii_read_in_the_scope_and_a_refusal_is_audited`, `platform::test_a_reveal_names_only_the_scopes_tokens_and_a_search_finds_by_part`, `app::test_authorization_matrix` | held |
+| T45 | B4 | Information disclosure | The personal-data key leaks, and with it any value's token can be found by trying candidates | The key is only the jobs': locally in their own env file, on Databricks in a secret scope of its own that the jobs' principal reads and the app can't (the installer's verify checks both); it is never a job parameter, a log line or a result, and the app never needs it | `unit::test_the_personal_data_key_is_made_once_in_its_own_scope_for_the_jobs_to_read`, `unit::test_verify_holds_the_key_to_the_jobs_and_away_from_the_app`, `unit::test_only_the_jobs_get_the_personal_data_key` | held |
+| T46 | B5 | Information disclosure | An erased person's value survives the erasure: in time travel, a file a delete only marked, the log's statistics, or a restore | The vault keeps no deletion vectors (a delete rewrites the files), no statistics on values, and seven days of history; each erase run vacuums what is older; the restore drill clones only the engine's tables, never the vault | `spark::test_an_erasure_deletes_a_persons_values_everywhere_and_leaves_their_tokens_in_the_books`, `spark::test_the_value_leaves_storage_at_the_vacuum_and_the_log_never_held_it`, `app::test_an_officer_erases_tokens_through_the_erase_job_one_erasure_at_a_time` | held |
+| T47 | B3 | Information disclosure | Personal data written into the audit log, which nobody can change or erase: a searched value, or a person's details typed as a reason | The audit names tokens only, never a value or a search's text; a reveal, a search or an erasure names its case as a reference (letters, digits and a few separators), and the screens say it is no place for a person's details | `app::test_a_search_finds_tokens_by_part_of_a_value_and_its_record_never_holds_the_text`, `app::test_a_request_must_name_its_case_and_well_formed_tokens` | held |
 
 ## Out of scope
 

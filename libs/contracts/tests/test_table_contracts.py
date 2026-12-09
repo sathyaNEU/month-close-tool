@@ -22,7 +22,7 @@ from close_contracts.tables import LogicalTable, Tables
 
 
 def test_the_registry_covers_every_logical_table_once() -> None:
-    assert len(REGISTRY) == len(ALL_TABLES) == 47  # Stage 7b: ledger.journal_lines and ledger.journal_postings
+    assert len(REGISTRY) == len(ALL_TABLES) == 48  # Stage 11d: pii.vault
     for table in Tables.all():
         assert table in REGISTRY
     assert schema_of(Tables.OPS_RUN_MANIFESTS).append_only

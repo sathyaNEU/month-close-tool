@@ -3737,6 +3737,146 @@ def _gate_11c() -> Gate:
 GATES["11c"] = _gate_11c()
 
 
+# ---------------------------------------------------------------------------------------------- Stage 11d
+
+_PII_LINE = re.compile(r"^CLOSE_PII (\{.*\})$")
+_VAULT_LINE = re.compile(r"^CLOSE_VAULT_CHECK (\{.*\})$")
+PII_VIEWER_TEST = "a personal-data viewer finds a seller's tokens by part of the id and reveals one"
+PII_ERASURE_TEST = "a privacy officer erases a bank line's text from the vault"
+
+
+def _install_pii(r: dict[str, StepResult]) -> tuple[bool, str]:
+    found = _last_json(r[_DEV_INSTALL].output, _PII_LINE)
+    if found is None:
+        return False, "no CLOSE_PII line from the install's verify"
+    return bool(found.get("ok")), (
+        f"close-test: the key in its own scope {found.get('key')}, the jobs may read it {found.get('jobs_read')}, "
+        f"the app may not {found.get('app_cannot')}, the vault there {found.get('vault')}"
+    )
+
+
+def _install_vault(r: dict[str, StepResult]) -> tuple[bool, str]:
+    found = _last_json(r[_DEV_INSTALL].output, _VAULT_LINE)
+    if found is None:
+        return False, "no CLOSE_VAULT_CHECK line from the install's checks"
+    ok = found.get("revealed") == 1 and found.get("found_again") is True
+    return ok, f"close-test: a landed {found.get('column')} revealed, and found again by part of its value"
+
+
+def _adr_11d(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0027-tokenized-personal-data.md"
+    found = adr.exists() and "Status: proposed with Stage 11d" in adr.read_text(encoding="utf-8")
+    return found, "ADR-0027" if found else "ADR-0027 is missing"
+
+
+_11D_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "Personal values leave the generator, and land, as tokens: no clear value in a landing table, the answer key "
+        "or the break log; every token is in the vault for its row's scope, once, when the run ends; another key "
+        "gives other tokens and the same books",
+        lambda _: _combine(
+            _tests(
+                "unit",
+                "test_no_personal_value_leaves_the_generator_in_clear",
+                "test_every_token_is_in_the_vault_for_the_scope_of_its_row",
+                "test_another_key_gives_other_tokens_and_the_same_books",
+                "test_a_sink_gets_every_tokens_vault_row_once_by_the_end_of_the_run",
+                at_least=4,
+            ),
+            _tests("spark", "test_the_lake_holds_personal_values_only_in_the_vault"),
+        ),
+    ),
+    (
+        "A token is HMAC-SHA256 under the install's key in one domain for every column, null and empty kept, free "
+        "text keeping only the providers' names, identity keys re-keyed; the shared vectors hold",
+        lambda _: _tests("unit", "test_personal::", at_least=10),
+    ),
+    (
+        "Matching and the books are unchanged: every template family still scores perfectly, the journal engine "
+        "equals its oracle, and only the two digests that carry a payout's identity were pinned again",
+        lambda _: _tests(
+            "reference",
+            "test_every_template_family_scores_perfectly",
+            "test_tiny_decisions_match_the_golden_digests",
+            "test_the_engine_books_what_the_oracle_books",
+            "test_the_sample_books_match_the_golden_digest",
+            at_least=7,
+        ),
+    ),
+    (
+        "An erasure deletes a person's vault rows in every scope and leaves their tokens in the books; the files that "
+        "held the values go at the vacuum, and the log never held them; a fenced or malformed erasure deletes nothing",
+        lambda _: _tests("spark", "test_pii_erase::", at_least=4),
+    ),
+    (
+        "Reveal and search need pii.read in the scope asked and find only its tokens; a refusal is audited; every "
+        "reveal and search is audited with tokens before its answer, never a value or the searched text; an erasure is "
+        "a privacy officer's at GLOBAL, in turn, settled from the job's result",
+        lambda _: _combine(
+            _tests("app", "test_personal_data::", at_least=7), _tests("app", "test_authorization_matrix")
+        ),
+    ),
+    (
+        "The vault lookup on Spark Connect and on the SQL warehouse reads the current version, with tokens, scope and "
+        "the searched value as parameters, and nothing for a lake without the vault",
+        lambda _: _combine(
+            _tests("platform", "test_vault_spark::", at_least=3),
+            _tests(
+                "platform",
+                "test_a_reveal_is_one_read_of_the_current_vault",
+                "test_a_search_keeps_the_searched_value_out_of_the_statement",
+                "test_the_vault_refuses_a_bad_request_before_reading",
+                "test_a_vault_not_written_yet_reveals_nothing",
+                at_least=4,
+            ),
+        ),
+    ),
+    (
+        "The key is the jobs' alone: locally their own env file; on Databricks a scope of its own, made before data "
+        "lands, that the jobs' principal may read and the app's may not (close-test's verify)",
+        lambda r: _combine(
+            _install_pii(r),
+            _tests(
+                "unit",
+                "test_only_the_jobs_get_the_personal_data_key",
+                "test_the_personal_data_key_is_made_once_in_its_own_scope_for_the_jobs_to_read",
+                "test_verify_holds_the_key_to_the_jobs_and_away_from_the_app",
+                at_least=3,
+            ),
+        ),
+    ),
+    (
+        "On a clean install, a landed token is revealed through the SQL warehouse in its row's entity, and found "
+        "again by part of its value",
+        _install_vault,
+    ),
+    (
+        "The UI's personal-data page, in the browser suite with axe: a viewer finds a seller's tokens and reveals one; "
+        "a privacy officer erases a token",
+        lambda _: _browser_tests(PII_VIEWER_TEST, PII_ERASURE_TEST),
+    ),
+    ("ADR-0027 records 11d's decisions; the threat model holds T40 fixed and T44 to T47", _adr_11d),
+]
+
+
+def _gate_11d() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (11c): {name}", check)
+        for name, check in GATES["11c"].criteria
+    ]
+    install = ["bash", "tools/clean_install_check.sh", "test"]
+    drill = [*RUN, "python", "tools/databricks_drill.py", "run"]
+    return Gate(
+        number="11d",
+        title="Stage 11d: personal data, tokenized where it lands",
+        steps=[*_10c_steps("11d"), (_DEV_INSTALL, install, 0), (_DEV_DRILL, drill, 0)],
+        criteria=[*_11D_CRITERIA, *regression],
+    )
+
+
+GATES["11d"] = _gate_11d()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 
