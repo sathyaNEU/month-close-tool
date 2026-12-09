@@ -45,13 +45,15 @@ class Scheduler:
         self._me = instance_id
 
     def register(self) -> None:
-        """Create or update the claim rows (safe to call from every instance at startup)."""
+        """Create or update the claim rows (safe to call from every instance at startup). A shorter interval takes
+        effect at once: a task due a day from now under its old interval is due within its new one."""
         with self._engine.begin() as tx:
             for task in self._tasks:
                 tx.execute(
                     text(
                         "INSERT INTO scheduler_tasks (task, interval_s) VALUES (:t, :i) "
-                        "ON CONFLICT (task) DO UPDATE SET interval_s = EXCLUDED.interval_s"
+                        "ON CONFLICT (task) DO UPDATE SET interval_s = EXCLUDED.interval_s, "
+                        "next_due_at = LEAST(scheduler_tasks.next_due_at, now() + make_interval(secs => :i))"
                     ),
                     {"t": task.name, "i": max(1, int(task.interval.total_seconds()))},
                 )

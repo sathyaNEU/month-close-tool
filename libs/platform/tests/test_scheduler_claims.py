@@ -182,3 +182,26 @@ def test_hundred_intervals_with_two_instances(engine: Engine) -> None:
     ran = _run_instances(engine, 112.0)
     _assert_each_tick_once(ran)
     assert len(ran) >= 100
+
+
+def test_a_shorter_interval_takes_effect_at_once(engine: Engine) -> None:
+    """An instance restarted with a shorter interval (a daily task run every 15 s in a test) doesn't wait out the old
+    interval's next tick; a longer interval leaves the next tick where it was."""
+    daily = Scheduler(engine, [PeriodicTask("scan", timedelta(days=1), lambda: None)], instance_id="a")
+    daily.register()
+    assert daily.tick() == [("scan", 1)]  # first due at once, then a day from now
+
+    def due_in() -> float:
+        with engine.connect() as conn:
+            return float(
+                conn.execute(
+                    text("SELECT EXTRACT(EPOCH FROM next_due_at - now()) FROM scheduler_tasks WHERE task = 'scan'")
+                ).scalar_one()
+            )
+
+    assert due_in() > 86_000
+    often = Scheduler(engine, [PeriodicTask("scan", timedelta(seconds=15), lambda: None)], instance_id="b")
+    often.register()
+    assert due_in() <= 15
+    Scheduler(engine, [PeriodicTask("scan", timedelta(days=1), lambda: None)], instance_id="c").register()
+    assert due_in() <= 15  # lengthening it again doesn't push the next tick away

@@ -20,8 +20,8 @@ A leaver can't sign in, so they can't act. But their own grants still count wher
 - **The scan.** Once a day (`CLOSE_LEAVERS_INTERVAL_S`), and at the app's first start, the app reads the workspace's users with its own identity: the SCIM users list, through the SDK's paging, a thousand a page.
   - It matches each grantee by their email, the user name the proxy sends, with case folded.
   - It marks the newly gone and clears anyone listed as active again. Each new mark is an audit event (`access.person_gone`).
-  - **A person the list leaves out is looked up on their own** before being marked. A list read a page at a time can skip someone when another user leaves meanwhile.
-  - **Nobody seen today is marked:** the proxy let them in.
+  - **A person the list leaves out is looked up on their own** before being marked. A list read a page at a time can skip someone when another user leaves meanwhile. They are never marked on a day they were seen: the proxy let them in.
+  - **A person the workspace lists as inactive is marked whenever it says so.** Deactivating someone is an administrator's act, and ends their sign-ins.
   - It records whether the list could be read, how many users it held and how many it refused to mark, in `workspace_directory`.
   - **A scan that reads an empty list, or would mark more than a fifth of the grantees gone at once,** marks nobody. Administration says so. One person may always be marked, and never all of two or more. A directory that seems to have lost that many people is more likely misread than emptied.
 - **A request clears a gone mark:** the proxy let the person in.

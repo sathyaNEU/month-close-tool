@@ -151,18 +151,20 @@ def test_the_guard_lets_one_go_and_never_all_of_two_or_more(grantees: int, newly
     assert leavers.too_many(newly, grantees) is refused
 
 
-def test_a_person_seen_today_or_found_on_their_own_is_never_marked(engine: Engine) -> None:
+def test_a_person_unlisted_on_a_day_they_were_seen_or_found_on_their_own_is_never_marked(engine: Engine) -> None:
     today = datetime.now(UTC).date()
-    for user, seen in (("today", today), ("skipped", date(2026, 12, 1)), ("left", date(2026, 12, 1))):
+    people = (("today", today), ("skipped", date(2026, 12, 1)), ("left", date(2026, 12, 1)), ("deactivated", today))
+    for user, seen in people:
         person(engine, user, seen=seen)
         assign(engine, user, "auditor", "US01")
-    for n in range(7):  # enough grantees for two to be marked at once
+    for n in range(12):  # enough grantees for two to be marked at once
         person(engine, f"q{n}", seen=date(2026, 12, 1))
         assign(engine, f"q{n}", "auditor", "US01")
-    workspace = Directory({f"q{n}@x": True for n in range(7)})
+    workspace = Directory({f"q{n}@x": True for n in range(12)} | {"deactivated@x": False})
     workspace.skipped = {"skipped@x": True}  # the paged list missed them; they are there
-    assert leavers.scan(engine, workspace) == 1
-    assert {u: why for u, why in gone_of(engine).items() if why} == {"left": "unknown"}  # not today's, not skipped
+    assert leavers.scan(engine, workspace) == 2
+    marked = {u: why for u, why in gone_of(engine).items() if why}
+    assert marked == {"left": "unknown", "deactivated": "inactive"}  # not today's unlisted, not the skipped
 
 
 def test_without_the_workspaces_users_only_dormant_people_are_found(

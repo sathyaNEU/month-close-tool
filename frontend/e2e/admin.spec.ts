@@ -124,12 +124,12 @@ test("an administrator grants a role to a group, a member acts with it, and the 
   await expect(page.getByText("You hold no role yet.", { exact: false })).toBeVisible(); // gone at her next request
 });
 
-test("a person the workspace no longer lists is marked on the access page, and their grant revoked", async ({
+test("a person the workspace deactivated is marked on the access page, and their grant revoked", async ({
   page,
   request,
 }) => {
   test.setTimeout(150_000);
-  // Stage 13c: frank signs in once and holds a role; then the workspace (the jobs emulator) stops listing him, and the
+  // Stage 13c: frank signs in once and holds a role; then the workspace (the jobs emulator) deactivates him, and the
   // app's scan of the workspace's users (every 15 s on this stack) marks him gone.
   await introduce(page, "frank");
   await apiAs(request, "dave");
@@ -149,12 +149,12 @@ test("a person the workspace no longer lists is marked on the access page, and t
   expect(made.status(), await made.text()).toBe(201);
   const leaver = "http://jobs:8080/__emulator/leaver"; // the emulator's test switch, on the stack's network
   try {
-    expect((await request.post(leaver, { data: { user: "frank", as: "unlisted" } })).ok()).toBe(true);
+    expect((await request.post(leaver, { data: { user: "frank", as: "inactive" } })).ok()).toBe(true);
     await expect.poll(async () => (await franks())[0]?.leaver, { timeout: 90_000, intervals: [2_000] }).toBe("gone");
     await signIn(page, "dave");
     await page.goto("/admin/access");
     const row = page.getByRole("row").filter({ hasText: "1007" }).filter({ hasText: "auditor" });
-    await expect(row.getByText("Not in the workspace")).toBeVisible();
+    await expect(row.getByText("Inactive in the workspace")).toBeVisible();
     await expectAccessible(page);
     await row.getByRole("button", { name: /Revoke/ }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();

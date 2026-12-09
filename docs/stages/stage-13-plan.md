@@ -99,7 +99,7 @@ Every Stage 13a criterion runs as regression, and:
   - a scan that would mark more than a fifth of the grantees gone at once marks nobody;
   - a request clears a gone mark;
   - a grant never used becomes dormant after the days.
-- **Gate 13c's browser test** marks a person the workspace no longer lists, not a dormant one: on the stack, nobody can be 45 days old. The dormant marks are held by the app tests.
+- **Gate 13c's browser test** marks a person the workspace deactivated, not a dormant one: on the stack, nobody can be 45 days old. The dormant marks are held by the app tests.
 
 ## Needs your decision
 

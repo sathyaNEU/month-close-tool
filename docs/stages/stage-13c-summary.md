@@ -7,7 +7,7 @@ The third part of Stage 13 ([stage-13-plan.md](stage-13-plan.md), "13c decisions
 - **The last sign-in day** (migration 0020): the people directory keeps the day of each person's latest request, written at most once a day per person and instance. A request also clears a mark that the workspace had listed the person as gone, since the proxy let them in.
 - **The daily scan** reads the workspace's users with the app's own identity: the SCIM list, a thousand a page through the SDK. Among people who hold a grant of their own, it marks those the workspace lists as inactive or not at all, and clears those listed again.
   - Each new mark is an audit event (`access.person_gone`).
-  - A person the list leaves out is looked up on their own before being marked, and nobody seen today is marked.
+  - A person the list leaves out is looked up on their own before being marked, and isn't marked on a day they were seen. A person the workspace deactivated is marked whenever it says so.
   - It records whether it could read the list, how many users it held, and how many it refused to mark.
   - If the list is empty, or the scan would mark more than a fifth of the grantees at once, it marks nobody, and Administration says so. One person may always be marked; never all of two or more.
 - **Dormant people** have made no request for 45 days (a setting), or were never seen and hold a grant older than that. People seen before the upgrade start from its day.

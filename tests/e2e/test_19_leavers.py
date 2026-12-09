@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from stacklib import User, emulator, wait_until
+from stacklib import User, emulator, psql, wait_until
 
 pytestmark = pytest.mark.stack
 
@@ -61,6 +61,8 @@ def test_a_person_the_workspace_lists_as_gone_is_marked_until_listed_again(
     granted: tuple[User, str], how: str, reason: str
 ) -> None:
     dave, _ = granted
+    if how == "unlisted":  # an unlisted person isn't marked on a day they signed in: frank last signed in days ago
+        psql(f"UPDATE people SET last_seen_on = current_date - 3 WHERE user_id = '{FRANK}'")
     emulator("POST", "/__emulator/leaver", {"user": "frank", "as": how})
 
     def marked(want: str | None) -> bool:

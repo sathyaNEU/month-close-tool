@@ -4191,8 +4191,8 @@ _13C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
     (
         "Dormant and gone people are found among those with grants of their own: the workspace's users read with the "
         "app's own identity (the SDK's paging, on the emulator and on the stack), each person the list leaves out "
-        "looked up on their own, nobody seen today marked, an empty list or a mass marking refused, and without the "
-        "users only dormant people; the settings are bounded",
+        "looked up on their own and not marked on a day they were seen, an empty list or a mass marking refused, and "
+        "without the users only dormant people; the settings are bounded",
         lambda _: _combine(
             _tests(
                 "app",
@@ -4202,7 +4202,7 @@ _13C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
                 "test_a_grant_never_used_becomes_dormant_after_the_days",
                 "test_leaver_settings_are_bounded",
                 "test_the_guard_lets_one_go_and_never_all_of_two_or_more",
-                "test_a_person_seen_today_or_found_on_their_own_is_never_marked",
+                "test_a_person_unlisted_on_a_day_they_were_seen_or_found_on_their_own_is_never_marked",
                 at_least=14,
             ),
             _tests("emulator", "test_the_app_reads_the_workspaces_users_with_its_own_identity"),
@@ -4228,12 +4228,10 @@ _13C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
         _dev_directory,
     ),
     (
-        "In the browser suite: a person the workspace no longer lists, marked on the access page and their grant "
+        "In the browser suite: a person the workspace deactivated, marked on the access page and their grant "
         "revoked; the leaver tags' wording",
         lambda r: _combine(
-            _browser_tests(
-                "a person the workspace no longer lists is marked on the access page, and their grant revoked"
-            ),
+            _browser_tests("a person the workspace deactivated is marked on the access page, and their grant revoked"),
             _browsers(r, {"chromium": 40, "firefox": 12, "webkit": 12}),
             _vitest(r, at_least=49),
         ),

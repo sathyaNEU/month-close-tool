@@ -1,6 +1,6 @@
 # Where we are, and what happens next (resume note)
 
-## Progress checkpoint (2026-12-09, Stage 13a built; one shared run for twelve gates)
+## Progress checkpoint (2026-12-09, Stages 13a and 13c built; one shared run for twelve gates)
 
 - **Built since the last checkpoint:**
   - `close-dev` runs 11d's and 12a's code: Lakebase at 0018, the personal-data key's scope, tokenized sample data, the read path checked. The app and the SQL warehouse are stopped.
@@ -9,6 +9,9 @@
     - who holds a role counts people's own grants and their groups';
     - separation of duties and access reviews cover group grants;
     - Home shows where each role comes from.
+  - **13c, leavers** ([stage-13c-summary.md](stage-13c-summary.md), [ADR-0029](../adr/0029-leavers.md)): people with grants of their own are marked dormant after 45 days without a request, or gone when the workspace's users, read daily with the app's own identity, list them as inactive or not at all; a reviewer decides.
+  - **A review of 13a and 13c** found six defects in 13a and four in 13c, none a way to gain a role. They are corrected in 4813ea3: ADR-0028's "Corrected with Stage 13c", and the summaries.
+  - **An [administrator's guide](../ops/administrator-guide.md)** for an install: installing, access, personal data, running, upgrading.
 - **The shared run** covers every gate not yet run: `make gates GATES="9c 8c1 8c2 10b 10c 10d 11a 11b 11c 11d 12a 13a"`.
   - Gate 13a holds every other gate's steps, so one run on one commit writes all twelve reports.
   - `close-dev` is brought to the same commit first (migration 0019, user authorization).
@@ -20,8 +23,9 @@
   - 11d's personal columns and the PII roles, 12a's production sizing and the reminders' retention;
   - 12b and 12c's inputs.
 - **Next:**
-  1. the shared run, and its twelve reports;
-  2. 13c (leavers), while 13b waits for T42.
+  1. the shared run's twelve reports (on 6c89db0, before 13c and the corrections);
+  2. 13c's stack and browser tests on a stack, `close-dev` brought to 13c (migration 0020), then gate 13c, which runs every earlier criterion again on the corrected code;
+  3. 13b waits for T42.
 
 ## Progress checkpoint (2026-12-09, Stage 11 and 12a built; the shared gate run stopped on a full disk)
 

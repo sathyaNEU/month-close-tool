@@ -13,7 +13,9 @@ A scan marks nobody when the list is empty, or when it would mark more than a fi
 once (at least one may always be marked; never all of two or more): a directory that seems to have lost that many
 people is more likely misread than emptied, and reminders and recurring journals skip gone people. A person the list
 leaves out is looked up on their own before being marked (a list read a page at a time can skip someone when another
-user leaves meanwhile), and a person seen today is never marked: the proxy let them in.
+user leaves meanwhile), and is never marked on a day they were seen: the proxy let them in. A person the workspace
+lists as inactive is marked whenever it says so: deactivating someone is an administrator's act, and ends their
+sign-ins.
 """
 
 from __future__ import annotations
@@ -76,10 +78,10 @@ _GRANTEES: Final = text(
     "p.last_seen_on >= CAST(clock_timestamp() AS date) AS seen_today FROM people p WHERE EXISTS "
     "(SELECT 1 FROM role_assignments r WHERE r.user_id = p.user_id AND r.revoked_at IS NULL) ORDER BY p.user_id"
 )
-_MARK: Final = text(  # never someone seen today, whatever happened since the grantees were read
+_MARK: Final = text(  # never someone unlisted who was seen today, whatever happened since the grantees were read
     "UPDATE people SET gone_since = clock_timestamp(), gone_reason = :why WHERE user_id = :u "
     "AND gone_reason IS DISTINCT FROM :why "
-    "AND (last_seen_on IS NULL OR last_seen_on < CAST(clock_timestamp() AS date))"
+    "AND (:why = 'inactive' OR last_seen_on IS NULL OR last_seen_on < CAST(clock_timestamp() AS date))"
 )
 _CLEAR: Final = text(
     "UPDATE people SET gone_since = NULL, gone_reason = NULL WHERE user_id = :u AND gone_since IS NOT NULL"
@@ -121,7 +123,10 @@ def scan(engine: Engine, directory: Directory | None) -> int:
     found: dict[str, str | None] = {}
     for row in grantees:
         active = users.get(str(row.email).casefold())
-        found[str(row.user_id)] = None if active or row.seen_today else ("unknown" if active is None else "inactive")
+        if active is None:  # unlisted: weaker than being deactivated, so not on a day they were seen
+            found[str(row.user_id)] = None if row.seen_today else "unknown"
+        else:
+            found[str(row.user_id)] = None if active else "inactive"
     newly = {u: why for u, why in found.items() if why is not None and why != marked[u]}
     if not users or too_many(len(newly), len(grantees)):
         detail = (
