@@ -47,6 +47,8 @@ test("the controller generates a period's reconciliations and reads every GL bal
   await signIn(page, "dave");
   await page.goto("/reconciliations");
   await workIn(page, "US01", PERIOD);
+  // isVisible() doesn't wait: decide only once the page has its summary (a slow runner was still loading it).
+  await expect(page.getByLabel("Reconciliations by status and risk")).toBeVisible();
   const generate = page.getByRole("button", { name: "Generate the reconciliations" });
   if (await generate.isVisible()) {
     await generate.click();

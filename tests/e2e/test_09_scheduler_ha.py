@@ -88,5 +88,6 @@ def test_a_hundred_intervals_with_two_instances_run_each_tick_exactly_once(two_i
     since = datetime.now(tz=UTC).isoformat()
     time.sleep(112)  # a 1 s interval runs at about 1.02 to 1.05 s (next due = claim time + interval)
     gaps = _check(_ticks(since), min_ticks=100)
-    print({task: f"{len(g) + 1} ticks, worst gap {max(g):.2f}s" for task, g in gaps.items()})
+    # A slow task may tick once in the window, with no gap to report (9c's tasks run every minute or more).
+    print({task: f"{len(g) + 1} ticks" + (f", worst gap {max(g):.2f}s" if g else "") for task, g in gaps.items()})
     assert max(gaps["outbox-relay"]) <= INTERVAL_S + 1.0
