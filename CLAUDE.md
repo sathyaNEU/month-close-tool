@@ -27,7 +27,8 @@ These apply to every session, local or in the cloud.
 9. **The Spark rule compiler stays unwritten** in these sessions. Build what doesn't need it (the stand-in, reference engines and samples are the pattern).
 10. **If a safety classifier refuses an action,** don't pursue the same outcome another way, and don't reproduce the refused content.
 11. **Secrets live in the gitignored `.local/secrets`** (`make secrets`). The app holds no object-store keys.
-12. **Docker housekeeping.** Don't prune Docker's global build cache, and don't touch Docker Desktop's Group Containers folder.
+12. **Docker housekeeping.** On the owner's Mac, don't prune Docker's global build cache (other projects share it), and don't touch Docker Desktop's Group Containers folder.
+   - In a cloud session the disk is a fixed allowance and the cache is this project's alone. On 2026-12-09 the owner approved pruning it there when the disk runs short ("Always take necessary actions and go ahead"): each gate's cold bring-up adds several GB of it.
 13. **No `brew trust` of the Databricks tap** without the owner's go-ahead. It is needed for the Databricks CLI in Stage 10.
 14. **The data is sample data.** It is not the owner's accounting until the real inputs arrive ([docs/domain/stage-6-inputs.md](docs/domain/stage-6-inputs.md) and [docs/domain/stage-7-inputs.md](docs/domain/stage-7-inputs.md)).
 

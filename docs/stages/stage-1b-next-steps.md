@@ -10,15 +10,13 @@
   - 12a, one install for 10,000 people ([stage-12a-summary.md](stage-12a-summary.md)): indexes, backpressure, sizing at install, a scheduler bounded by what is due, purges that finish, the audit chain appended by one database function, every list paged, and a load test with its baseline and budget.
 - **The shared gate run** (`make gates GATES="9c 8c1 8c2 10b 10c 10d 11a 11b 11c"`, on 45f2752) stopped at step 35 of its stack phase: the disk filled, and the runner could not write a step's log.
   - Its finished steps are recorded, so `GATE_RESUME=1` reuses them. The resume starts the stack phase over, with its cold bring-up.
-- **The disk.** This cloud machine's allowance is about 69 GB, and Docker's build cache holds 40 GB of it, 30 GB unreferenced.
-  - Each gate's cold bring-up rebuilds the project's images with `--no-cache`, so every run adds several GB.
-  - Rule 12 keeps the build cache unpruned, so a gate run no longer fits (5.6 GB free). Whether the rule holds in a cloud session is the owner's call.
+- **The disk.** This cloud machine's allowance is about 69 GB, and Docker's build cache had grown to 40 GB of it, 30 GB unreferenced: each gate's cold bring-up rebuilds the project's images with `--no-cache`, so every run adds several GB.
+  - The owner approved pruning it in cloud sessions (CLAUDE.md rule 12, 2026-12-09). The unreferenced 30 GB went, leaving 35 GB free, and the shared run resumed at its bring-up.
 - **Checked on the stack with 12a's code:**
   - the load test: 10,000 people at the close's peak, no errors, the chain verified;
   - the generator through the stack (the medium profile in 249 s);
   - the browser suite, with three tests that relied on timing fixed: all pass (the 12a summary has the details).
 - **Waiting for you:**
-  - the build cache, above;
   - `X-Forwarded-User`'s format;
   - a second, clean workspace;
   - a Marketplace provider profile and the app's security review;
@@ -26,8 +24,8 @@
   - 11d's personal columns and who holds the PII roles;
   - 12a's production sizing and the reminders' retention;
   - 12b and 12c's inputs: BlackLine's exports, real data and the people.
-- **Next,** once the disk has room:
-  1. resume the shared run;
+- **Next:**
+  1. finish the resumed shared run, and record its nine reports;
   2. redeploy `close-dev` with 11d's and 12a's code (the personal-data key's scope, migrations 0014 to 0018);
   3. run gates 11d and 12a.
 
