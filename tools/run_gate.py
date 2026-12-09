@@ -777,7 +777,7 @@ def _headroom(container: str, label: str) -> Callable[[dict[str, StepResult]], t
             return False, f"no {container} measurement"
         limit, process = int(m.group(1)), int(m.group(2))
         share = process / limit
-        return share <= 0.85, f"{label} process peak {process} of {limit} MiB ({share:.0%}; at most 85% allowed)"
+        return share <= 0.85, f"{label} process peak {process} of {limit} MiB ({share:.1%}; at most 85% allowed)"
 
     return check
 

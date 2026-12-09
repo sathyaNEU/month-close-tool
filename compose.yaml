@@ -174,7 +174,10 @@ services:
       # ~1.85 GiB to ~1.65 GiB, which leaves ~20% headroom under the limit (Stage 2a, first task).
       MALLOC_ARENA_MAX: "2"
     stop_grace_period: 20s
-    mem_limit: 2048m  # 1 GiB heap + off-heap; peak process memory ~1.65 GiB with the settings above
+    # Sized from the JVM's own caps (connect_server.py, JVM_FLAGS): 1 GiB heap, 256 MiB direct memory, 256 MiB
+    # metaspace and 128 MiB code cache, plus thread stacks, the collector and native buffers, about 1.9 GiB at most.
+    # Measured peaks ran from 1,644 to 1,722 MiB in earlier gates, and 1,744 MiB in gate 9a: 85.2% of the 2,048 it had.
+    mem_limit: 2304m
     networks: [backend]
 
   app:
