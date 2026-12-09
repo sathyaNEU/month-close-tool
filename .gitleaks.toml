@@ -1,0 +1,12 @@
+# gitleaks (make security): its default rules, and the one pattern here they mistake for a secret.
+title = "month-close-tool"
+
+[extend]
+useDefault = true
+
+# The OpenAPI document's access extension names a permission ("x-close-access": "journal.approve.l1"), and the
+# generic-api-key rule reads the key's "access" and the dotted value as a credential. Only such lines are allowed.
+[[allowlists]]
+description = "OpenAPI x-close-access values are permission names, not credentials"
+regexTarget = "line"
+regexes = ['''^\s*"x-close-access": "[a-z0-9_.]+",?$''']
