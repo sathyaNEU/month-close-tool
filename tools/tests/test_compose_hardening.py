@@ -14,6 +14,10 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 COMPOSE = ("compose.yaml", "compose.test.yaml", "compose.uc.yaml")
 KEEP_CAPABILITIES = {"postgres", "seaweedfs"}  # their entrypoints change file ownership as root, then step down
+# devproxy's caddy binary carries cap_net_bind_service as a file capability: a kernel that keeps file capabilities
+# refuses to run it unless the bounding set holds that one (found on GitHub's runners; this machine's Docker drops
+# them).
+ADDED_CAPABILITIES = {"devproxy": ["NET_BIND_SERVICE"]}
 DIGEST = re.compile(r"^[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$")
 
 
@@ -30,7 +34,7 @@ def test_no_container_of_the_stack_can_gain_privileges_and_most_have_no_capabili
         if name not in KEEP_CAPABILITIES:
             assert service.get("cap_drop") == ["ALL"], name
         assert not service.get("privileged"), name
-        assert "cap_add" not in service, name
+        assert service.get("cap_add", []) == ADDED_CAPABILITIES.get(name, []), name
 
 
 @pytest.mark.parametrize("name", COMPOSE)

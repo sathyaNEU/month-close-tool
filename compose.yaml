@@ -228,7 +228,10 @@ services:
       retries: 20
     mem_limit: 64m
     security_opt: ["no-new-privileges:true"]  # Stage 11b: nothing gains privileges
-    cap_drop: [ALL]  # and it needs no capability
+    cap_drop: [ALL]
+    # The image's caddy binary carries this file capability, and a kernel that keeps file capabilities (GitHub's
+    # runners) refuses to run a binary whose capabilities the container's bounding set lacks. It binds port 8088.
+    cap_add: [NET_BIND_SERVICE]
     networks: [backend]
 
   faults:
