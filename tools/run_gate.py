@@ -3877,6 +3877,146 @@ def _gate_11d() -> Gate:
 GATES["11d"] = _gate_11d()
 
 
+# ---------------------------------------------------------------------------------------------- Stage 12a
+
+_LOAD = "load test: a close's mix for 10,000 people, from beside the app on the stack's network"
+_LOAD_LINE = re.compile(r"^LOAD_RESULT (\{.*\})$")
+LOAD_BUDGET = REPO / "tools" / "load_budget.json"
+
+
+def _load_result(r: dict[str, StepResult]) -> dict[str, Any] | None:
+    return _last_json(r[_LOAD].output, _LOAD_LINE)
+
+
+def _load(r: dict[str, StepResult]) -> tuple[bool, str]:
+    found = _load_result(r)
+    if found is None:
+        return False, "no LOAD_RESULT line from the load test"
+    budget = json.loads(LOAD_BUDGET.read_text(encoding="utf-8")) if LOAD_BUDGET.exists() else {}
+    ops = found.get("operations", {})
+    slowest = max(ops.items(), key=lambda kv: kv[1]["p95"], default=("none", {"p95": 0}))
+    ok = (
+        found.get("people") == 10_000
+        and found.get("server_errors") == 0
+        and found.get("transport_errors") == 0
+        and found.get("busy_without_retry_after") == 0
+        and not found.get("over_budget")
+        and bool(budget)
+        and set(budget) - {"_about"} <= set(ops)
+    )
+    return ok, (
+        f"{found.get('people')} people, {found.get('clients')} clients, {found.get('requests')} requests in "
+        f"{found.get('seconds')} s ({found.get('throughput_rps')}/s): {found.get('server_errors')} server errors, "
+        f"{found.get('busy')} busy answers ({found.get('busy_without_retry_after')} without Retry-After); the slowest "
+        f"p95 {slowest[0]} {slowest[1]['p95']} ms; over budget: {found.get('over_budget') or 'none'}"
+    )
+
+
+def _load_chain(r: dict[str, StepResult]) -> tuple[bool, str]:
+    found = _load_result(r)
+    chain = (found or {}).get("chain", {})
+    return bool(
+        chain.get("ok")
+    ), f"{chain.get('events')} events verified after the load test, head {chain.get('head_seq')}"
+
+
+_12A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The load test at 10,000 people: no 500s, every 503 carries Retry-After, and each operation's p95 is within "
+        "the budget set from the first baseline (tools/load_budget.json)",
+        _load,
+    ),
+    (
+        "Each new index serves its query, shown by the planner (sequential scans priced out); who holds a role reads "
+        "its entity's assignments only, on 20,000 seeded",
+        lambda _: _tests("app", "test_scale_indexes::", at_least=34),
+    ),
+    (
+        "Backpressure: an exhausted pool answers 503 with Retry-After within its wait, a busy or unreachable read path "
+        "anywhere answers the same, the warehouse waits for a slot and not the statement's timeout, and the handlers' "
+        "threads are a setting",
+        lambda _: _combine(
+            _tests("app", "test_backpressure::", at_least=5),
+            _tests("platform", "test_a_busy_warehouse_answers_after_its_slot_wait_not_the_statements_timeout"),
+            _tests("app", "test_one_workbook_is_read_at_a_time"),
+        ),
+    ),
+    (
+        "An install is sized within Lakebase's documented limits: its range, its app's size and instances, and pools "
+        "that fit the connections Lakebase accepts",
+        lambda _: _tests("unit", "test_databricks_sizing::", at_least=26),
+    ),
+    (
+        "The scheduler's work grows with what is due, not with history: a tick's statements are the same for one "
+        "waiting journal or five, only the latest reminder is written, a made recurring journal costs no rate lookup; "
+        "the purges loop until done and take only what is past its retention",
+        lambda _: _combine(
+            _tests(
+                "app",
+                "test_a_ticks_statements_do_not_grow_with_what_waits",
+                "test_reminders_and_escalation",
+                "test_an_auto_approved_recurring_journal_converts_when_its_rate_is_published",
+                at_least=3,
+            ),
+            _tests("app", "test_housekeeping::", at_least=3),
+        ),
+    ),
+    (
+        "Every list is paged or bounded by its parent (the route inventory), pages hold their order and their cursors "
+        "only their own list and person, and the UI pages them",
+        lambda r: _combine(
+            _tests("app", "test_every_list_is_paged_or_bounded_by_its_parent"),
+            _tests("app", "test_paging::", at_least=9),
+            _vitest(r, at_least=45),
+        ),
+    ),
+    (
+        "The audit chain verifies after the load test, and the chain function's hashes equal the Python verifier's, "
+        "appended in one statement",
+        lambda r: _combine(
+            _load_chain(r),
+            _tests(
+                "app",
+                "test_the_pieces_around_the_time_and_position_are_the_records_canonical_json",
+                "test_a_commit_appends_its_events_in_one_statement",
+                "test_payloads_round_trip_exactly",
+                at_least=5,
+            ),
+        ),
+    ),
+]
+
+
+def _12a_steps(stage: str) -> list[tuple[str, list[str], int]]:
+    """Every 11d step, and the load test on the stack after the browser suite (inside the stack's phase)."""
+    steps: list[tuple[str, list[str], int]] = []
+    for step in [
+        *_10c_steps(stage),
+        (_DEV_INSTALL, ["bash", "tools/clean_install_check.sh", "test"], 0),
+        (_DEV_DRILL, [*RUN, "python", "tools/databricks_drill.py", "run"], 0),
+    ]:
+        steps.append(step)
+        if step[0] == _UI_BROWSERS:
+            steps.append((_LOAD, ["make", "load-test"], 0))
+    return steps
+
+
+def _gate_12a() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (11d): {name}", check)
+        for name, check in GATES["11d"].criteria
+    ]
+    return Gate(
+        number="12a",
+        title="Stage 12a: one install for 10,000 people",
+        steps=_12a_steps("12a"),
+        criteria=[*_12A_CRITERIA, *regression],
+    )
+
+
+GATES["12a"] = _gate_12a()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

@@ -165,6 +165,18 @@ down: ## Stop the local stack, keeping its data volumes
 down-v: ## Stop the local stack and delete its data volumes
 	$(STACK) --profile ha --profile faults down -v
 
+LOAD_ARGS ?=
+PSQL := $(STACK) exec -T postgres sh -c 'psql -X -q -U "$$POSTGRES_USER" -d close -v ON_ERROR_STOP=1 -c "$$0"'
+
+load-test: ## Stage 12a: a close's mix for 10,000 people from beside the app on the stack's network (make up first)
+	$(RUN) python tools/ui_sample_data.py
+	$(PSQL) "CREATE EXTENSION IF NOT EXISTS pg_stat_statements; SELECT pg_stat_statements_reset()" >/dev/null
+	docker run --rm --network close_backend -v "$(CURDIR)/tools:/load:ro" --entrypoint python close-app:local \
+	  /load/load_test.py --base http://app:8000 --budget /load/load_budget.json $(LOAD_ARGS)
+	$(PSQL) "SELECT calls, round(total_exec_time) AS total_ms, round(mean_exec_time::numeric, 2) AS mean_ms, \
+	  rows, left(regexp_replace(query, '\s+', ' ', 'g'), 150) AS query FROM pg_stat_statements \
+	  ORDER BY total_exec_time DESC LIMIT 15"
+
 smoke: ## One smoke run through devproxy as alice (make up first)
 	$(RUN) python tools/stack_smoke.py
 
@@ -244,6 +256,9 @@ gate-11c: ## Stage 11c: every 11b step as regression + a restore drill on the de
 
 gate-11d: ## Stage 11d: every 11c step as regression + personal data tokenized where it lands, revealed on request
 	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 11d
+
+gate-12a: ## Stage 12a: every 11d step as regression + one install for 10,000 people (indexes, backpressure, the load test)
+	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 12a
 
 GATES ?=
 gates: ## Several gates sharing one run of the last one's steps, a report each: make gates GATES="8c1 8c2 10b 10c"
