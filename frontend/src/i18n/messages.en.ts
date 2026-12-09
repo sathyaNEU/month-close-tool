@@ -87,6 +87,8 @@ export const en = {
   "periods.col.status": "Status",
   "periods.col.changed": "Last change",
   "periods.col.actions": "Actions",
+  "periods.col.evidence": "Evidence",
+  "periods.evidence": "Evidence pack",
   "periods.openNext": "Open {period}",
   "periods.move.soft-close": "Soft close",
   "periods.move.close": "Close",

@@ -1,0 +1,206 @@
+"""The period's evidence pack (Stage 11a, ADR-0024): one ZIP an auditor can take away for an entity and period.
+
+- **The system of record, as it is.** Every file is rows of the app's own tables for the entity and period, read in
+  one ``REPEATABLE READ`` transaction, so the files agree with each other. Nothing in a pack is computed anew.
+- **CSV, readable anywhere.** One file per table, its columns as stored; JSON values as canonical JSON, timestamps in
+  ISO 8601, amounts in minor units as integers.
+- **A manifest** (``manifest.json``, canonical JSON): the entity and period, who generated the pack and when, every
+  file's row count and SHA-256, and the audit chain's head at the moment of reading, so a later reader can check the
+  pack against the chain.
+- **Who held access.** Every role assignment in the entity, or global, active at any time from the period's first
+  day to the pack's generation, with its grant and revoke times.
+- **The audit events** naming the entity, from the period's first day to the pack's generation (the close of a
+  period happens after it ends), with their sequence numbers and hashes.
+
+Generating a pack is itself audited (``evidence.pack``), with the ZIP's SHA-256, in a transaction of its own after
+the read: the pack's manifest shows the chain's head as it read it, before its own event.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import uuid
+import zipfile
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Any, Final
+
+from sqlalchemy import Connection, Engine, text
+
+from close_app import audit
+from close_contracts.canonical_json import canonical_json
+
+PACK_VERSION: Final = 1
+# (file, query): each query reads one table for the entity and period, in a stable order.
+TABLES: Final[tuple[tuple[str, str], ...]] = (
+    ("period.csv", "SELECT * FROM accounting_periods WHERE entity_id = :e AND period = :p"),
+    ("journals.csv", "SELECT * FROM journals WHERE entity_id = :e AND period = :p ORDER BY number"),
+    (
+        "journal_lines.csv",
+        "SELECT * FROM journal_lines WHERE journal_id IN "
+        "(SELECT journal_id FROM journals WHERE entity_id = :e AND period = :p) ORDER BY journal_id, revision, line_no",
+    ),
+    (
+        "journal_approvals.csv",
+        "SELECT * FROM journal_approvals WHERE journal_id IN "
+        "(SELECT journal_id FROM journals WHERE entity_id = :e AND period = :p) ORDER BY journal_id, submission, level",
+    ),
+    (
+        "journal_history.csv",
+        "SELECT * FROM journal_history WHERE journal_id IN "
+        "(SELECT journal_id FROM journals WHERE entity_id = :e AND period = :p) ORDER BY at, history_id",
+    ),
+    ("reconciliations.csv", "SELECT * FROM reconciliations WHERE entity_id = :e AND period = :p ORDER BY profile_id"),
+    (
+        "reconciliation_items.csv",
+        "SELECT * FROM reconciliation_items WHERE entity_id = :e AND period = :p ORDER BY profile_id, item_id",
+    ),
+    (
+        "reconciliation_events.csv",
+        "SELECT * FROM reconciliation_events WHERE entity_id = :e AND period = :p ORDER BY at, event_id",
+    ),
+    ("close_checklist.csv", "SELECT * FROM close_checklists WHERE entity_id = :e AND period = :p"),
+    ("close_tasks.csv", "SELECT * FROM close_tasks WHERE entity_id = :e AND period = :p ORDER BY position"),
+    (
+        "close_task_events.csv",
+        "SELECT * FROM close_task_events WHERE entity_id = :e AND period = :p ORDER BY at, event_id",
+    ),
+    (
+        "flux_explanations.csv",
+        "SELECT * FROM flux_explanations WHERE entity_id = :e AND period = :p ORDER BY account, measure, explained_at",
+    ),
+    ("flux_reviews.csv", "SELECT * FROM flux_reviews WHERE entity_id = :e AND period = :p ORDER BY reviewed_at"),
+    (
+        "erp_trial_balances.csv",
+        "SELECT * FROM erp_trial_balances WHERE entity_id = :e AND period = :p ORDER BY version",
+    ),
+    (
+        "access.csv",
+        "SELECT * FROM role_assignments WHERE scope IN (:e, 'GLOBAL') AND granted_at <= :until "
+        "AND (revoked_at IS NULL OR revoked_at >= :since) ORDER BY scope, user_id, role, granted_at",
+    ),
+    (
+        "audit_events.csv",
+        "SELECT * FROM audit_events WHERE :e = ANY (entity_ids) AND recorded_at >= :since AND recorded_at <= :until "
+        "ORDER BY seq",
+    ),
+)
+_PERIOD: Final = text("SELECT starts_on FROM accounting_periods WHERE entity_id = :e AND period = :p")
+_HEAD: Final = text("SELECT last_seq, last_hash FROM audit_chain_head WHERE id = 1")
+
+
+class PeriodNotFoundError(LookupError):
+    """The entity has no such accounting period."""
+
+
+@dataclass(frozen=True)
+class Pack:
+    filename: str
+    content: bytes
+    sha256: str
+    manifest: Mapping[str, Any]
+
+
+def _cell(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, dict | list):
+        return canonical_json(value).decode("utf-8")
+    if isinstance(value, bytes | memoryview):
+        return bytes(value).hex()
+    if isinstance(value, Decimal | uuid.UUID | int):
+        return str(value)
+    return str(value)
+
+
+def _csv(columns: Sequence[str], rows: Iterable[Sequence[Any]]) -> bytes:
+    out = io.StringIO(newline="")
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(columns)
+    for row in rows:
+        writer.writerow([_cell(v) for v in row])
+    return out.getvalue().encode("utf-8")
+
+
+def read_files(
+    conn: Connection, entity_id: str, period: str, until: datetime
+) -> tuple[dict[str, bytes], dict[str, int]]:
+    """Every file's bytes and row count, read on ``conn`` (one consistent snapshot)."""
+    starts_on = conn.execute(_PERIOD, {"e": entity_id, "p": period}).scalar()
+    if starts_on is None:
+        raise PeriodNotFoundError(f"{entity_id} has no period {period}")
+    since = datetime(starts_on.year, starts_on.month, starts_on.day, tzinfo=UTC)
+    params = {"e": entity_id, "p": period, "since": since, "until": until}
+    files: dict[str, bytes] = {}
+    counts: dict[str, int] = {}
+    for name, sql in TABLES:
+        result = conn.execute(text(sql), params)
+        rows = [tuple(r) for r in result]
+        files[name] = _csv(list(result.keys()), rows)
+        counts[name] = len(rows)
+    return files, counts
+
+
+def build(engine: Engine, entity_id: str, period: str, *, actor: str, request_id: str | None) -> Pack:
+    """Read the pack in one snapshot, then record its generation with the ZIP's SHA-256."""
+    generated_at = datetime.now(tz=UTC)
+    with engine.connect() as conn:
+        conn.execution_options(isolation_level="REPEATABLE READ")  # one snapshot for every file
+        with conn.begin():
+            files, counts = read_files(conn, entity_id, period, generated_at)
+            head = conn.execute(_HEAD).one()
+    manifest: dict[str, Any] = {
+        "pack_version": PACK_VERSION,
+        "entity_id": entity_id,
+        "period": period,
+        "generated_by": actor,
+        "generated_at": generated_at.isoformat(),
+        "audit_head": {"seq": int(head.last_seq), "hash": str(head.last_hash)},
+        "files": {
+            name: {"sha256": hashlib.sha256(body).hexdigest(), "rows": counts[name]}
+            for name, body in sorted(files.items())
+        },
+    }
+    content = _zip({**files, "manifest.json": canonical_json(manifest)})
+    digest = hashlib.sha256(content).hexdigest()
+    with engine.begin() as tx:
+        audit.append(
+            tx,
+            audit.Event(
+                actor,
+                "evidence.pack",
+                entity_ids=(entity_id,),
+                target=f"period:{entity_id}:{period}",
+                payload={"sha256": digest, "files": len(files), "audit_head_seq": manifest["audit_head"]["seq"]},
+            ),
+            request_id,
+        )
+    return Pack(f"evidence-{entity_id}-{period}.zip", content, digest, manifest)
+
+
+def _zip(files: Mapping[str, bytes]) -> bytes:
+    """A ZIP whose bytes depend only on its files: fixed times, sorted names, no extra metadata."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in sorted(files):
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, files[name])
+    return out.getvalue()
+
+
+def manifest_of(content: bytes) -> dict[str, Any]:
+    """A pack's manifest, read back (for the checks, and for anyone verifying a pack)."""
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        parsed: dict[str, Any] = json.loads(archive.read("manifest.json"))
+    return parsed

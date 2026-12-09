@@ -162,6 +162,7 @@ QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need 
     "/api/v1/close/checklists": "entity_id=US01&period=2026-09",
     "/api/v1/flux": "entity_id=US01&period=2026-09",
     RC: "entity_id=US01&period=2026-09",
+    "/api/v1/evidence-packs": "entity_id=US01&period=2026-09",  # Stage 11a
     RC + "/summary": "entity_id=US01&period=2026-09",
     SR: "entity_id=US01",
     "/api/v1/gl/balances": "entity_id=US01&period=2026-09",
@@ -254,6 +255,7 @@ CLOSE_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8b: on an automatic ta
     ("POST", T + ":reopen", in_us01(CONTROLLERS), {"reason": "matrix"}),
     ("POST", T + ":reassign", in_us01(CONTROLLERS), {"reviewer": "matrix-reviewer"}),
     ("GET", "/api/v1/flux", in_us01(READERS), None),
+    ("GET", "/api/v1/evidence-packs", in_us01(EXPORTERS), None),  # Stage 11a: controllers and auditors
     ("POST", "/api/v1/flux/explanations", in_us01(CLOSE_PREPARERS), FLUX_LINE),
     ("POST", "/api/v1/flux/reviews", in_us01(CLOSE_REVIEWERS), {"entity_id": "US01", "period": "2026-09"}),
 ]

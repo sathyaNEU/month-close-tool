@@ -3,6 +3,7 @@
 import {
   Button,
   InlineNotification,
+  Link,
   Modal,
   Table,
   TableBody,
@@ -57,6 +58,7 @@ export function PeriodsPage() {
   }
   const rows = (periods.data?.items ?? []).filter((p) => p.entity_id === entity);
   const manages = workspace.can("period.manage", entity);
+  const exports = workspace.can("evidence.export", entity); // Stage 11a: controllers and auditors
   return (
     <>
       <PageHeader
@@ -79,12 +81,13 @@ export function PeriodsPage() {
                 <TableHeader>{t("periods.col.dates")}</TableHeader>
                 <TableHeader>{t("periods.col.status")}</TableHeader>
                 <TableHeader>{t("periods.col.changed")}</TableHeader>
+                {exports && <TableHeader>{t("periods.col.evidence")}</TableHeader>}
                 {manages && <TableHeader>{t("periods.col.actions")}</TableHeader>}
               </TableRow>
             </TableHead>
             <TableBody>
               {rows.map((p) => (
-                <PeriodRow key={p.period} row={p} manages={manages} />
+                <PeriodRow key={p.period} row={p} manages={manages} exports={exports} />
               ))}
             </TableBody>
           </Table>
@@ -113,7 +116,13 @@ function OpenNext({ entity, latest }: { entity: string; latest: string }) {
   );
 }
 
-function PeriodRow({ row, manages }: { row: Period; manages: boolean }) {
+/** The period's evidence pack, a ZIP the browser saves: a plain link, so a large pack streams to disk. */
+function evidenceHref(row: Period): string {
+  const query = new URLSearchParams({ entity_id: row.entity_id, period: row.period });
+  return `/api/v1/evidence-packs?${query.toString()}`;
+}
+
+function PeriodRow({ row, manages, exports }: { row: Period; manages: boolean; exports: boolean }) {
   const { move } = usePeriodMoves(row.entity_id, row.period);
   const [reopening, setReopening] = useState(false);
   const [reason, setReason] = useState("");
@@ -135,6 +144,14 @@ function PeriodRow({ row, manages }: { row: Period; manages: boolean }) {
           </>
         )}
       </TableCell>
+      {exports && (
+        <TableCell>
+          <Link href={evidenceHref(row)} download={`evidence-${row.entity_id}-${row.period}.zip`}>
+            {t("periods.evidence")}
+            <span className="cds--visually-hidden"> {name}</span>
+          </Link>
+        </TableCell>
+      )}
       {manages && (
         <TableCell>
           <div className="row-actions">

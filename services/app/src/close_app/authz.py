@@ -63,6 +63,7 @@ class Action(StrEnum):
     ERP_EXTRACT = "erp.extract"  # upload the ERP's trial balance for an entity and period (a machine client)
     CLOSE_PREPARE = "close.prepare"  # Stage 8b: prepare close tasks assigned to you, run checks, explain flux
     CLOSE_REVIEW = "close.review"  # review close tasks assigned to you, and sign off the flux review
+    EVIDENCE_EXPORT = "evidence.export"  # Stage 11a: download a period's evidence pack
 
 
 READ_ACTIONS: Final = frozenset(
@@ -73,6 +74,7 @@ READ_ACTIONS: Final = frozenset(
         Action.JOURNAL_READ,
         Action.JOURNAL_EXPORT,
         Action.LEDGER_FEED,
+        Action.EVIDENCE_EXPORT,
     }
 )
 APPROVE_LEVEL: Final = {1: Action.JOURNAL_APPROVE_L1, 2: Action.JOURNAL_APPROVE_L2, 3: Action.JOURNAL_APPROVE_L3}
@@ -102,8 +104,9 @@ POLICY: Final[dict[Role, frozenset[Action]]] = {
         Action.JOURNALING_RUN,
         Action.CLOSE_PREPARE,
         Action.CLOSE_REVIEW,
+        Action.EVIDENCE_EXPORT,
     },
-    Role.AUDITOR: _JOURNALS | {Action.AUDIT_READ, Action.ACCESS_READ, Action.JOURNAL_EXPORT},
+    Role.AUDITOR: _JOURNALS | {Action.AUDIT_READ, Action.ACCESS_READ, Action.JOURNAL_EXPORT, Action.EVIDENCE_EXPORT},
     Role.INTEGRATION_CLIENT: frozenset(
         {Action.CONFIG_READ, Action.SMOKE_RUN, Action.LEDGER_FEED, Action.JOURNAL_CONFIRM, Action.ERP_EXTRACT}
     ),

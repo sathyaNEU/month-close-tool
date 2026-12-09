@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Header, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection
 from starlette.convertors import Convertor, register_url_convertor
@@ -31,7 +31,7 @@ from starlette.convertors import Convertor, register_url_convertor
 from close_app import idempotency
 from close_app.api_models import CheckedTask, Checklist, CloseTask, CloseTaskDetail, Flux, described
 from close_app.authz import Action, access
-from close_app.close import checklists, checks, flux
+from close_app.close import checklists, checks, evidence_pack, flux
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, require
@@ -378,6 +378,34 @@ def reassign_close_task(
 
 
 # ---------------------------------------------------------------------------------------------- flux
+
+
+@router.get(
+    "/evidence-packs",
+    openapi_extra=access(Action.EVIDENCE_EXPORT),
+    name="get_evidence_pack",
+    response_class=Response,
+    responses={200: {"content": {"application/zip": {}}, "description": "The period's evidence pack (a ZIP)"}},
+)
+def get_evidence_pack(request: Request, p: Caller, entity_id: Entity, period: Period) -> Response:
+    """Stage 11a: the period's evidence pack for the entity, one ZIP with its manifest (ADR-0024). Its SHA-256 is in
+    the ``X-Content-SHA256`` header and in the audit event that records its generation."""
+    require(p, Action.EVIDENCE_EXPORT, [entity_id], target=f"period:{entity_id}:{period}")
+    try:
+        pack = evidence_pack.build(
+            _ctx(request).engine, entity_id, period, actor=p.user_id, request_id=request_id_var.get()
+        )
+    except evidence_pack.PeriodNotFoundError as exc:
+        raise Problem(404, "No such period", str(exc)) from None
+    return Response(
+        pack.content,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{pack.filename}"',
+            "Cache-Control": "no-store",
+            "X-Content-SHA256": pack.sha256,
+        },
+    )
 
 
 @router.get("/flux", openapi_extra=access(Action.JOURNAL_READ), name="get_flux", responses=described(Flux))

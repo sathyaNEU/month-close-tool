@@ -38,6 +38,20 @@ test("@smoke the controller sees an entity's periods and the moves each allows",
   }
 });
 
+test("the controller downloads a period's evidence pack, one ZIP", async ({ page }) => {
+  await signIn(page, "dave");
+  await page.goto("/periods");
+  await workIn(page, "US01");
+  const december = page.getByRole("row", { name: /December 2026/ });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    december.getByRole("link", { name: /Evidence pack/ }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("evidence-US01-2026-12.zip");
+  expect(await download.failure()).toBeNull(); // the app's tests hold its files and manifest to the record
+  await expectAccessible(page);
+});
+
 test("@smoke the board shows a period's tasks by status, and a task its history", async ({ page }) => {
   await signIn(page, "alice");
   await page.goto("/close");
