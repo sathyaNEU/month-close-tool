@@ -6,10 +6,11 @@ import { useState } from "react";
 
 import { isApiError } from "../../api/problem";
 import { useChecklist, useChecklistChanges, usePeriods, useTask } from "../../api/queries";
-import type { CloseTask, TaskEvent } from "../../api/types";
+import type { CloseTask, Person, TaskEvent } from "../../api/types";
 import type { TaskVerb } from "../../api/endpoints";
 import { useWorkingContext, useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
+import { PeoplePicker } from "../../components/PeoplePicker";
 import { formatDate, formatDateTime, formatPeriod } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 
@@ -240,6 +241,15 @@ function TaskPanel({ entity, period, taskId, waitsFor, onClose }: {
               </dl>
             </section>
           )}
+          {task.data.status !== "done" && workspace.can("period.manage", entity) && (
+            <Reassign
+              automatic={task.data.kind === "automatic"}
+              busy={move.isPending}
+              onReassign={(body) => {
+                move.mutate({ taskId, verb: "reassign", body });
+              }}
+            />
+          )}
           <section>
             <h3 className="section-title">{t("checklist.history")}</h3>
             <ol className="timeline">
@@ -306,5 +316,36 @@ function TaskPanel({ entity, period, taskId, waitsFor, onClose }: {
         </div>
       )}
     </Modal>
+  );
+}
+
+/** Give a task that isn't done a new preparer (a manual task only), a new reviewer, or both (Stage 9c). The server
+ * checks that each holds the role it needs and that the reviewer isn't the preparer. */
+function Reassign({ automatic, busy, onReassign }: {
+  automatic: boolean;
+  busy: boolean;
+  onReassign: (body: { preparer?: string; reviewer?: string }) => void;
+}) {
+  const [preparer, setPreparer] = useState<Person | null>(null);
+  const [reviewer, setReviewer] = useState<Person | null>(null);
+  return (
+    <section className="reassign">
+      <h3 className="section-title">{t("checklist.reassign")}</h3>
+      {!automatic && <PeoplePicker id="reassign-preparer" label={t("checklist.newPreparer")} onChange={setPreparer} />}
+      <PeoplePicker id="reassign-reviewer" label={t("checklist.newReviewer")} onChange={setReviewer} />
+      <Button
+        kind="tertiary"
+        size="sm"
+        disabled={busy || (preparer === null && reviewer === null)}
+        onClick={() => {
+          onReassign({
+            ...(preparer === null ? {} : { preparer: preparer.user_id }),
+            ...(reviewer === null ? {} : { reviewer: reviewer.user_id }),
+          });
+        }}
+      >
+        {t("checklist.action.reassign")}
+      </Button>
+    </section>
   );
 }

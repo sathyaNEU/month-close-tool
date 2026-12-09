@@ -586,3 +586,62 @@
     color: $text-secondary;
   }
 }
+
+// Stage 9c: governance and administration.
+.spec {
+  max-height: 32rem;
+  overflow: auto;
+  padding: $spacing-05;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.8125rem;
+  background: $layer-01;
+  border: 1px solid $border-subtle;
+
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: -2px;
+  }
+}
+
+.spec-input,
+.spec-input textarea {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.8125rem;
+}
+
+.config-editor {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-05;
+  max-width: 64rem;
+}
+
+.config-issues {
+  li {
+    padding: $spacing-02 0;
+  }
+}
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-05;
+}
+
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-05;
+  align-items: flex-end;
+  margin-bottom: $spacing-05;
+
+  .cds--form-item {
+    flex: 0 1 16rem;
+  }
+}
+
+.verification {
+  > * + * {
+    margin-top: $spacing-05;
+  }
+}

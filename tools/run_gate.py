@@ -2822,6 +2822,71 @@ def _gate_9b() -> Gate:
 GATES["9b"] = _gate_9b()
 
 
+# ---------------------------------------------------------------- Stage 9c: governance and administration
+_9C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A configuration version says what the caller may do to it, by the rules its edit and transitions check (the "
+        "role where it lives; no author approves or activates it), through its whole life cycle",
+        lambda _: _tests("app", "test_a_configuration_version_says_what_each_caller_may_do"),
+    ),
+    (
+        "The audit log pages newest first, and the hash chain is verified a slice at a time from where the last "
+        "stopped, every record and link recomputed: a tamper is found in its slice, and the command line agrees",
+        lambda _: _tests(
+            "app",
+            "test_the_audit_log_pages_newest_first",
+            "test_the_chain_is_verified_a_slice_at_a_time",
+            "test_tampering_as_the_migrator_is_detected",
+            at_least=8,
+        ),
+    ),
+    (
+        "People are found by name, email or id among those the caller may see (everyone for an access "
+        "administrator), with the search's wildcards taken literally",
+        lambda _: _tests("app", "test_people_are_found_by_name_email_or_id_among_those_the_caller_may_see"),
+    ),
+    (
+        "Every governance answer is as described: configurations, roles, users, assignments, delegations, the audit "
+        "log, the verification, and journaling and posting runs",
+        lambda _: _tests(
+            "app",
+            "test_every_governance_answer_is_as_described",
+            "test_delegation",
+            "test_a_run_snapshots_what_it_depends_on_and_its_first_success_pins_the_ledger",
+            "test_a_run_posts_the_approved_journals_and_the_ledger_ties_out",
+            at_least=4,
+        ),
+    ),
+    (
+        "The UI's unit tests, 9c's too: a configuration's changes path by path, records matched by the field that "
+        "names them",
+        lambda r: _vitest(r, at_least=35),
+    ),
+    (
+        "The browser suite on the stack, 9c's flows too: a template through maker-checker by two people and retired, "
+        "a role granted and revoked, a delegation, the audit log verified to its head, and the runs; in Chromium with "
+        "axe on each page, and the smoke flows in Firefox and WebKit too",
+        lambda r: _browsers(r, {"chromium": 30, "firefox": 11, "webkit": 11}),
+    ),
+]
+
+
+def _gate_9c() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (9b): {name}", check)
+        for name, check in GATES["9b"].criteria
+    ]
+    return Gate(
+        number="9c",
+        title="Stage 9c: governance and administration (configurations, access, delegations, the audit log, runs)",
+        steps=_9a_steps("9c"),
+        criteria=[*_9C_CRITERIA, *regression],
+    )
+
+
+GATES["9c"] = _gate_9c()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

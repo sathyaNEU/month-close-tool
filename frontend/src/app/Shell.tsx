@@ -22,7 +22,7 @@ import {
   SkipToContent,
   Theme,
 } from "@carbon/react";
-import { Box, Calendar, Catalog, Home, Repeat, TaskApproved, UserAvatar } from "@carbon/icons-react";
+import { Box, Calendar, Catalog, Home, Repeat, Settings, TaskApproved, UserAvatar, UserFollow } from "@carbon/icons-react";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 
@@ -83,6 +83,10 @@ function Frame() {
   const workspace = useWorkspace();
   const reads = workspace.can("journal.read");
   const exports = workspace.can("journal.export");
+  const delegates = workspace.can("journal.delegate");
+  const configures = workspace.can("config.read");
+  const administers = workspace.can("access.read", "GLOBAL");
+  const audits = workspace.can("audit.read");
   return (
     <HeaderContainer
       render={({ isSideNavExpanded, onClickSideNavExpand }) => (
@@ -134,6 +138,19 @@ function Frame() {
                       <NavMenuItem to="/flux">{t("nav.flux")}</NavMenuItem>
                       <NavMenuItem to="/ledger">{t("nav.ledger")}</NavMenuItem>
                       {exports && <NavMenuItem to="/tie-outs">{t("nav.tieouts")}</NavMenuItem>}
+                      <NavMenuItem to="/runs">{t("nav.runs")}</NavMenuItem>
+                    </SideNavMenu>
+                  )}
+                  {delegates && (
+                    <NavItem to="/delegations" icon={UserFollow}>
+                      {t("nav.delegations")}
+                    </NavItem>
+                  )}
+                  {(configures || administers || audits) && (
+                    <SideNavMenu renderIcon={Settings} title={t("nav.admin")}>
+                      {configures && <NavMenuItem to="/admin/configurations">{t("nav.configurations")}</NavMenuItem>}
+                      {administers && <NavMenuItem to="/admin/access">{t("nav.access")}</NavMenuItem>}
+                      {audits && <NavMenuItem to="/admin/audit">{t("nav.audit")}</NavMenuItem>}
                     </SideNavMenu>
                   )}
                 </SideNavItems>

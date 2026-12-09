@@ -1,12 +1,18 @@
 // The API calls the UI makes (Stage 9a), typed from the OpenAPI document.
 import { request, type Answer } from "./client";
 import type {
+  Assignment,
   Attachment,
+  AuditEventList,
   Balances,
   Batch,
   BatchList,
   BatchStatus,
+  ChainVerification,
   Checklist,
+  ConfigVersion,
+  ConfigVersionSummary,
+  Delegation,
   ErpExtract,
   ErpTieOut,
   CloseTask,
@@ -17,14 +23,18 @@ import type {
   JournalDraft,
   JournalImport,
   JournalImportRecord,
+  JournalingRun,
   JournalList,
   JournalSetup,
   LedgerLines,
   Notification,
   Period,
   Person,
+  PostingRun,
   PostingTieOut,
   RecurringSchedule,
+  RoleInfo,
+  UserRoles,
   RollForward,
   WhoAmI,
 } from "./types";
@@ -187,6 +197,77 @@ export const batchApi = {
         ...(reason === undefined ? {} : { body: { reason } }),
       }),
     ),
+};
+
+// ---------------------------------------------------------------------------------------------- governance (9c)
+
+export type ConfigVerb = "submit" | "approve" | "reject" | "activate" | "retire";
+
+export const governanceApi = {
+  configs: (resource: string, signal?: AbortSignal) =>
+    data(request<{ items: ConfigVersionSummary[] }>(`/api/v1/${resource}`, { signal })),
+  versions: (resource: string, configId: string, signal?: AbortSignal) =>
+    data(request<{ items: ConfigVersionSummary[] }>(`/api/v1/${resource}/${configId}/versions`, { signal })),
+  version: (resource: string, configId: string, version: number, signal?: AbortSignal) =>
+    data(request<ConfigVersion>(`/api/v1/${resource}/${configId}/versions/${String(version)}`, { signal })),
+  /** A new configuration (configId undefined) or its next version: a draft. */
+  draft: (resource: string, configId: string | undefined, body: { effective_from: string; spec: unknown }, key: string) =>
+    data(
+      request<ConfigVersion>(configId === undefined ? `/api/v1/${resource}` : `/api/v1/${resource}/${configId}/versions`, {
+        method: "POST",
+        body,
+        idempotencyKey: key,
+      }),
+    ),
+  edit: (resource: string, v: ConfigVersion, body: { effective_from: string; spec: unknown }) =>
+    data(
+      request<ConfigVersion>(`/api/v1/${resource}/${v.config_id}/versions/${String(v.version)}`, {
+        method: "PUT",
+        body,
+        ifMatch: v.etag,
+      }),
+    ),
+  move: (resource: string, v: ConfigVersion, verb: ConfigVerb, key: string, body?: object) =>
+    data(
+      request<ConfigVersion>(`/api/v1/${resource}/${v.config_id}/versions/${String(v.version)}:${verb}`, {
+        method: "POST",
+        ifMatch: v.etag,
+        idempotencyKey: key,
+        ...(body === undefined ? {} : { body }),
+      }),
+    ),
+  roles: (signal?: AbortSignal) => data(request<{ items: RoleInfo[] }>("/api/v1/roles", { signal })),
+  users: (signal?: AbortSignal) => data(request<{ items: UserRoles[] }>("/api/v1/users", { signal })),
+  assignments: (userId: string | undefined, signal?: AbortSignal) =>
+    data(request<{ items: Assignment[] }>("/api/v1/role-assignments", { query: { user_id: userId }, signal })),
+  grant: (body: { user_id: string; role: string; scope: string }, key: string) =>
+    data(request<Assignment>("/api/v1/role-assignments", { method: "POST", body, idempotencyKey: key })),
+  revoke: (assignmentId: string, key: string) =>
+    data(request<Assignment>(`/api/v1/role-assignments/${assignmentId}:revoke`, { method: "POST", idempotencyKey: key })),
+  searchPeople: (q: string, signal?: AbortSignal) =>
+    data(request<{ items: Person[] }>("/api/v1/people", { query: { q }, signal })),
+  delegations: (signal?: AbortSignal) => data(request<{ items: Delegation[] }>("/api/v1/delegations", { signal })),
+  delegate: (body: { delegate: string; entity_ids: string[]; starts_on: string; ends_on: string }, key: string) =>
+    data(request<Delegation>("/api/v1/delegations", { method: "POST", body, idempotencyKey: key })),
+  undelegate: (delegationId: string, key: string) =>
+    data(request<Delegation>(`/api/v1/delegations/${delegationId}:revoke`, { method: "POST", idempotencyKey: key })),
+  auditEvents: (query: { before?: number; action?: string; actor?: string }, signal?: AbortSignal) =>
+    data(request<AuditEventList>("/api/v1/audit-events", { query: { ...query, limit: 100 }, signal })),
+  verifySlice: (after: number, prev: string | undefined, signal?: AbortSignal) =>
+    data(
+      request<ChainVerification>("/api/v1/audit-chain/verification", {
+        query: { after, ...(prev === undefined ? {} : { prev }) },
+        signal,
+      }),
+    ),
+  journalingRuns: (entityId: string, signal?: AbortSignal) =>
+    data(request<{ items: JournalingRun[] }>("/api/v1/journaling/runs", { query: { entity_id: entityId }, signal })),
+  postingRuns: (entityId: string, signal?: AbortSignal) =>
+    data(request<{ items: PostingRun[] }>("/api/v1/posting/runs", { query: { entity_id: entityId }, signal })),
+  startJournaling: (entityId: string, key: string) =>
+    data(request<JournalingRun>("/api/v1/journaling/runs", { method: "POST", body: { entity_id: entityId }, idempotencyKey: key })),
+  startPosting: (entityId: string, key: string) =>
+    data(request<PostingRun>("/api/v1/posting/runs", { method: "POST", body: { entity_id: entityId }, idempotencyKey: key })),
 };
 
 export const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";

@@ -1,6 +1,6 @@
 # ADR-0022: the enterprise UI
 
-Status: proposed with Stage 9a, extended with Stage 9b. Date: 2026-12-09. Implements the first part of Stage 9 as planned in [stage-9-plan.md](../stages/stage-9-plan.md): the UI's frame, home page, journals, editor and approvals inbox, and what the API adds for them. The plan's decisions stand; this records how they were built and where the build differs.
+Status: proposed with Stage 9a, extended with Stages 9b and 9c. Date: 2026-12-09. Implements the first part of Stage 9 as planned in [stage-9-plan.md](../stages/stage-9-plan.md): the UI's frame, home page, journals, editor and approvals inbox, and what the API adds for them. The plan's decisions stand; this records how they were built and where the build differs.
 
 ## Context
 
@@ -73,3 +73,14 @@ The product is a Databricks App companies install into their own workspace, for 
 
 Consequences of these: the 422 bodies of rejected uploads, the posting tie-out's field names and the batch list's shape changed. The UI and the tests are their only clients so far.
 - **Open for 10d:** the UI's path through the Marketplace install, and whether the Apps proxy's host needs anything from the content security policy.
+
+## Stage 9c: governance and administration
+
+9c adds configurations through maker-checker, roles and assignments, delegations, the audit log with its verification, and the journaling and posting runs ([stage-9c-plan.md](../stages/stage-9c-plan.md)). Decisions 1 to 17 stand. These add to them:
+
+18. **A configuration version lists the caller's allowed actions** (edit, submit, approve, reject, activate, retire), by the rules its edit and transitions check: the role where the configuration lives (`GLOBAL` for a global one, every entity for an entity-scoped one), its status, and separation of duties (no author approves or activates it).
+19. **A specification is edited as JSON, and the server is its validator.** The editor checks only that the text is JSON; the server checks it against its kind's model and the active configuration on save, and its problems are listed by path. Forms per kind can come later; the API doesn't change for them.
+20. **What changed is worked out in the browser, path by path.** Lists of records are matched by the field that names each (an account's code, a template's id), unique within each version, so one added account reads as one addition.
+21. **People are found by the server, within what the caller may see.** `GET /people?q=` searches names, emails and ids, among the people the directory already shows the caller; an access administrator sees everyone who has signed in, so a new colleague with no role can be given one.
+22. **The audit chain is verified a slice at a time.** `GET /audit-chain/verification` checks up to 50,000 events from a position and hash the caller gives, recomputing every record and link, and answers where it stopped; the browser loops to the head and shows progress. Nothing is stored between slices, and the only thing trusted is the caller's own starting point, which an earlier slice gave it. It needs `audit.read` at `GLOBAL`; the command line's whole check runs the same slices.
+23. **The audit log pages newest first** (`before=`), as people read it, beside the oldest-first paging (`after=`) that exports use.
