@@ -35,6 +35,7 @@ test("a personal-data viewer finds a seller's tokens by part of the id and revea
 });
 
 test("a privacy officer erases a bank line's text from the vault", async ({ page }) => {
+  test.setTimeout(300_000); // the erase job runs on the stack's Spark, and the test waits up to 240 s for it
   await signIn(page, "dave");
   await page.goto("/admin/personal-data");
   const search = page.getByRole("region", { name: "Find tokens by value" });

@@ -44,6 +44,7 @@ The gate's report, [stage-12a-report.md](stage-12a-report.md), is the record onc
 | UI | type check, lint, the pager (4) and 41 earlier unit tests; the bundle within its budget |
 | Load test on the stack, the baseline | 10,000 people at the close's peak (one operation each two minutes per person, 83 a second: about 105 requests a second), 48 clients, 180 s: no server error, no 503, every operation's p95 from 27 ms (who am I) to 150 ms (a submission); the audit chain verified after it (16,146 events) |
 | The same, run again against the budget | within it (each p95 about 10% under the baseline's); the chain verified (20,307 events) |
+| Browser suite on the stack (after the load test) | 58 passed, 2 skipped; 2 failed, then passed once their tests were fixed (below), with the access-review test that a rerun on the same stack exposed: 10 of 10 |
 | One instance's capacity (unpaced, the same 48 clients) | about 135 to 150 requests a second for this mix before queueing dominates; a draft's median then 650 ms, most of it waiting for the entity's journal-number counter |
 
 The budget (`tools/load_budget.json`) is 2.5 times each operation's baseline p95: the gate's runs are held to it.
@@ -53,6 +54,12 @@ The budget (`tools/load_budget.json`) is 2.5 times each operation's baseline p95
 - **Granting 10,000 roles as one administrator** ran into the per-person write limit (Stage 11b), as it should. The load test seeds through SQL as the migrator; its API path waits out the 429s.
 - **A journal's number took the counter row's lock twice,** in an insert that did nothing and then an update, each queued behind every other draft of the entity. It is one statement now.
 - **The audit chain's head no longer limits writes:** `audit_append` takes 1 ms at the mean under the load, where the head's lock had cost a busy commit 26 ms of waiting before. The chain stays one chain, as decided.
+
+**Three browser tests that relied on timing,** none of them 12a's, fixed while checking its screens:
+
+- Introducing a colleague (so the people directory knows their name) loaded Home and signed someone else in at once, before Home asked the app who they were. It passed by timing. Now it waits for Home to greet them.
+- The erasure test waited up to 240 s for the erase job inside Playwright's 60 s test timeout. It has 300 s now.
+- The access-review test decided whether to open a review before the list of reviews had loaded. It waits for the list.
 
 **What stays.** A journal's number is still taken when it is created and held until the transaction commits, so an entity's drafts take turns at it. That keeps the numbers gapless; the API's create answer and the audit record carry the number. Unsaturated, a draft holds it for milliseconds: hundreds of drafts a second per entity. A saturated instance holds it longer, so the lever is instances: the installer's `--app-instances`.
 

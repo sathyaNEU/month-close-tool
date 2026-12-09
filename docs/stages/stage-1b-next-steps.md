@@ -1,5 +1,36 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-09, Stage 11 and 12a built; the shared gate run stopped on a full disk)
+
+- **Built since the last checkpoint, each with its summary:**
+  - 11a, evidence packs, access reviews, the change log and the writer check;
+  - 11b, the threat model's controls;
+  - 11c, backup, restore and the drill (its workspace drill passed);
+  - 11d, personal data tokenized where it lands (ADR-0027);
+  - 12a, one install for 10,000 people ([stage-12a-summary.md](stage-12a-summary.md)): indexes, backpressure, sizing at install, a scheduler bounded by what is due, purges that finish, the audit chain appended by one database function, every list paged, and a load test with its baseline and budget.
+- **The shared gate run** (`make gates GATES="9c 8c1 8c2 10b 10c 10d 11a 11b 11c"`, on 45f2752) stopped at step 35 of its stack phase: the disk filled, and the runner could not write a step's log.
+  - Its finished steps are recorded, so `GATE_RESUME=1` reuses them. The resume starts the stack phase over, with its cold bring-up.
+- **The disk.** This cloud machine's allowance is about 69 GB, and Docker's build cache holds 40 GB of it, 30 GB unreferenced.
+  - Each gate's cold bring-up rebuilds the project's images with `--no-cache`, so every run adds several GB.
+  - Rule 12 keeps the build cache unpruned, so a gate run no longer fits (5.6 GB free). Whether the rule holds in a cloud session is the owner's call.
+- **Checked on the stack with 12a's code:**
+  - the load test: 10,000 people at the close's peak, no errors, the chain verified;
+  - the generator through the stack (the medium profile in 249 s);
+  - the browser suite, with three tests that relied on timing fixed: all pass (the 12a summary has the details).
+- **Waiting for you:**
+  - the build cache, above;
+  - `X-Forwarded-User`'s format;
+  - a second, clean workspace;
+  - a Marketplace provider profile and the app's security review;
+  - workload identity federation for CI/CD;
+  - 11d's personal columns and who holds the PII roles;
+  - 12a's production sizing and the reminders' retention;
+  - 12b and 12c's inputs: BlackLine's exports, real data and the people.
+- **Next,** once the disk has room:
+  1. resume the shared run;
+  2. redeploy `close-dev` with 11d's and 12a's code (the personal-data key's scope, migrations 0014 to 0018);
+  3. run gates 11d and 12a.
+
 ## Progress checkpoint (2026-12-09, gate 9c ran; 8c, 10b, 10c and 10d built; their gates and 9c's rerun share one run)
 
 - **Gate 9c** ran on 7f3ade2 in 164 minutes ([stage-9c-report.md](stage-9c-report.md)): 41 of 42 steps passed, and 156 of 159 criteria. Its last step started `close-dev`, checked it and stopped it again.

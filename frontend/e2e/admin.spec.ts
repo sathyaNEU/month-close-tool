@@ -1,7 +1,7 @@
 // Governance and administration (Stage 9c): a configuration through maker-checker by two people, roles granted and
 // revoked, a delegation, the audit log with the chain's verification, and the runs. Each test leaves the stack as
 // other tests read it: the template it adds is retired, the role revoked, the delegation ended.
-import { apiAs, expect, expectAccessible, signIn, test, unique } from "./kit";
+import { apiAs, expect, expectAccessible, introduce, signIn, test, unique } from "./kit";
 
 test("a template goes from draft to active and is retired, with two people", async ({ page, request }) => {
   test.setTimeout(120_000);
@@ -50,8 +50,7 @@ test("a template goes from draft to active and is retired, with two people", asy
 });
 
 test("an administrator grants a role to a colleague found by name, and revokes it", async ({ page }) => {
-  await signIn(page, "bob"); // so the directory knows bob's name
-  await page.goto("/");
+  await introduce(page, "bob"); // so the directory knows bob's name
   await signIn(page, "dave");
   await page.goto("/admin/access");
   await expect(page.getByRole("heading", { level: 1, name: "Roles and access" })).toBeVisible();
@@ -74,11 +73,12 @@ test("an administrator grants a role to a colleague found by name, and revokes i
 test("an administrator opens an access review, and US01's controller keeps a colleague's role, never their own", async ({
   page,
 }) => {
-  await signIn(page, "alice"); // so the directory knows alice's name
-  await page.goto("/");
+  await introduce(page, "alice"); // so the directory knows alice's name
   await signIn(page, "dave"); // a platform administrator, and US01's controller
   await page.goto("/admin/access-reviews");
   await expect(page.getByRole("heading", { level: 1, name: "Access reviews" })).toBeVisible();
+  // the list first: whether a review is open already decides whether there is a button to open one
+  await expect(page.getByRole("table", { name: "Access reviews" }).or(page.getByText("No access review yet."))).toBeVisible();
   const open = page.getByRole("button", { name: "Open a review" });
   if (await open.isVisible()) {
     await open.click();
@@ -103,8 +103,7 @@ test("an administrator opens an access review, and US01's controller keeps a col
 });
 
 test("an approver delegates next year's approvals and ends the delegation", async ({ page }) => {
-  await signIn(page, "alice"); // so the directory knows alice's name
-  await page.goto("/");
+  await introduce(page, "alice"); // so the directory knows alice's name
   await signIn(page, "erin");
   await page.goto("/delegations");
   await expect(page.getByRole("heading", { level: 1, name: "Delegations" })).toBeVisible();

@@ -10,6 +10,15 @@ export async function signIn(page: Page, user: DevUser): Promise<void> {
   await page.goto(`/__dev/login/${user}`);
 }
 
+/** Sign in as a dev user and wait for Home to greet them, so the people directory has their name: the greeting
+ * needs the app's answer to who they are, which is what records them. A test that only loaded the page could sign
+ * someone else in before that request went out. */
+export async function introduce(page: Page, user: DevUser): Promise<void> {
+  await signIn(page, user);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: new RegExp(`^Welcome, ${user}$`) })).toBeVisible();
+}
+
 /** The API as a dev user, for setting up what a test needs. */
 export async function apiAs(request: APIRequestContext, user: DevUser): Promise<APIRequestContext> {
   const response = await request.get(`/__dev/login/${user}`);
