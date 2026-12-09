@@ -1,6 +1,15 @@
 # Where we are, and what happens next (resume note)
 
-## Progress checkpoint (2026-12-09, 10a signed off; Stage 9a, the UI's first part, built; its gate is running)
+## Progress checkpoint (2026-12-09, Stage 9a's gate ran; 9b built, its gate next; 9c's API side built)
+
+- **Gate 9a** ran on 56804bc ([stage-9a-report.md](stage-9a-report.md)): 142 of 144 criteria passed in 165 minutes. The two that failed are fixed for gate 9b ([stage-9a-summary.md](stage-9a-summary.md), "The gate's result"): gitleaks read four lines of the generated OpenAPI document as credentials, and Spark Connect's memory peak crossed 85% of its container by a few MiB. Its last step started `close-dev`, checked it and stopped it again.
+- **CI on the 9a push** failed its security job on the same four gitleaks lines; `.gitleaks.toml` fixes both. The end-to-end workflow, with the browser suite, passed on GitHub.
+- **Stage 9b is built** ([stage-9b-summary.md](stage-9b-summary.md), ADR-0022's "Stage 9b" section): periods, the checklist board, flux, the ledger, journal imports, batches, the tie-outs and recurring journals. Gate 9b (`make gate-9b`, 42 steps, 153 criteria) reruns every 9a step and adds 9b's criteria.
+- **Stage 9c** (governance and administration) is being built beside the gate, on its own branch, and joins this one with its own gate.
+- **Working in two checkouts.** While a gate runs in the main tree, the next part is built in a git worktree beside it, on its own branch. `CLOSE_TEST_PG_PORT` points the app tests at a second Postgres, so they don't touch the gate's test database (`docker run ... -p 127.0.0.1:55433:5432 postgres:17.11` with the same init scripts).
+- **Next:** gate 9b; 9c's screens and gate 9c; then 8c, 10b to 10d, and Stages 11 and 12.
+
+## Progress checkpoint (2026-12-09, 10a signed off; Stage 9a, the UI's first part, built)
 
 - **The owner's decisions on 2026-12-09** ([stage-10a-signoff.md](stage-10a-signoff.md)):
   - 10a is signed off, and ADR-0021 is accepted.

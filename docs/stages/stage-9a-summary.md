@@ -38,6 +38,13 @@ The first part of the enterprise UI ([stage-9-plan.md](stage-9-plan.md)), built 
 | Size | The shell's JavaScript is 149 KiB gzipped (budget 250); the largest page, the editor, is 24 KiB |
 | Security | npm audit: no advisories in 434 packages; install scripts off; no CDN; CSP `default-src 'none'` with only `'self'` allowed |
 
+## The gate's result
+
+Gate 9a ran every step on 56804bc ([stage-9a-report.md](stage-9a-report.md)) and failed two regression criteria, both fixed for gate 9b, which runs every 9a step again:
+
+1. **Security: gitleaks reported four "leaks".** They are lines of the generated OpenAPI document, `"x-close-access": "journal.approve.l1"` and the like: gitleaks's generic-api-key rule reads the key's "access" and the dotted value as a credential. CI's security job failed on them too. `.gitleaks.toml` now keeps gitleaks's default rules and allows only such lines; a planted token is still reported, under that key or any other.
+2. **Spark Connect's memory headroom: 1,744 of 2,048 MiB (85.2%), against at most 85%.** The peak has drifted between 1,644 and 1,744 MiB across gates, so this run crossed the line by a few MiB. Its JVM's own caps (1 GiB heap, 256 MiB direct memory, 256 MiB metaspace, 128 MiB code cache) and native overhead allow about 1.9 GiB, which a 2 GiB container can't hold with 15% to spare. The container now has 2,304 MiB, sized from those caps; the stack's sum of peaks (7.80 GiB in this run) stays inside its 8.5 GiB budget.
+
 ## Found and fixed while building
 
 1. **Idempotency keys needed a secure origin.**
