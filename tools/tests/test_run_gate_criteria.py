@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import json
+from pathlib import Path
 
 import pytest
 
@@ -23,3 +25,18 @@ def test_a_warning_after_the_document_is_left_out() -> None:
 def test_no_document_first_is_not_valid_json(output: str) -> None:
     with pytest.raises(json.JSONDecodeError):
         json_document(output)
+
+
+def test_no_criterion_names_its_tests_by_a_file_path() -> None:
+    """A JUnit report names a test ``package.module::name``, so a pattern written as a file path (``test_x.py::``)
+    matches nothing. Gate 9b failed one criterion that way, with every one of its tests passing."""
+    source = (Path(__file__).parents[1] / "run_gate.py").read_text(encoding="utf-8")
+    patterns = [
+        arg.value
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_tests"
+        for arg in node.args[1:]
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+    ]
+    assert len(patterns) > 100  # the scan finds the criteria's patterns
+    assert [p for p in patterns if ".py" in p or "/" in p] == []

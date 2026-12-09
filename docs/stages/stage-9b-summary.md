@@ -36,6 +36,12 @@ The gate's report, [stage-9b-report.md](stage-9b-report.md), is the record. Befo
 | App tests | 6 new tests, and checks added to existing ones: every described answer of the close, the ledger, imports, batches, the tie-outs and the schedule is checked against its model |
 | Size | The shell's JavaScript is 157 KiB gzipped (budget 250); 15 pages load on demand, the largest (the editor) 22 KiB |
 
+## The gate's result
+
+Gate 9b ran every step on a4fee68 in 168 minutes ([stage-9b-report.md](stage-9b-report.md)). All 42 steps passed, and 152 of its 153 criteria. Its last step started `close-dev`, checked it and stopped it again.
+
+The one that failed was the gate's own mistake, not the app's: **"The close's answers are described and checked against real ones"** found 2 of its tests, where it needs at least 20. It named two test modules by their file paths (`test_close.py::`), and a JUnit report names a test `services.app.tests.test_close::...`, so those patterns matched nothing. Every test it means passed in the run. With the patterns fixed, the same criterion evaluated against this run's own JUnit report passes, 21 of 21. A tools test now refuses any criterion that names its tests by a file path. Gate 9c runs every 9b criterion again, this one included.
+
 ## Found and fixed while building
 
 1. **Two kinds of rejected upload weren't proper problem documents.**

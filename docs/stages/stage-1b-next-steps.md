@@ -1,5 +1,15 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-09, gate 9b ran; 9c joins next, then 8c and 10b)
+
+- **Gate 9b** ran on a4fee68 in 168 minutes ([stage-9b-report.md](stage-9b-report.md)): all 42 steps passed, and 152 of 153 criteria. Its last step started `close-dev`, checked it and stopped it again.
+  - The one that failed was the gate's own pattern: it named two test modules by their file paths, which a JUnit report never matches, so it found 2 of the 20 tests it needs. Every test it means passed. With the patterns fixed, the criterion evaluated against the run's own report passes, 21 of 21 ([stage-9b-summary.md](stage-9b-summary.md), "The gate's result").
+  - A tools test now refuses such patterns. Gate 9c runs every 9b criterion again.
+- **Stage 9c** (governance and administration) is built on branch `ui-9c` and joins this branch now; gate 9c runs next.
+- **Stage 8c** (account reconciliations, then the supporting-balances job) is built on top of 9c: 8c-1 with ADR-0023, and 8c-2. Gates 8c-1 and 8c-2 follow gate 9c.
+- **Stage 10b** (the engine on serverless jobs and Unity Catalog) is being checked on the dev workspace: the catalog `close_dev`, the engine's serverless jobs, the app's job resources and the jobs' Lakebase login are in place. Its summary lists what the workspace found. Gate 10b follows gate 8c-2.
+- **Next:** gate 9c; gates 8c-1 and 8c-2; 10b's gate; then 10c, 10d, and Stages 11 and 12.
+
 ## Progress checkpoint (2026-12-09, Stage 9a's gate ran; 9b built, its gate next; 9c's API side built)
 
 - **Gate 9a** ran on 56804bc ([stage-9a-report.md](stage-9a-report.md)): 142 of 144 criteria passed in 165 minutes. The two that failed are fixed for gate 9b ([stage-9a-summary.md](stage-9a-summary.md), "The gate's result"): gitleaks read four lines of the generated OpenAPI document as credentials, and Spark Connect's memory peak crossed 85% of its container by a few MiB. Its last step started `close-dev`, checked it and stopped it again.
