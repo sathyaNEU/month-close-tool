@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from apptestkit import publish_manifest, run_to, start, token_of, who
 from fastapi.testclient import TestClient
+from pydantic import SecretStr, ValidationError
 from querykit import dataset
 
 from close_app.context import AppContext, build_context
@@ -20,6 +21,7 @@ from close_platform.compute.fake import FakeComputeBackend
 from close_platform.outbox import Relay
 from close_platform.query import QueryBusyError, QueryTimeoutError
 from close_platform.query.reference import ReferenceBackend
+from close_platform.query.warehouse import WarehouseCalendars, WarehouseRates
 
 pytestmark = pytest.mark.pg
 
@@ -186,3 +188,22 @@ def test_without_a_read_path_results_are_503(
     with TestClient(create_app(context=ctx)) as client:
         run_id = run_to(client, relay, ctx, fake, JobStatus.SUCCEEDED)
         assert get(client, f"/api/v1/smoke/runs/{run_id}/totals", "alice").status_code == 503
+
+
+def test_on_databricks_the_read_path_is_a_sql_warehouse(
+    engine: Any, settings: Settings, fake: FakeComputeBackend
+) -> None:
+    """Stage 10c: with CLOSE_SQL_WAREHOUSE_ID the app reads through the warehouse, under the catalog's names. The
+    client is built on first use, so building the context reaches nothing."""
+    key = SecretStr("k" * 32)
+    on_databricks = settings.model_copy(
+        update={"sql_warehouse_id": "abc123", "lake_root": "uc://close_dev", "cursor_secret": key}
+    )
+    ctx = build_context(on_databricks, engine=engine, compute=fake)
+    assert isinstance(ctx.rates, WarehouseRates)
+    assert isinstance(ctx.calendars, WarehouseCalendars)
+    assert [name for name, _ in ctx.readiness][-1] == "sql_warehouse"
+    with pytest.raises(ValidationError, match="not both"):
+        Settings(sql_warehouse_id="abc123", spark_remote="sc://spark:15002", cursor_secret=key)
+    with pytest.raises(ValidationError, match="required with a read path"):
+        Settings(sql_warehouse_id="abc123")

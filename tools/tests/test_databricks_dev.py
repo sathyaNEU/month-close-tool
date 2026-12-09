@@ -7,19 +7,25 @@ import json
 import tomllib
 from pathlib import Path
 
+import yaml
+
 from tools.build_dist import databricks_pyproject
 from tools.databricks_dev import (
     APP_JOBS,
+    CURSOR_RESOURCE,
     JOB_RESULT_PREFIX,
     RESULT_PREFIX,
+    WAREHOUSE_RESOURCE,
     engine_jobs,
     job_dependencies,
     job_result,
     migrate_parameters,
+    read_path_resources,
     render_app_yaml,
     run_parameters,
     serverless_job,
     setup_result,
+    table_resource,
 )
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "services" / "app" / "app.databricks.yaml"
@@ -132,3 +138,33 @@ def test_a_check_runs_on_its_own_lease_and_reads_one_result_line() -> None:
     assert params["requested_at"].endswith("+00:00")
     assert job_result(f"noise\n{JOB_RESULT_PREFIX}{json.dumps({'ok': True})}\n") == {"ok": True}
     assert job_result("no result") is None
+
+
+def test_the_app_reads_through_its_warehouse_with_its_cursor_key_from_their_resources() -> None:
+    """Stage 10c: two more entries from resources, and the template stays YAML of its own."""
+    rendered = render_app_yaml(
+        TEMPLATE.read_text(), env="dev", lakebase_endpoint=ENDPOINT, bootstrap_admin_email="a@b",
+        lake_root="uc://close_dev", jobs=APP_JOBS, read_path=True,
+    )  # fmt: skip
+    env = {e["name"]: e for e in yaml.safe_load(rendered)["env"]}
+    assert env["CLOSE_SQL_WAREHOUSE_ID"] == {"name": "CLOSE_SQL_WAREHOUSE_ID", "valueFrom": WAREHOUSE_RESOURCE}
+    assert env["CLOSE_CURSOR_SECRET"] == {"name": "CLOSE_CURSOR_SECRET", "valueFrom": CURSOR_RESOURCE}
+    assert "value" not in env["CLOSE_CURSOR_SECRET"]  # the key is never in the file
+    assert yaml.safe_load(TEMPLATE.read_text())["command"] == ["python", "-m", "close_app"]
+
+
+def test_the_app_may_use_its_warehouse_read_its_key_and_select_the_tables_it_serves_and_nothing_else() -> None:
+    from close_platform.query.warehouse import READ_TABLES
+
+    resources = read_path_resources("close-dev", "close_dev", "abc123")
+    by_name = {r.name: r for r in resources}
+    assert by_name[WAREHOUSE_RESOURCE].sql_warehouse.id == "abc123"
+    assert by_name[WAREHOUSE_RESOURCE].sql_warehouse.permission.value == "CAN_USE"
+    secret = by_name[CURSOR_RESOURCE].secret
+    assert (secret.scope, secret.key, secret.permission.value) == ("close-dev", "cursor-secret", "READ")
+    tables = [r.uc_securable for r in resources if r.uc_securable is not None]
+    assert sorted(t.securable_full_name for t in tables) == sorted(f"close_dev.{t.key}" for t in READ_TABLES)
+    assert {(t.securable_type.value, t.permission.value) for t in tables} == {("TABLE", "SELECT")}  # never MODIFY
+    assert "close_dev.ref.fx_rates" in {t.securable_full_name for t in tables}
+    assert table_resource(READ_TABLES[0]).startswith("table-")
+    assert len(by_name) == len(resources)  # every resource name is its own

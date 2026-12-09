@@ -100,3 +100,25 @@ Facts from the workspace and the documentation (pages dated September to Novembe
 - **Who the jobs run as.** In dev they run as the deploying user. A customer install needs a service principal for them, with the reader role, and that is 10d's.
 - **The checks' own leases.** The gate's checks start the jobs with their own `verify:` leases and tokens from the clock, so they never fence out the app's own runs.
 - **The check writes the dev install's sample ledger.** Its first journaling run writes and pins US01's sample ledger, as the app's first run would, and later checks write nothing. An installer's check on a customer's workspace (10d) must not write their ledger: it needs a dry run or an entity of its own.
+
+## Stage 10c: the read path on a SQL warehouse
+
+**Context.** A Databricks App has no Spark Connect server, so after 10b the app's read path answered 503 on Databricks: the GL, the close's balances, the tie-outs, FX rates and business calendars. ADR-0009 left the production read backend to a differential test against a real workspace; its renderer already wrote parameterised SQL for a warehouse ([stage-10-plan.md](../stages/stage-10-plan.md), "10c decisions").
+
+**Decision.**
+- **The warehouse backend.** `close_platform.query.warehouse` runs the query engine's resolved plans as the renderer's SQL through the Databricks SDK's Statement Execution API. No new package.
+  - Every caller value is a named, typed parameter (`BIGINT`, `STRING`, `DATE`). The text holds only the resolver's identifiers and the pinned version.
+  - Rows are typed by the result's own schema. A column type the read path doesn't read (a float, a map, a binary) fails the query.
+  - `DESCRIBE HISTORY` on the Unity Catalog name gives the paging session's version, and each page reads `VERSION AS OF` it.
+  - Four statements at a time per app instance. The warehouse cancels a statement at its timeout (a 504). Throttled, starting or unreachable is a 503 to retry; a missing permission is not retried.
+- **Rates and calendars** go through the same warehouse with fixed statements at pinned versions. The rate keys travel as one JSON parameter joined in SQL, so no key is ever text.
+- **The app's configuration.** `CLOSE_SQL_WAREHOUSE_ID` picks the warehouse read path, and is refused together with `CLOSE_SPARK_REMOTE`. Its value comes from a `sql_warehouse` resource (`CAN_USE`). The cursor key comes from a `secret` resource, in a scope named after the app, created once by the deploy script and never written anywhere else.
+- **What the app may read** is visible in its resources: `SELECT` on each table the read path serves (the five queryable tables, `ref.fx_rates`, `ref.calendars`, `ref.entities`), and `USE CATALOG` and `USE SCHEMA` from the grants API. It holds nothing it could write with.
+- **Readiness** asks only whether the warehouse exists and the app may use it, so a probe never starts it.
+- **The differential test** runs on the dev workspace: Gate 1b's generated specs (300) on the warehouse, against a table of the test kit's dataset (`ops.read_path_check`), each compared with the reference evaluator; the rate and calendar lookups against their tables read whole; and the app's effective grants.
+
+**Consequences.**
+- **Four executors of one semantics**: the DataFrame backend over Spark Connect (locally), the rendered SQL on a warehouse (on Databricks), the same SQL on plain Spark (Gate 1b), and the reference evaluator, which is the oracle for all of them.
+- **A cold warehouse delays the first read.** A stopped serverless warehouse starts on the first statement. In the check, the first three statements from a stopped warehouse took 19.5 seconds together, inside the read path's 30-second timeout per statement. It stops again when idle.
+- **`LIMIT` takes only an `INT`.** The differential test's first run found it: the page size was sent as a `BIGINT`. An integer that fits in 32 bits is now sent as an `INT`, and a larger one as a `BIGINT`; a `BIGINT` column compares the same with either.
+- **Deploys keep what each part set up.** `engine` keeps the read path when it redeploys, and 10a's `deploy` refuses an app that runs the engine's jobs, which it would have reset. 10d's installer replaces them with one install command.

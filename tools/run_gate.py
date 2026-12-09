@@ -3187,6 +3187,99 @@ def _gate_10b() -> Gate:
 
 GATES["10b"] = _gate_10b()
 
+_DEV_READ_PATH = "dev workspace: the read path on the SQL warehouse, held to the reference evaluator"
+
+
+def _adr_10c(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0021-the-app-and-lakebase-on-databricks.md"
+    found = adr.exists() and "## Stage 10c" in adr.read_text(encoding="utf-8")
+    return found, "ADR-0021 has its Stage 10c section" if found else "ADR-0021 has no Stage 10c section"
+
+
+_10C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The warehouse backend sends the rendered SQL with every caller value a typed parameter and a timeout the "
+        "warehouse enforces, reads rows typed by the result's own schema (in chunks; a type it doesn't read fails), "
+        "maps each failure to the read path's own, and runs four statements at a time",
+        lambda _: _tests(
+            "platform",
+            "test_a_plan_goes_to_the_warehouse_as_the_rendered_sql_with_typed_parameters",
+            "test_the_wait_stays_within_what_the_api_takes",
+            "test_a_warehouse_id_is_letters_and_digits",
+            "test_rows_come_back_typed_by_the_results_own_schema_and_in_chunks",
+            "test_a_type_the_read_path_doesnt_read_fails_the_query_unless_left_out",
+            "test_each_failure_is_the_read_paths_own",
+            "test_statements_beyond_the_concurrency_wait_for_a_slot_then_are_busy",
+            "test_a_tables_version_comes_from_its_history",
+            at_least=8,
+        ),
+    ),
+    (
+        "Rates and calendars on the warehouse: the rate keys one JSON parameter (never text), the latest of each; a "
+        "calendar two pinned reads with its dates as DATE parameters",
+        lambda _: _tests(
+            "platform",
+            "test_rates_go_in_as_one_parameter_and_the_latest_of_each_comes_back",
+            "test_a_calendar_is_two_pinned_reads_with_its_dates_as_dates",
+            at_least=2,
+        ),
+    ),
+    (
+        "The app reads through the warehouse when CLOSE_SQL_WAREHOUSE_ID is set (never with Spark Connect too, and "
+        "never without a cursor key); the deploy gives it the warehouse and the key from resources, and SELECT on "
+        "the tables it serves, nothing more",
+        lambda _: _combine(
+            _tests("app", "test_on_databricks_the_read_path_is_a_sql_warehouse"),
+            _tests(
+                "unit",
+                "test_the_app_reads_through_its_warehouse_with_its_cursor_key_from_their_resources",
+                "test_the_app_may_use_its_warehouse_read_its_key_and_select_the_tables_it_serves_and_nothing_else",
+                at_least=2,
+            ),
+        ),
+    ),
+    (
+        "On the dev workspace: 300 generated specs on the SQL warehouse return what the reference evaluator returns, "
+        "no spec returns a row outside the caller's entities, rates and calendars equal their tables read whole, "
+        "and the app's service principal reads the tables it serves and may write none",
+        lambda _: _tests(
+            "workspace",
+            "test_300_generated_specs_return_what_the_reference_evaluator_returns",
+            "test_no_spec_returns_a_row_outside_the_callers_entities",
+            "test_rates_on_the_warehouse_are_the_latest_of_the_table_read_whole",
+            "test_calendars_on_the_warehouse_are_the_tables_read_whole",
+            "test_the_app_reads_the_tables_it_serves_and_may_write_none",
+            at_least=5,
+        ),
+    ),
+    ("ADR-0021 records 10c's decisions", _adr_10c),
+]
+
+
+def _gate_10c() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (10b): {name}", check)
+        for name, check in GATES["10b"].criteria
+    ]
+    workspace = [
+        "env", "CLOSE_WORKSPACE_CHECK=1", *RUN, "pytest", "libs/platform/tests/test_workspace_read_path.py", "-q",
+        "-p", "no:cacheprovider", f"--junitxml={_junit_path('workspace', '10c')}",
+    ]  # fmt: skip
+    steps = [
+        *_9a_steps("10c"),
+        (_DEV_ENGINE, [*RUN, "python", "tools/databricks_dev.py", "verify-engine"], 0),
+        (_DEV_READ_PATH, workspace, 0),
+    ]
+    return Gate(
+        number="10c",
+        title="Stage 10c: the read path on a SQL warehouse (the dev workspace)",
+        steps=steps,
+        criteria=[*_10C_CRITERIA, *regression],
+    )
+
+
+GATES["10c"] = _gate_10c()
+
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""

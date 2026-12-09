@@ -41,7 +41,9 @@ class Settings(BaseSettings):
     # Read path (Stage 1b): a Spark Connect endpoint, sc://spark-connect:15002 locally.
     spark_remote: str | None = None
     spark_version: str = "4.1.3"  # the Spark version the read path's server must report
-    cursor_secret: SecretStr | None = None  # signs page cursors; required with spark_remote
+    # Stage 10c (ADR-0021): on Databricks, a SQL warehouse instead, from the app's sql_warehouse resource.
+    sql_warehouse_id: str | None = None
+    cursor_secret: SecretStr | None = None  # signs page cursors; required with either read path
     query_timeout_s: int = 30
     query_concurrency: int = 4
 
@@ -49,6 +51,10 @@ class Settings(BaseSettings):
     def _local_only_on_a_workstation(self) -> Settings:
         if self.env == Env.LOCAL and running_in_databricks_app():
             raise ValueError("CLOSE_ENV must name a deployed environment inside a Databricks App")
-        if self.spark_remote and (self.cursor_secret is None or len(self.cursor_secret.get_secret_value()) < 32):
-            raise ValueError("CLOSE_CURSOR_SECRET (32+ characters) is required with CLOSE_SPARK_REMOTE")
+        if self.spark_remote and self.sql_warehouse_id:
+            raise ValueError("the read path is CLOSE_SPARK_REMOTE or CLOSE_SQL_WAREHOUSE_ID, not both")
+        if (self.spark_remote or self.sql_warehouse_id) and (
+            self.cursor_secret is None or len(self.cursor_secret.get_secret_value()) < 32
+        ):
+            raise ValueError("CLOSE_CURSOR_SECRET (32+ characters) is required with a read path")
         return self

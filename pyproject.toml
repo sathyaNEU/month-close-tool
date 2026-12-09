@@ -104,6 +104,7 @@ markers = [
   "slow: long-running",
   "pg: needs the Postgres from compose (make up-deps)",
   "stack: needs the full compose stack (make up)",
+  "workspace: needs the dev workspace (the gate's workspace steps, CLOSE_WORKSPACE_CHECK=1)",
 ]
 testpaths = ["libs/contracts/tests", "libs/platform/tests", "tools/tests", "engine/tests", "datagen/tests", "services/app/tests", "services/jobs_emulator/tests", "tests/e2e"]
 xfail_strict = true

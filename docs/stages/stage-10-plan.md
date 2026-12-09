@@ -125,3 +125,36 @@ Every Stage 8c-2 criterion runs as regression, and:
    - the journaling run reads its snapshot as `close_ledger_reader` and writes the ledger under the catalog's names.
    Then the app is stopped.
 3. **ADR-0021's 10b section** records the decisions.
+
+## 10c decisions
+
+10b put the engine's jobs and tables on the dev workspace. The app still reads Delta only through Spark Connect, which a Databricks App doesn't have. So on Databricks its read path answers 503: the GL, the close's balances, the tie-outs, FX rates and business calendars. 10c gives it a SQL warehouse to read through, behind the differential test ADR-0005 and ADR-0009 call for. These decisions were approved automatically, as you asked for plans.
+
+1. **A warehouse backend for the query engine.** `close_platform.query.warehouse` runs the plans the engine already resolves (the entity scope, the pinned version, the keyset) as the SQL the renderer already writes. It goes through the Statement Execution API of the Databricks SDK, which the platform already depends on, so no new package.
+   - **Parameters stay markers.** Every caller value travels as a named, typed parameter (`BIGINT`, `STRING`, `DATE`). The SQL text holds only registry identifiers from the catalog's resolver and the pinned version.
+   - **Typed rows.** The API returns strings, so each column is converted by the result's own schema: `BIGINT` to int, `DECIMAL` to Decimal, `DATE` to date, `TIMESTAMP` to an aware datetime, and `BOOLEAN`. A type the read path doesn't read (a float, a map) fails the query, never passes a string through.
+   - **Versions.** `DESCRIBE HISTORY` on the Unity Catalog name gives the version each paging session is pinned to, and each page reads `VERSION AS OF` it, as on Spark Connect.
+   - **Limits.** At most four statements at a time from one app instance. Each has a timeout after which the warehouse cancels it (`on_wait_timeout=CANCEL`), which is a 504, as on Spark Connect. A warehouse that is throttled, starting or unreachable is a 503 to retry. A missing permission is a fault to fix, not a retry.
+2. **Rates and calendars through it.** `WarehouseRates` and `WarehouseCalendars` implement the existing lookups with fixed statements at pinned versions. The rate keys go in as one JSON parameter, joined in SQL, so the statement's text never depends on them.
+3. **The app on Databricks reads through the warehouse.**
+   - `CLOSE_SQL_WAREHOUSE_ID` comes from a `sql_warehouse` app resource with `CAN_USE`, through `valueFrom`. The app takes the warehouse read path when it is set, and Spark Connect when `CLOSE_SPARK_REMOTE` is; both at once is refused.
+   - **What the app may read.** Each table the read path serves (the five queryable tables, `ref.fx_rates`, `ref.calendars` and `ref.entities`) is an app resource with `SELECT`, so an installer sees exactly what the app reads. `USE CATALOG` and `USE SCHEMA` come from the Unity Catalog grants API. The app can write nothing in the catalog.
+   - **The cursor key.** Page cursors are signed with a key kept in a Databricks secret scope named after the app, which the app reads through a `secret` resource. The deploy script creates the key once; it never appears in a file, a log or the chat.
+   - **Readiness** checks that the warehouse exists and the app may use it, without running a statement, so a probe never starts a stopped warehouse.
+   - **Deploying.** `databricks_dev.py read-path` sets all of this up and redeploys behind `/readyz`, then stops the app. `engine` keeps the read path when it redeploys, and 10a's `deploy` now refuses an app that runs the engine's jobs, which it would have reset.
+4. **The differential test, on the dev workspace.** Gate 1b's generated specs (300 of them) run through the warehouse against a table written for the check with the test kit's dataset (`ops.read_path_check`). Each must return exactly what the reference evaluator returns over the same rows. The rate and calendar lookups must equal the same lookups evaluated over each table read whole at the same version. The check also reads the app's effective grants: `SELECT` on each table it serves, nothing it may write, and nothing on a table it doesn't serve.
+5. **Compute stays off.** The serverless warehouse stops when idle, and the check stops it if it was stopped. The app stays stopped unless a check starts it.
+
+## Gate 10c
+
+Every Stage 10b criterion runs as regression, and:
+1. **Locally.**
+   - The warehouse backend against a stand-in for the Statement Execution API: the rendered SQL with every caller value a typed parameter, rows typed by the result's schema and read in chunks, each failure the read path's own, the concurrency limit.
+   - The rate and calendar lookups' statements and parameters.
+   - The app picks its read path from its settings; the deploy script's `app.yaml` entries and resources.
+2. **On the dev workspace:**
+   - at least 300 generated specs agree with the reference evaluator, and no spec returns a row outside the caller's entities;
+   - rates and calendars agree with the tables read whole;
+   - the app's service principal reads what it serves and may write nothing;
+   - the warehouse is stopped again.
+3. **ADR-0021's 10c section** records the decisions.

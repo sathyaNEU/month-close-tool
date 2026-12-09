@@ -33,6 +33,7 @@ import uuid
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from secrets import token_urlsafe
 from typing import Any, Final
 
 REPO: Final = Path(__file__).resolve().parents[1]
@@ -68,10 +69,12 @@ def render_app_yaml(
     bootstrap_admin_email: str,
     lake_root: str | None = None,
     jobs: Sequence[str] = (),
+    read_path: bool = False,
 ) -> str:
     """The app.yaml for a target. Stage 10b adds the lake's root and, for each job the app starts, its id from the
-    app's job resource (``valueFrom``); without jobs, the app runs without them (ADR-0021). They follow the template's
-    own entries, as the env list is its last block: the template stays a YAML file of its own."""
+    app's job resource (``valueFrom``); without jobs, the app runs without them (ADR-0021). Stage 10c adds the SQL
+    warehouse the app reads through and the key that signs its page cursors, each from its resource. They follow the
+    template's own entries, as the env list is its last block: the template stays a YAML file of its own."""
     if not template.endswith("    value: {bootstrap_admin_email}\n"):
         raise ValueError("app.databricks.yaml must end with the env list's last entry")
     engine = "".join(
@@ -80,6 +83,14 @@ def render_app_yaml(
             *(
                 f"  - name: CLOSE_JOB_ID_{key.upper()}\n    valueFrom: {yaml_scalar(job_resource(key))}\n"
                 for key in jobs
+            ),
+            *(
+                [
+                    f"  - name: CLOSE_SQL_WAREHOUSE_ID\n    valueFrom: {yaml_scalar(WAREHOUSE_RESOURCE)}\n",
+                    f"  - name: CLOSE_CURSOR_SECRET\n    valueFrom: {yaml_scalar(CURSOR_RESOURCE)}\n",
+                ]
+                if read_path
+                else []
             ),
         ]
     )
@@ -195,6 +206,7 @@ def _stage(
     admin_email: str,
     lake_root: str | None = None,
     jobs: Sequence[str] = (),
+    read_path: bool = False,
 ) -> Path:
     """The artifact with its app.yaml rendered and the migration entry point added, in dist/stage/<app>."""
     built = build_dist.build_app_databricks()
@@ -211,6 +223,7 @@ def _stage(
             bootstrap_admin_email=admin_email,
             lake_root=lake_root,
             jobs=jobs,
+            read_path=read_path,
         )
     )
     staged.joinpath("migrate.py").write_text(MIGRATE_SCRIPT)
@@ -342,9 +355,7 @@ def _ensure_catalog(w: Any, catalog: str) -> None:
 def _create_catalog_with_sql(w: Any, catalog: str) -> None:
     """``CREATE CATALOG`` on a serverless SQL warehouse, which uses the account's Default Storage when the metastore
     has no storage root (the API refuses then). The warehouse is stopped again if it was stopped."""
-    warehouse = next((x for x in w.warehouses.list() if x.enable_serverless_compute), None)
-    if warehouse is None:
-        raise SystemExit(f"create the catalog {catalog} in the UI (Default Storage): no serverless SQL warehouse here")
+    warehouse = _serverless_warehouse(w)
     was_running = warehouse.state is not None and warehouse.state.value == "RUNNING"
     try:
         done = w.statement_execution.execute_statement(
@@ -470,7 +481,7 @@ def engine(app_name: str, project: str, catalog: str, *, jobs_only: bool = False
         raise SystemExit(f"{app_name} has no service principal yet: deploy it first")
     # The app's new artifact first: the migration job runs its wheels, which know the jobs' reader role.
     staged = _stage(app_name, env="dev", endpoint=endpoint, admin_email=me.user_name, lake_root=f"uc://{catalog}",
-                    jobs=APP_JOBS)  # fmt: skip
+                    jobs=APP_JOBS, read_path=reads_through_a_warehouse(app))  # fmt: skip
     _upload(w, staged, folder)
     parameters = migrate_parameters(
         endpoint=endpoint, host=host, database=database_name, app_role=app.service_principal_client_id,
@@ -616,6 +627,132 @@ def _brief(result: dict[str, Any] | None) -> dict[str, Any] | None:
     )
 
 
+# ---------------------------------------------------------------------------------------------- the read path (10c)
+
+WAREHOUSE_RESOURCE: Final = "sql-warehouse"  # the app's SQL warehouse resource, CLOSE_SQL_WAREHOUSE_ID's source
+CURSOR_RESOURCE: Final = "cursor-secret"  # the app's secret resource, CLOSE_CURSOR_SECRET's source
+CURSOR_KEY: Final = "cursor-secret"  # the key in the app's secret scope, named after the app
+
+
+def reads_through_a_warehouse(app: Any) -> bool:
+    """Whether the app has its read path's warehouse (Stage 10c), so a redeploy keeps it."""
+    return any(r.name == WAREHOUSE_RESOURCE and r.sql_warehouse is not None for r in app.resources or [])
+
+
+def table_resource(table: Any) -> str:
+    """The app resource that lets the app read one table (``table-ledger-journal-lines``)."""
+    key: str = table.key
+    return "table-" + key.replace(".", "-").replace("_", "-")
+
+
+def read_path_resources(app_name: str, catalog: str, warehouse_id: str) -> list[Any]:
+    """What the app reads with (Stage 10c): the warehouse (CAN_USE), the cursor key (READ), and SELECT on each table it
+    serves, and nothing else in the catalog."""
+    from databricks.sdk.service.apps import (
+        AppResource,
+        AppResourceSecret,
+        AppResourceSecretSecretPermission,
+        AppResourceSqlWarehouse,
+        AppResourceSqlWarehouseSqlWarehousePermission,
+        AppResourceUcSecurable,
+        AppResourceUcSecurableUcSecurablePermission,
+        AppResourceUcSecurableUcSecurableType,
+    )
+
+    from close_platform.query.warehouse import READ_TABLES
+
+    return [
+        AppResource(
+            name=WAREHOUSE_RESOURCE,
+            description="the SQL warehouse the app reads the catalog through",
+            sql_warehouse=AppResourceSqlWarehouse(
+                id=warehouse_id, permission=AppResourceSqlWarehouseSqlWarehousePermission.CAN_USE
+            ),
+        ),
+        AppResource(
+            name=CURSOR_RESOURCE,
+            description="the key that signs the read path's page cursors",
+            secret=AppResourceSecret(scope=app_name, key=CURSOR_KEY, permission=AppResourceSecretSecretPermission.READ),
+        ),
+        *(
+            AppResource(
+                name=table_resource(table),
+                description=f"the read path reads {table.key}",
+                uc_securable=AppResourceUcSecurable(
+                    securable_full_name=f"{catalog}.{table.key}",
+                    securable_type=AppResourceUcSecurableUcSecurableType.TABLE,
+                    permission=AppResourceUcSecurableUcSecurablePermission.SELECT,
+                ),
+            )
+            for table in READ_TABLES
+        ),
+    ]
+
+
+def _serverless_warehouse(w: Any) -> Any:
+    found = next((x for x in w.warehouses.list() if x.enable_serverless_compute), None)
+    if found is None:
+        raise SystemExit("no serverless SQL warehouse in the workspace")
+    return found
+
+
+def _ensure_cursor_secret(w: Any, scope: str) -> None:
+    """The key that signs page cursors, created once in a secret scope named after the app. Its value is never
+    printed, written to a file or read back here."""
+    if scope not in {x.name for x in w.secrets.list_scopes()}:
+        w.secrets.create_scope(scope=scope)
+    if CURSOR_KEY not in {x.key for x in w.secrets.list_secrets(scope)}:
+        w.secrets.put_secret(scope, CURSOR_KEY, string_value=token_urlsafe(48))
+
+
+def _grant_use(w: Any, catalog: str, principal: str) -> None:
+    """USE CATALOG and USE SCHEMA for the schemas the app reads: what SELECT on a table needs besides itself."""
+    from databricks.sdk.service.catalog import PermissionsChange, Privilege
+
+    from close_platform.query.warehouse import READ_TABLES
+
+    w.grants.update("catalog", catalog, changes=[PermissionsChange(principal=principal, add=[Privilege.USE_CATALOG])])
+    for schema in sorted({t.key.split(".", 1)[0] for t in READ_TABLES}):
+        w.grants.update(
+            "schema",
+            f"{catalog}.{schema}",
+            changes=[PermissionsChange(principal=principal, add=[Privilege.USE_SCHEMA])],
+        )
+
+
+def read_path(app_name: str, project: str, catalog: str, *, keep_running: bool = False) -> int:
+    """Stage 10c: the app reads the catalog through a SQL warehouse. The cursor key, what the app may read, its
+    app.yaml with the warehouse and the key, and a deployment behind /readyz, which checks the warehouse. The app is
+    stopped again afterwards unless ``keep_running``."""
+    from databricks.sdk import WorkspaceClient
+    from databricks.sdk.service.apps import App
+
+    w = WorkspaceClient()
+    me = w.current_user.me()
+    if not me.user_name:
+        raise SystemExit("deploy as a user: the dev target's first admin is the deploying user's email")
+    app = w.apps.get(app_name)
+    if not app.service_principal_client_id or not any(r.job is not None for r in app.resources or []):
+        raise SystemExit(f"{app_name} has no engine yet: run `databricks_dev.py engine` first")
+    folder = f"/Workspace/Users/{me.user_name}/{app_name}"
+    warehouse = _serverless_warehouse(w)
+    _ensure_cursor_secret(w, app_name)
+    _grant_use(w, catalog, app.service_principal_client_id)
+    _, endpoint, _, _ = _lakebase(w, project)
+    staged = _stage(app_name, env="dev", endpoint=endpoint, admin_email=me.user_name, lake_root=f"uc://{catalog}",
+                    jobs=APP_JOBS, read_path=True)  # fmt: skip
+    _upload(w, staged, folder)
+    kept = [r for r in app.resources or [] if r.sql_warehouse is None and r.secret is None and r.uc_securable is None]
+    resources = [*kept, *read_path_resources(app_name, catalog, warehouse.id)]
+    w.apps.update(app_name, App(name=app_name, description=app.description, resources=resources))
+    print(f"{app_name} reads {catalog} through the SQL warehouse {warehouse.id}; redeploying...", flush=True)
+    code = _redeploy(w, app_name, folder)
+    if not keep_running:
+        w.apps.stop_and_wait(app_name)
+        print(f"{app_name} stopped again", flush=True)
+    return code
+
+
 def deploy(app_name: str, project: str) -> int:
     from databricks.sdk import WorkspaceClient
     from databricks.sdk.service.apps import AppDeployment
@@ -625,6 +762,9 @@ def deploy(app_name: str, project: str) -> int:
     if not me.user_name:
         raise SystemExit("deploy as a user: the dev target's first admin is the deploying user's email")
     folder = f"/Workspace/Users/{me.user_name}/{app_name}"
+    existing = next((a for a in w.apps.list() if a.name == app_name), None)
+    if existing is not None and any(r.job is not None for r in existing.resources or []):
+        raise SystemExit(f"{app_name} runs the engine's jobs: `engine` redeploys it with them (`deploy` is 10a's)")
     branch, endpoint, host, database = _lakebase(w, project)
     found = w.postgres.get_database(database).status
     if found is None or not found.postgres_database:
@@ -729,13 +869,14 @@ def start_or_stop(app_name: str, command: str) -> int:
 def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(prog="databricks_dev.py")
     parser.add_argument(
-        "command", choices=["deploy", "status", "verify", "start", "stop", "engine", "verify-engine", "redeploy"]
+        "command",
+        choices=["deploy", "status", "verify", "start", "stop", "engine", "verify-engine", "redeploy", "read-path"],
     )
-    parser.add_argument("--catalog", default="close_dev", help="engine, verify-engine: the install's catalog")
+    parser.add_argument("--catalog", default="close_dev", help="engine, verify-engine, read-path: the catalog")
     parser.add_argument("--jobs-only", action="store_true", help="engine: update the engine's code and jobs only")
     parser.add_argument("--app", default="close-dev")
     parser.add_argument("--project", default="close-dev", help="the Lakebase Autoscaling project")
-    parser.add_argument("--keep-running", action="store_true", help="verify: leave a stopped app running afterwards")
+    parser.add_argument("--keep-running", action="store_true", help="verify, read-path: leave the app running")
     args = parser.parse_args(argv)
     if args.command == "deploy":
         return deploy(args.app, args.project)
@@ -743,6 +884,8 @@ def main(argv: Sequence[str]) -> int:
         return engine(args.app, args.project, args.catalog, jobs_only=args.jobs_only)
     if args.command == "verify-engine":
         return verify_engine(args.app, args.catalog)
+    if args.command == "read-path":
+        return read_path(args.app, args.project, args.catalog, keep_running=args.keep_running)
     if args.command == "redeploy":  # the folder already uploaded, deployed again (after an interrupted `engine`)
         from databricks.sdk import WorkspaceClient
 

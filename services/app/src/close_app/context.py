@@ -22,7 +22,7 @@ from close_app.journals import tasks as journal_tasks
 from close_app.ledger import journaling as ledger_journaling
 from close_app.settings import Settings
 from close_contracts.query_cursor import CursorCodec
-from close_contracts.resolver import PathTableResolver
+from close_contracts.resolver import PathTableResolver, resolver_for
 from close_contracts.spark_runtime import PINNED_SPARK_CONF
 from close_platform.compute.base import ComputeBackend
 from close_platform.compute.databricks import DatabricksJobsBackend
@@ -240,6 +240,36 @@ def read_path(settings: Settings) -> tuple[QueryEngine, RateLookup, CalendarLook
     return engine, DataFrameRates(sessions.run, resolver), DataFrameCalendars(sessions.run, resolver), check
 
 
+def warehouse_read_path(settings: Settings) -> tuple[QueryEngine, RateLookup, CalendarLookup, ReadinessCheck]:
+    """Stage 10c (ADR-0021): the query engine and the rate and calendar lookups on a SQL warehouse, for an app on
+    Databricks, and a readiness check that the warehouse exists and the app may use it. The check runs no statement,
+    so a probe never starts a stopped warehouse."""
+    from close_platform.query.warehouse import Warehouse, WarehouseBackend, WarehouseCalendars, WarehouseRates
+
+    if settings.sql_warehouse_id is None or settings.cursor_secret is None:
+        raise ValueError("the warehouse read path needs CLOSE_SQL_WAREHOUSE_ID and CLOSE_CURSOR_SECRET")
+    warehouse = Warehouse(
+        WorkspaceClient,  # built on first use, with the app's own credentials
+        settings.sql_warehouse_id,
+        concurrency=settings.query_concurrency,
+        timeout_s=float(settings.query_timeout_s),
+    )
+    resolver = resolver_for(settings.lake_root)
+    engine = QueryEngine(
+        WarehouseBackend(warehouse, resolver), CursorCodec(settings.cursor_secret.get_secret_value().encode())
+    )
+
+    def check() -> tuple[bool, str]:
+        try:
+            found = warehouse.client.warehouses.get(warehouse.warehouse_id)
+        except Exception as exc:  # no such warehouse, no permission, or the workspace can't be reached
+            return False, f"SQL warehouse {warehouse.warehouse_id}: {type(exc).__name__}"
+        state = found.state.value if found.state else "unknown"
+        return True, f"SQL warehouse {warehouse.warehouse_id} ({state}; started on demand)"
+
+    return engine, WarehouseRates(warehouse, resolver), WarehouseCalendars(warehouse, resolver), check
+
+
 def build_context(
     settings: Settings,
     *,
@@ -266,6 +296,11 @@ def build_context(
         rates = rates or found_rates
         calendars = calendars or found_calendars
         readiness.append(("spark_connect", spark_ready))
+    elif query is None and settings.sql_warehouse_id:
+        query, found_rates, found_calendars, warehouse_ready = warehouse_read_path(settings)
+        rates = rates or found_rates
+        calendars = calendars or found_calendars
+        readiness.append(("sql_warehouse", warehouse_ready))
     coordinator = RunCoordinator(
         engine,
         compute,
