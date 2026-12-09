@@ -30,7 +30,7 @@ TABLES = (
     "journal_batches, journal_imports, journals, journal_lines, journal_approvals, journal_history, delegations, "
     "attachments, notifications, posting_runs, journal_conversions, config_snapshots, journaling_runs, ledger_pins, "
     "erp_trial_balances, erp_trial_balance_lines, close_checklists, close_tasks, close_task_events, "
-    "flux_explanations, flux_reviews"
+    "flux_explanations, flux_reviews, people"
 )
 
 

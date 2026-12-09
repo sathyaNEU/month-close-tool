@@ -17,7 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection
 
 from close_app import audit, idempotency
-from close_app.authz import Action, access
+from close_app.api_models import WhoAmI, described
+from close_app.authz import Action, access, holds
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, require_anywhere
@@ -40,14 +41,20 @@ class SmokeRunRequest(BaseModel):
     rows: int = Field(default=1000, ge=1, le=10_000_000)
 
 
-@router.get("/whoami", openapi_extra=access("authenticated"))
+@router.get("/whoami", openapi_extra=access("authenticated"), responses=described(WhoAmI))
 def whoami(principal: Caller) -> dict[str, Any]:
+    """Who is calling, what they may see, and what they may do where. ``permissions`` lets a client show only what
+    the caller may use; the server still checks every request."""
+    scopes = sorted({scope for _, scope in principal.assignments})
     return {
         "user_id": principal.user_id,
         "email": principal.email,
         "display_name": principal.display_name,
         "entities": sorted(principal.entities),
         "roles": sorted([role, scope] for role, scope in principal.assignments),
+        "permissions": {
+            scope: sorted(a.value for a in Action if holds(principal.assignments, a, scope)) for scope in scopes
+        },
         "request_id": request_id_var.get(),
     }
 

@@ -27,6 +27,7 @@ AUTHENTICATED_READS = {
     ("GET", "/api/v1/delegations"): "only the caller's own delegations, given or received",
     ("GET", "/api/v1/notifications"): "only the caller's own notifications",
     ("POST", "/api/v1/notifications/{notification_id}:read"): "only the caller's own notification; another's is a 404",
+    ("GET", "/api/v1/people"): "names of the caller and of people with a role in the caller's entities or at GLOBAL",
 }
 
 

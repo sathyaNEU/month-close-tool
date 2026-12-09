@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import uuid
+import weakref
 from dataclasses import dataclass
 from typing import Final
 
@@ -91,7 +92,33 @@ def principal_from_request(request: Request, engine: Engine) -> Principal:
     if granted:
         assignments = _assignments(engine, user_id)
     entities = frozenset(scope for _, scope in assignments if scope != GLOBAL)
+    remember(engine, user_id, email, name or email)
     return Principal(user_id, email, name or email, entities, assignments)
+
+
+# The people directory (Stage 9a): the latest email and display name the proxy sent for each user id, so the UI can
+# name who prepared or approved something. Each process writes a person only when what it last wrote changes.
+_REMEMBER: Final = text(
+    "INSERT INTO people (user_id, email, display_name) VALUES (:u, :e, :n) ON CONFLICT (user_id) DO UPDATE "
+    "SET email = EXCLUDED.email, display_name = EXCLUDED.display_name, updated_at = clock_timestamp() "
+    "WHERE (people.email, people.display_name) IS DISTINCT FROM (EXCLUDED.email, EXCLUDED.display_name)"
+)
+_written: weakref.WeakKeyDictionary[Engine, dict[str, tuple[str, str]]] = weakref.WeakKeyDictionary()
+
+
+def remember(engine: Engine, user_id: str, email: str, display_name: str) -> None:
+    """Record the caller in the people directory, unless this process already wrote exactly this for them."""
+    written = _written.setdefault(engine, {})
+    if written.get(user_id) == (email, display_name):
+        return
+    with engine.begin() as tx:
+        tx.execute(_REMEMBER, {"u": user_id, "e": email, "n": display_name})
+    written[user_id] = (email, display_name)
+
+
+def forget_written(engine: Engine) -> None:
+    """Drop what this process remembers writing for ``engine`` (tests that empty the database between cases)."""
+    _written.pop(engine, None)
 
 
 def _assignments(engine: Engine, user_id: str) -> frozenset[Assignment]:

@@ -16,6 +16,7 @@ from pgtestkit import admin_engine, clean_tables, engine, migrated  # noqa: F401
 from sqlalchemy import Engine
 
 from close_app.context import AppContext, build_context
+from close_app.identity import forget_written
 from close_app.main import create_app
 from close_app.settings import Settings
 from close_contracts.query_cursor import CursorCodec
@@ -62,6 +63,13 @@ def calendars() -> ReferenceCalendars:
     """Business calendars for the narrow lookup (Stage 8b): US01 on US_FED, with its 2026 holidays; EU01 and UK01
     on calendars the lake doesn't have."""
     return ReferenceCalendars({"US01": "US_FED", "EU01": "TARGET2"}, {"US_FED": calendar_days()})
+
+
+@pytest.fixture(autouse=True)
+def _people_forgotten(request: pytest.FixtureRequest) -> None:
+    """The people directory's per-process memory of what it wrote, dropped with the tables it describes."""
+    if request.node.get_closest_marker("pg") is not None:
+        forget_written(request.getfixturevalue("engine"))
 
 
 @pytest.fixture

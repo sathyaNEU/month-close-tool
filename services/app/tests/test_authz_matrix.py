@@ -161,9 +161,12 @@ QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need 
     "/api/v1/gl/roll-forward": "entity_id=US01&from=2026-08&to=2026-09",
     "/api/v1/gl/erp-tie-out": "entity_id=US01&period=2026-09",
     "/api/v1/erp/trial-balances": "entity_id=US01&period=2026-09",
+    "/api/v1/journal-setup": "entity_id=US01",  # Stage 9a
+    "/api/v1/people": "ids=1001",
 }
 JOURNAL_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", J, in_us01(READERS), None),
+    ("GET", "/api/v1/journal-setup", in_us01(READERS), None),  # Stage 9a: what an editor needs
     ("POST", J, in_us01(PREPARERS), "journal"),
     ("GET", JID, in_us01(READERS), None),
     ("PUT", JID, in_us01(PREPARERS), "journal"),
@@ -201,6 +204,7 @@ JOURNAL_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("POST", PID + ":lock", in_us01(CONTROLLERS), None),
     ("POST", PID + ":reopen", in_us01(CONTROLLERS), {"reason": "matrix"}),
     ("GET", "/api/v1/delegations", anywhere(EVERYONE), None),
+    ("GET", "/api/v1/people", anywhere(EVERYONE), None),  # Stage 9a: names, never entity data
     ("POST", "/api/v1/delegations", in_us01(APPROVE_ANY), "delegation"),
     ("POST", "/api/v1/delegations/{delegation_id}:revoke", global_(ADMINS), None),
     ("GET", "/api/v1/notifications", anywhere(EVERYONE), None),

@@ -1,6 +1,8 @@
 """Journals over HTTP (Stage 7a, ADR-0016).
 
-    GET  /journals                                       journals in the caller's entities (by entity, status, period)
+    GET  /journals                                       journals in the caller's entities, newest number first, by
+                                                         entity, status, period, mine or awaiting=me; keyset pages
+    GET  /journal-setup?entity_id=                       what an editor needs: templates, chart, dimensions (9a)
     POST /journals                                       a new draft
     GET  /journals/{id}                                  one journal with its lines and current approvals (ETag)
     PUT  /journals/{id}                                  edit a draft (If-Match)
@@ -29,7 +31,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Final, Literal
 from urllib.parse import quote
 from uuid import UUID
 
@@ -38,8 +40,9 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, RowMapping, text
 
-from close_app import idempotency
-from close_app.authz import Action, access, holds
+from close_app import idempotency, paging
+from close_app.api_models import AttachmentList, History, Journal, JournalList, JournalSetup, described
+from close_app.authz import APPROVE_LEVEL, Action, access, holds
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, deny, not_found, require
@@ -50,6 +53,7 @@ from close_app.logs import request_id_var
 from close_contracts.config.journaling import ENTITY
 from close_contracts.fx import Rate, RateKey
 from close_contracts.journals import JournalDraft
+from close_contracts.money import CURRENCY_EXPONENTS
 from close_platform.query import QueryBusyError, QueryTimeoutError
 
 router = APIRouter(prefix="/api/v1")
@@ -150,27 +154,124 @@ def readable_entities(p: Principal, action: Action, entity_id: str | None) -> li
 # ---------------------------------------------------------------------------------------------- journals
 
 
-@router.get("/journals", openapi_extra=access(Action.JOURNAL_READ), name="list_journals")
+@router.get(
+    "/journals", openapi_extra=access(Action.JOURNAL_READ), name="list_journals", responses=described(JournalList)
+)
 def list_journals(
     request: Request,
     p: Caller,
+    *,
     entity_id: EntityFilter = None,
     status: Annotated[str | None, Query(pattern=r"^[a-z_]{1,20}$")] = None,
     period: Annotated[str | None, Query(pattern=r"^\d{4}-\d{2}$")] = None,
+    mine: Annotated[bool, Query(description="Only journals the caller prepared.")] = False,
+    awaiting: Annotated[
+        Literal["me"] | None, Query(description="Only journals waiting at a level the caller may approve now.")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 500,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
 ) -> dict[str, Any]:
+    """Journals in the caller's entities, ordered by entity and then newest number first. A page holds ``limit``
+    journals; ``next_cursor``, sent back as ``cursor`` with the same filters, gives the next one."""
     entities = readable_entities(p, Action.JOURNAL_READ, entity_id)
-    sql = "SELECT * FROM journals WHERE entity_id = ANY (:e)"
-    params: dict[str, Any] = {"e": entities}
+    fp = paging.fingerprint(
+        p.user_id, {"entity_id": entity_id, "status": status, "period": period, "mine": mine, "awaiting": awaiting}
+    )
+    sql = "SELECT j.* FROM journals j WHERE j.entity_id = ANY (:e)"
+    params: dict[str, Any] = {"e": entities, "limit": limit + 1}
     if status is not None:
-        sql, params["s"] = sql + " AND status = :s", status
+        sql, params["s"] = sql + " AND j.status = :s", status
     if period is not None:
-        sql, params["p"] = sql + " AND period = :p", period
+        sql, params["p"] = sql + " AND j.period = :p", period
+    if mine:
+        sql, params["me"] = sql + " AND j.created_by = :me", p.user_id
+    if cursor is not None:
+        at = paging.decode(cursor, fp)
+        if not (isinstance(at.get("e"), str) and isinstance(at.get("n"), int)):
+            raise paging.invalid("it can't be read")  # pragma: no cover - only an edited cursor gets here
+        sql += " AND (j.entity_id > :ce OR (j.entity_id = :ce AND j.number < :cn))"
+        params |= {"ce": at["e"], "cn": at["n"]}
     with _ctx(request).engine.connect() as conn:
-        rows = conn.execute(text(sql + " ORDER BY entity_id, number DESC LIMIT 500"), params).mappings().all()
-        return {"items": [store.as_json(conn, r, detail=False) for r in rows]}
+        if awaiting == "me":
+            if (authority := _awaiting(conn, p, entities)) is None:
+                return {"items": [], "next_cursor": None}
+            sql, params = sql + _AWAITING, params | authority
+        rows = conn.execute(text(sql + " ORDER BY j.entity_id, j.number DESC LIMIT :limit"), params).mappings().all()
+        page = rows[:limit]
+        items = [store.as_json(conn, r, detail=False) for r in page]
+    next_cursor = None
+    if len(rows) > limit:  # so the page is full
+        next_cursor = paging.encode({"e": page[-1]["entity_id"], "n": page[-1]["number"]}, fp)
+    return {"items": items, "next_cursor": next_cursor}
 
 
-@router.post("/journals", status_code=201, openapi_extra=access(Action.JOURNAL_PREPARE), name="create_journal")
+_AWAITING: Final = (
+    " AND j.status = 'pending_approval' AND j.batch_id IS NULL AND EXISTS ("
+    "SELECT 1 FROM unnest(CAST(:ae AS text[]), CAST(:al AS integer[]), CAST(:ag AS integer[])) AS a(e, l, g) "
+    "WHERE a.e = j.entity_id AND a.l = j.current_level AND NOT EXISTS ("
+    "SELECT 1 FROM unnest(CAST(:pp AS text[]), CAST(:pg AS integer[])) AS who(person, g) WHERE who.g = a.g AND ("
+    "who.person = j.created_by OR EXISTS (SELECT 1 FROM journal_approvals x WHERE x.journal_id = j.journal_id "
+    "AND x.submission = j.submission AND who.person IN (x.approver, x.on_behalf_of)))))"
+)
+
+
+def _awaiting(conn: Connection, p: Principal, entities: list[str]) -> dict[str, Any] | None:
+    """The parameters of :data:`_AWAITING`, which keeps journals waiting at a level the caller may approve now, by
+    the rules approving checks: the level's authority, held or by delegation (:func:`workflow.acting`); nobody
+    acting is the preparer; nobody acting approved an earlier level of the submission. Journals in a batch are
+    approved as a batch. None when the caller may approve nothing.
+
+    Each (entity, level) the caller may act at belongs to a group, the people acting there: the caller, and the
+    delegator they stand in for, if any."""
+    today = workflow.now(conn).date()
+    groups: dict[frozenset[str], int] = {}
+    authority: list[tuple[str, int, int]] = []
+    for entity in entities:
+        for level in APPROVE_LEVEL:
+            who = workflow.acting(conn, p, entity, level, today)
+            if who is not None:
+                group = groups.setdefault(frozenset(who.people()), len(groups))
+                authority.append((entity, level, group))
+    if not authority:
+        return None
+    people = [(person, g) for members, g in groups.items() for person in sorted(members)]
+    return {
+        "ae": [e for e, _, _ in authority],
+        "al": [lv for _, lv, _ in authority],
+        "ag": [g for _, _, g in authority],
+        "pp": [person for person, _ in people],
+        "pg": [g for _, g in people],
+    }
+
+
+@router.get(
+    "/journal-setup", openapi_extra=access(Action.JOURNAL_READ), name="journal_setup", responses=described(JournalSetup)
+)
+def journal_setup(request: Request, p: Caller, entity_id: Annotated[str, Query(pattern=ENTITY)]) -> dict[str, Any]:
+    """What a journal editor needs for one entity, from the active configuration: the entity, every active template,
+    the chart of accounts, the dimensions, and the minor units of every currency."""
+    require(p, Action.JOURNAL_READ, [entity_id], target=f"entity:{entity_id}")
+    with _ctx(request).engine.connect() as conn:
+        setup = active(conn)
+    return {
+        "entity": setup.entity(entity_id).model_dump(mode="json"),
+        "templates": [
+            {"version": version, "template": template.model_dump(mode="json")}
+            for _, (template, version) in sorted(setup.templates.items())
+        ],
+        "chart": setup.chart.model_dump(mode="json"),
+        "dimensions": setup.dimensions.model_dump(mode="json") if setup.dimensions is not None else None,
+        "currency_exponents": dict(CURRENCY_EXPONENTS),
+    }
+
+
+@router.post(
+    "/journals",
+    status_code=201,
+    openapi_extra=access(Action.JOURNAL_PREPARE),
+    name="create_journal",
+    responses=described(Journal, status=201),
+)
 def create_journal(
     request: Request,
     p: Caller,
@@ -186,14 +287,24 @@ def create_journal(
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
 
 
-@router.get("/journals/{journal_id:uuid}", openapi_extra=access(Action.JOURNAL_READ), name="get_journal")
+@router.get(
+    "/journals/{journal_id:uuid}",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="get_journal",
+    responses=described(Journal),
+)
 def get_journal(request: Request, p: Caller, journal_id: UUID) -> JSONResponse:
     with _ctx(request).engine.connect() as conn:
         row = _journal(conn, p, journal_id, Action.JOURNAL_READ)
         return JSONResponse(store.as_json(conn, row), headers={"ETag": store.etag(row)})
 
 
-@router.put("/journals/{journal_id:uuid}", openapi_extra=access(Action.JOURNAL_PREPARE), name="edit_journal")
+@router.put(
+    "/journals/{journal_id:uuid}",
+    openapi_extra=access(Action.JOURNAL_PREPARE),
+    name="edit_journal",
+    responses=described(Journal),
+)
 def edit_journal(
     request: Request,
     p: Caller,
@@ -240,7 +351,12 @@ def _step(
 def _register_step(verb: str, action: Action) -> None:
     visibility = Action.JOURNAL_READ if verb in ("approve", "reject", "cancel") else action
 
-    @router.post(f"/journals/{{journal_id:uuid}}:{verb}", openapi_extra=access(action), name=f"{verb}_journal")
+    @router.post(
+        f"/journals/{{journal_id:uuid}}:{verb}",
+        openapi_extra=access(action),
+        name=f"{verb}_journal",
+        responses=described(Journal),
+    )
     def step(
         request: Request,
         p: Caller,
@@ -323,7 +439,12 @@ def reverse_journal(
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
 
 
-@router.get("/journals/{journal_id:uuid}/history", openapi_extra=access(Action.JOURNAL_READ), name="journal_history")
+@router.get(
+    "/journals/{journal_id:uuid}/history",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="journal_history",
+    responses=described(History),
+)
 def journal_history(request: Request, p: Caller, journal_id: UUID) -> dict[str, Any]:
     with _ctx(request).engine.connect() as conn:
         row = _journal(conn, p, journal_id, Action.JOURNAL_READ)
@@ -344,7 +465,10 @@ def journal_history(request: Request, p: Caller, journal_id: UUID) -> dict[str, 
 
 
 @router.get(
-    "/journals/{journal_id:uuid}/attachments", openapi_extra=access(Action.JOURNAL_READ), name="list_attachments"
+    "/journals/{journal_id:uuid}/attachments",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="list_attachments",
+    responses=described(AttachmentList),
 )
 def list_attachments(request: Request, p: Caller, journal_id: UUID) -> dict[str, Any]:
     with _ctx(request).engine.connect() as conn:

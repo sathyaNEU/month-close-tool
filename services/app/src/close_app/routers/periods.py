@@ -19,6 +19,7 @@ from sqlalchemy import Connection, RowMapping, text
 from starlette.convertors import Convertor, register_url_convertor
 
 from close_app import idempotency
+from close_app.api_models import PeriodList, described
 from close_app.authz import Action, access
 from close_app.context import AppContext
 from close_app.guard import Caller, not_found, require
@@ -75,7 +76,7 @@ def _period(
     return row
 
 
-@router.get("/periods", openapi_extra=access(Action.JOURNAL_READ), name="list_periods")
+@router.get("/periods", openapi_extra=access(Action.JOURNAL_READ), name="list_periods", responses=described(PeriodList))
 def list_periods(
     request: Request, p: Caller, entity_id: Annotated[str | None, Query(pattern=ENTITY)] = None
 ) -> dict[str, Any]:

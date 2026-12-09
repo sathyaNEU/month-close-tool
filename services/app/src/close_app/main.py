@@ -21,6 +21,7 @@ from close_app.routers import (
     health,
     journals,
     ledger,
+    people,
     periods,
     posting,
     rates,
@@ -54,6 +55,7 @@ def create_app(settings: Settings | None = None, *, context: AppContext | None =
     app.include_router(rates.router)
     app.include_router(ledger.router)
     app.include_router(close.router)
+    app.include_router(people.router)
     return app
 
 

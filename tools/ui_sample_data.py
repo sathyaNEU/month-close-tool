@@ -1,0 +1,205 @@
+"""Sample journals on the local stack, for developing and demonstrating the UI (Stage 9a).
+
+    uv run python tools/ui_sample_data.py [--base http://127.0.0.1:8088]
+
+Through devproxy, as the dev users: activates the SAMPLE chart, entities, approval matrix and three journal
+templates if they aren't active, opens 2026-11 and 2026-12 for US01, and adds journals in every state the UI shows:
+drafts, one sent back with a reason, journals waiting at level 1 (dave's inbox) and level 2 (erin's), approved
+ones and a cancelled one. alice prepares, dave approves level 1, erin level 2.
+
+It adds nothing once US01 has a cancelled journal in 2026-12, the last thing it makes. The data is sample data
+(CLAUDE.md rule 14), like the rest of the stack's.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+REPO = Path(__file__).resolve().parents[1]
+SAMPLES = REPO / "docs" / "samples" / "journaling"
+CONFIGS = (  # resource, sample file prefix, config id (None: any active version will do)
+    ("accounts", "accounts-sample_chart", None),
+    ("entities", "entities-sample_entities", None),
+    ("approval-matrices", "approval-matrices-sample_approval_matrix", None),
+    ("journal-templates", "journal-templates-sample_standard_journal", "sample_standard_journal"),
+    ("journal-templates", "journal-templates-sample_accrual", "sample_accrual"),
+    ("journal-templates", "journal-templates-sample_reclass", "sample_reclass"),
+)
+PERIODS = ("2026-11", "2026-12")
+
+
+class User:
+    def __init__(self, base: str, name: str) -> None:
+        self.name = name
+        self.http = httpx.Client(base_url=base, timeout=60)
+        self.http.get(f"/__dev/login/{name}").raise_for_status()
+
+    def get(self, url: str) -> Any:
+        r = self.http.get(url)
+        r.raise_for_status()
+        return r.json()
+
+    def post(self, url: str, body: Any = None, etag: str | None = None, *, ok: tuple[int, ...] = (200, 201)) -> Any:
+        headers = {"Idempotency-Key": f"ui-sample-{uuid.uuid4()}"} | ({"If-Match": etag} if etag else {})
+        r = self.http.post(url, json=body, headers=headers)
+        if r.status_code not in ok:
+            raise SystemExit(f"{self.name}: POST {url} answered {r.status_code}: {r.text}")
+        return r.json()
+
+
+def _sample(prefix: str) -> dict[str, Any]:
+    [path] = SAMPLES.glob(f"*-{prefix}.json")
+    body: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))["body"]
+    return body
+
+
+def _configs(author: User, approver: User) -> None:
+    for resource, prefix, config_id in CONFIGS:
+        items = author.get(f"/api/v1/{resource}")["items"]
+        if any(i["status"] == "active" and config_id in (None, i["config_id"]) for i in items):
+            continue
+        v = author.post(f"/api/v1/{resource}", _sample(prefix))
+        for verb, who in (("submit", author), ("approve", approver), ("activate", approver)):
+            v = who.post(f"/api/v1/{resource}/{v['config_id']}/versions/{v['version']}:{verb}", etag=v["etag"])
+        print(f"activated {resource} {v['config_id']}")
+
+
+def _periods(controller: User) -> None:
+    for period in PERIODS:
+        r = controller.http.get(f"/api/v1/periods/US01/{period}")
+        if r.status_code == 404:
+            controller.post("/api/v1/periods", {"entity_id": "US01", "period": period})
+            print(f"opened US01 {period}")
+
+
+def _journal(alice: User, template: str, day: str, text: str, lines: list[tuple[str, str, int]], **extra: Any) -> Any:
+    body = {
+        "entity_id": "US01",
+        "template_id": template,
+        "accounting_date": day,
+        "description": text,
+        "lines": [{"account": a, "side": s, "amount_minor": m} | extra.get("line", {}) for a, s, m in lines],
+    } | ({"header": extra["header"]} if "header" in extra else {})
+    return alice.post("/api/v1/journals", body)
+
+
+def _move(user: User, j: dict[str, Any], verb: str, body: dict[str, Any] | None = None) -> Any:
+    return user.post(f"/api/v1/journals/{j['journal_id']}:{verb}", body, etag=j["etag"])
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--base", default="http://127.0.0.1:8088", help="devproxy's address")
+    args = parser.parse_args()
+    alice, dave, erin = (User(args.base, n) for n in ("alice", "dave", "erin"))
+    _configs(alice, dave)
+    _periods(dave)
+    latest = alice.get(f"/api/v1/journals?entity_id=US01&period={PERIODS[-1]}")["items"]
+    if any(j["status"] == "cancelled" for j in latest):
+        print(f"US01's sample journals for {PERIODS[-1]} are already there: nothing added")
+        return 0
+
+    std, acc, rec = "sample_standard_journal", "sample_accrual", "sample_reclass"
+    drafts = [
+        _journal(
+            alice,
+            std,
+            "2026-12-04",
+            "Payment provider fees for December, accrued",
+            [("6030", "DR", 1_250_000), ("2430", "CR", 1_250_000)],
+        ),
+        _journal(
+            alice,
+            acc,
+            "2026-12-31",
+            "Carrier labels used in December, not yet invoiced",
+            [("5020", "DR", 8_430_015), ("2410", "CR", 8_430_015)],
+            header={"accrual_type": "carrier"},
+        ),
+        _journal(
+            alice,
+            rec,
+            "2026-12-10",
+            "Marketing incentives booked to processing fees",
+            [("6010", "DR", 312_500), ("6030", "CR", 312_500)],
+            line={"values": {"reason_code": "misposting"}},
+        ),
+    ]
+    pending = [
+        _journal(
+            alice,
+            std,
+            "2026-12-08",
+            "Chargeback reserve true-up for open disputes",
+            [("6040", "DR", 2_000_000), ("2310", "CR", 2_000_000)],
+        ),
+        _journal(
+            alice,
+            std,
+            "2026-12-09",
+            "Dispute fees billed by the payment provider, week 49",
+            [("6050", "DR", 640_000), ("2430", "CR", 640_000)],
+        ),
+        _journal(
+            alice,
+            acc,
+            "2026-11-30",
+            "November marketing agency fees accrued",
+            [("6010", "DR", 4_500_000), ("2430", "CR", 4_500_000)],
+            header={"accrual_type": "marketing"},
+        ),
+    ]
+    approved = [
+        _journal(
+            alice,
+            std,
+            "2026-11-14",
+            "Bank fee charged twice in November, corrected",
+            [("1010", "DR", 1_500_000), ("6030", "CR", 1_500_000)],
+        ),
+        _journal(
+            alice,
+            std,
+            "2026-11-21",
+            "Chargeback provision for week 47",
+            [("6040", "DR", 2_750_000), ("2310", "CR", 2_750_000)],
+        ),
+    ]
+    sent_back = _journal(
+        alice,
+        std,
+        "2026-12-07",
+        "Carrier rebate for the fourth quarter, estimated",
+        [("2420", "DR", 980_000), ("5020", "CR", 980_000)],
+    )
+    cancelled = _journal(
+        alice,
+        std,
+        "2026-12-02",
+        "Carrier rebate entered twice by mistake",
+        [("2420", "DR", 980_000), ("5020", "CR", 980_000)],
+    )
+
+    for j in pending + approved + [sent_back]:
+        j.update(_move(alice, j, "submit"))
+    for j in approved + pending[2:]:  # level 1
+        if j["status"] == "pending_approval":
+            j.update(_move(dave, j, "approve"))
+    for j in approved:  # level 2, where the routing asks for it
+        if j["status"] == "pending_approval":
+            j.update(_move(erin, j, "approve"))
+    _move(dave, sent_back, "reject", {"reason": "Attach the carrier's rebate letter and split it by month."})
+    _move(alice, cancelled, "cancel")
+    print(f"added {len(drafts) + len(pending) + len(approved) + 2} sample journals to US01")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

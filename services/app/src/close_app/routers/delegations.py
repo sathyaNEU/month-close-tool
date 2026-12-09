@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
 from close_app import audit, idempotency
+from close_app.api_models import NotificationList, described
 from close_app.authz import GLOBAL, Action, access, holds
 from close_app.context import AppContext
 from close_app.guard import Caller, not_found
@@ -100,7 +101,12 @@ def _note(row: Any) -> dict[str, Any]:
     }
 
 
-@router.get("/notifications", openapi_extra=access("authenticated"), name="list_notifications")
+@router.get(
+    "/notifications",
+    openapi_extra=access("authenticated"),
+    name="list_notifications",
+    responses=described(NotificationList),
+)
 def list_notifications(request: Request, p: Caller) -> dict[str, Any]:
     with _ctx(request).engine.connect() as conn:
         rows = conn.execute(
