@@ -1,6 +1,327 @@
 // The UI's styles: IBM Carbon, with the IBM Plex fonts bundled (never the IBM CDN: a customer's workspace may block
-// egress, and the content security policy allows only this origin).
+// egress, and the content security policy allows only this origin). Layout uses Carbon's spacing, type and theme
+// tokens, so the light and dark themes both follow.
 @use "@carbon/react" with (
   $font-path: "~@ibm/plex",
   $use-akamai-cdn: false
 );
+@use "@carbon/react/scss/spacing" as *;
+@use "@carbon/react/scss/theme" as *;
+@use "@carbon/react/scss/type" as *;
+@use "@carbon/react/scss/breakpoint" as *;
+
+.app-theme {
+  min-height: 100vh;
+  background: $background;
+  color: $text-primary;
+}
+
+.app-content {
+  padding: calc(3rem + #{$spacing-05}) $spacing-07 $spacing-09;
+  min-height: 100vh;
+  background: $background;
+
+  @include breakpoint(lg) {
+    margin-left: 16rem; // Carbon's expanded side navigation
+  }
+
+  &:focus {
+    outline: none;
+  }
+}
+
+.page-standalone {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: $spacing-10 $spacing-07;
+
+  > * + * {
+    margin-top: $spacing-06;
+  }
+}
+
+.page-header {
+  margin-bottom: $spacing-07;
+
+  &__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-05;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin-top: $spacing-03;
+  }
+
+  &__title {
+    @include type-style("productive-heading-05");
+  }
+
+  &__subtitle {
+    @include type-style("body-01");
+
+    margin-top: $spacing-03;
+    color: $text-secondary;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-03;
+  }
+}
+
+.section-title {
+  @include type-style("productive-heading-03");
+
+  margin-bottom: $spacing-05;
+}
+
+.muted {
+  color: $text-secondary;
+}
+
+.helper {
+  @include type-style("helper-text-01");
+
+  color: $text-helper;
+  margin-top: $spacing-02;
+}
+
+.money,
+.cell-number,
+.cds--data-table .cell-number {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.account-code {
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.cell-description {
+  display: inline-block;
+  max-width: 32rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.context-bar {
+  > .cds--form-item {
+    flex: none;
+    width: auto;
+  }
+
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-07;
+  margin-bottom: $spacing-06;
+  padding-bottom: $spacing-05;
+  border-bottom: 1px solid $border-subtle;
+}
+
+.problem-notice {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-03;
+  margin: $spacing-05 0;
+}
+
+.loading-block {
+  padding: $spacing-07 0;
+}
+
+.empty-state {
+  padding: $spacing-07 $spacing-05;
+  color: $text-secondary;
+}
+
+.plain-list {
+  list-style: none;
+
+  > li + li {
+    margin-top: $spacing-03;
+  }
+}
+
+.home-grid {
+  row-gap: $spacing-05;
+}
+
+.count-tile {
+  height: 100%;
+  min-height: 8rem;
+
+  &__count {
+    @include type-style("productive-heading-07");
+
+    margin-top: $spacing-05;
+  }
+}
+
+.home-panel,
+.journal-section {
+  margin-bottom: $spacing-05;
+}
+
+.journal-subtitle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: $spacing-03;
+  align-items: center;
+}
+
+.journal-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: $spacing-03;
+
+  &__buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-03;
+    justify-content: flex-end;
+  }
+}
+
+.journal-grid {
+  row-gap: $spacing-05;
+}
+
+.facts {
+  &__row {
+    display: grid;
+    grid-template-columns: 9rem 1fr;
+    gap: $spacing-03;
+    padding: $spacing-03 0;
+    border-bottom: 1px solid $border-subtle;
+  }
+
+  dt {
+    color: $text-secondary;
+  }
+}
+
+.timeline {
+  list-style: none;
+
+  > li {
+    padding: $spacing-03 0 $spacing-03 $spacing-05;
+    border-left: 2px solid $border-subtle;
+  }
+
+  &__what {
+    font-weight: 600;
+  }
+
+  &__reason {
+    margin-top: $spacing-02;
+    padding-left: $spacing-03;
+    color: $text-secondary;
+    border-left: 2px solid $border-strong;
+  }
+}
+
+.totals-row td {
+  font-weight: 600;
+}
+
+.attach {
+  margin-top: $spacing-05;
+}
+
+.pager {
+  display: flex;
+  gap: $spacing-05;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: $spacing-05;
+}
+
+.journal-filters {
+  gap: $spacing-06;
+  align-items: center;
+  padding: 0 $spacing-05;
+}
+
+.journal-form > * + * {
+  margin-top: $spacing-05;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: $spacing-05;
+  margin-bottom: $spacing-05;
+}
+
+.lines-grid {
+  overflow-x: auto;
+
+  td {
+    vertical-align: top;
+  }
+}
+
+.cell-account {
+  min-width: 18rem;
+
+  .cds--label {
+    margin: 0; // its text is visually hidden: the column header labels it for sight
+  }
+}
+
+.cell-dimensions {
+  min-width: 10rem;
+
+  > * + * {
+    margin-top: $spacing-02;
+  }
+}
+
+.totals-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-07;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: $spacing-05;
+  padding: $spacing-05;
+  background: $layer-01;
+
+  &__item dt {
+    @include type-style("label-01");
+
+    color: $text-secondary;
+  }
+
+  &__item dd {
+    @include type-style("productive-heading-03");
+  }
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-03;
+  margin-top: $spacing-07;
+}
+
+.user-panel__body {
+  padding: $spacing-05;
+
+  > * + * {
+    margin-top: $spacing-05;
+  }
+}
+
+.user-panel__name {
+  @include type-style("productive-heading-02");
+}
+
+.user-panel__email {
+  color: $text-secondary;
+}

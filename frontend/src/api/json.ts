@@ -34,7 +34,7 @@ const revive: SourceReviver = (key, value, context) => {
 
 /** Parse the API's JSON, with every *_minor integer as a BigInt. */
 export function parseJson(text: string): unknown {
-  return JSON.parse(text, revive as (this: unknown, key: string, value: unknown) => unknown);
+  return JSON.parse(text, revive);
 }
 
 /** Write JSON for the API, with BigInts as exact JSON numbers. */

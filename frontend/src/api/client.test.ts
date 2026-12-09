@@ -14,7 +14,7 @@ let calls: { url: string; init: RequestInit | undefined }[] = [];
 function serve(...responses: (Response | Error)[]): void {
   const queue = [...responses];
   const handler: Handler = (input, init) => {
-    calls.push({ url: String(input), init });
+    calls.push({ url: input instanceof Request ? input.url : input.toString(), init });
     const next = queue.shift();
     if (next === undefined) throw new Error("no more answers");
     return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);

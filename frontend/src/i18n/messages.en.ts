@@ -72,6 +72,7 @@ export const en = {
   "home.notifications.none": "No reminders.",
   "home.tasks": "Your close tasks",
   "home.tasks.none": "No close tasks are waiting for you in {period}.",
+  "home.tasks.pickEntity": "Choose an entity above to see its close tasks.",
   "home.tasks.noChecklist": "No close checklist has been generated for {entity} {period} yet.",
   "home.viewAll": "View all",
 
@@ -183,7 +184,6 @@ export const en = {
   "editor.entity": "Entity",
   "editor.template": "Template",
   "editor.date": "Accounting date",
-  "editor.dateHelp": "Year, month and day, for example 2026-12-31",
   "editor.description": "Description",
   "editor.descriptionHelp": "At least {min} characters.",
   "editor.currency": "Currency",
