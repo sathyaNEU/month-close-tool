@@ -3,7 +3,9 @@
 - **The system of record, as it is.** Every file is rows of the app's own tables for the entity and period, read in
   one ``REPEATABLE READ`` transaction, so the files agree with each other. Nothing in a pack is computed anew.
 - **CSV, readable anywhere.** One file per table, its columns as stored; JSON values as canonical JSON, timestamps in
-  ISO 8601, amounts in minor units as integers.
+  ISO 8601, amounts in minor units as integers. Text that starts like a spreadsheet formula (``=``, ``+``, ``-``,
+  ``@``, a tab or a carriage return) is written with a leading apostrophe, as the journal population export does, so
+  opening a file never runs what someone typed (CWE-1236); the manifest says so.
 - **A manifest** (``manifest.json``, canonical JSON): the entity and period, who generated the pack and when, every
   file's row count and SHA-256, and the audit chain's head at the moment of reading, so a later reader can check the
   pack against the chain.
@@ -40,6 +42,7 @@ from sqlalchemy import Connection, Engine, text
 
 from close_app import audit
 from close_app.close.ledger_writers import window_start
+from close_app.journals.evidence import FORMULA_START, spreadsheet_safe
 from close_contracts.canonical_json import canonical_json
 from close_platform.query.writers import ROW_COLUMNS, WriterCheck
 
@@ -136,6 +139,8 @@ class Pack:
 def _cell(value: Any) -> str:
     if value is None:
         return ""
+    if isinstance(value, str):
+        return spreadsheet_safe(value)  # only typed text: a number stays a number, a negative one too
     if isinstance(value, datetime):
         return value.isoformat()
     if isinstance(value, date):
@@ -210,6 +215,7 @@ def build(
         "generated_at": generated_at.isoformat(),
         "audit_head": {"seq": int(head.last_seq), "hash": str(head.last_hash)},
         "ledger_writers": written.summary() | {"checked": True} if written is not None else NOT_CHECKED,
+        "csv": {"formula_guard": f"a text cell starting with one of {list(FORMULA_START)} has a leading apostrophe"},
         "files": {
             name: {"sha256": hashlib.sha256(body).hexdigest(), "rows": counts[name]}
             for name, body in sorted(files.items())

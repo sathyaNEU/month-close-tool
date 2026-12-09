@@ -84,15 +84,18 @@ def _plain(value: Any) -> Any:
     return value
 
 
-_FORMULA_START: Final = ("=", "+", "-", "@", "\t", "\r")
+FORMULA_START: Final = ("=", "+", "-", "@", "\t", "\r")
+
+
+def spreadsheet_safe(text: str) -> str:
+    """Text a spreadsheet won't run as a formula (CWE-1236): one that starts like a formula gets a leading quote."""
+    return "'" + text if text.startswith(FORMULA_START) else text
 
 
 def _cell(value: Any) -> Any:
     """A CSV cell a spreadsheet won't run: text a preparer typed that starts like a formula gets a leading quote."""
     plain = _plain(value)
-    if isinstance(plain, str) and plain.startswith(_FORMULA_START):
-        return "'" + plain
-    return plain
+    return spreadsheet_safe(plain) if isinstance(plain, str) else plain
 
 
 def population_csv(conn: Connection, entity_ids: list[str]) -> str:

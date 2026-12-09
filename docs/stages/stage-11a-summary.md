@@ -58,6 +58,10 @@ The workspace checks run in the gate:
 2. **Gate 9c's first run failed one browser test.** axe judged a dialog's button halfway through a transition. The suite now waits for transitions before axe reads a page ([stage-9c-summary.md](stage-9c-summary.md)).
 3. **The migrations' own commits named no run.** `ddl_apply` created and altered tables without the run metadata the writing jobs record, so locally the writer check couldn't tell its commits from anyone else's. It now records its run for every statement.
 4. **The idempotency test didn't know the access reviews' POSTs,** and failed until it replayed them.
+5. **The pack's CSVs would have run a formula someone typed.**
+   - A description starting with `=` opens in a spreadsheet as a formula (CWE-1236).
+   - The journal population export has guarded against that since Stage 7a. The pack now uses the same guard, a leading apostrophe on text that starts like a formula, and its manifest says so.
+   - ADR-0024 had said CSV had no such risk. It now says it does, and how the pack defends.
 
 ## Where the build differs from the plan
 

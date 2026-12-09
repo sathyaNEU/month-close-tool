@@ -23,7 +23,7 @@ An external auditor tests a month-end close by sampling it: the period's journal
   - **Stable bytes.** The ZIP's bytes depend only on its files: fixed timestamps and sorted names.
   - **Recorded.** Its SHA-256 is returned in a header and recorded in an `evidence.pack` audit event, so any copy can be checked against the record later.
   - **Not chosen:**
-    - Excel: CSV opens anywhere, diffs cleanly, and has no formula injection to defend against.
+    - Excel: CSV opens anywhere and diffs cleanly. A CSV opened in a spreadsheet can still run a formula someone typed (CWE-1236), so text that starts like one is written with a leading apostrophe, as the journal population export does, and the manifest says so.
     - A PDF report: an auditor re-performs from data, not from a rendering.
 - **Access reviews.** A platform admin opens a review over some scopes. Each role assignment active in them becomes an item. An entity's controller decides its items (`access.review`), and a platform admin the global ones; nobody decides their own access, which the table also refuses. Closing needs every item decided, and revokes the marked assignments in the same transaction, each recorded as the deciding reviewer's `access.revoke` with its reason. One review is open at a time, so an item belongs to exactly one open review.
 - **The change log** is the configuration versions activated or retired in the pack's window, with their author, submitter, approver and activator. A specification is named by its SHA-256, and its full text stays in the configuration screens.

