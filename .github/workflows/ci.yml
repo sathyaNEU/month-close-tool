@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   static:
-    name: versions, lint, types, workflow lint
+    name: versions, lint, types, workflow lint, the UI's checks and tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -37,7 +37,9 @@ jobs:
           distribution: temurin
           java-version: "21"
       - run: uv sync --all-packages --locked
-      - run: make check-versions lint typecheck lint-workflows
+      - name: Node.js 26, for the UI (a pinned version and checksum)
+        run: tools/install_node.sh "$RUNNER_TEMP/node" >> "$GITHUB_PATH"
+      - run: make check-versions lint typecheck lint-workflows ui-check ui-test
 
   tests:
     name: unit, Spark, wheels, parity, platform, app, emulator
@@ -67,7 +69,7 @@ jobs:
           docker compose -f compose.test.yaml --profile pg logs --no-color --timestamps --tail=200
 
   security:
-    name: bandit, pip-audit, gitleaks, trivy
+    name: bandit, pip-audit, gitleaks, npm audit, trivy
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -81,5 +83,7 @@ jobs:
           version: "0.12.19"
           enable-cache: false
       - run: uv sync --all-packages --locked
+      - name: Node.js 26, for the UI (a pinned version and checksum)
+        run: tools/install_node.sh "$RUNNER_TEMP/node" >> "$GITHUB_PATH"
       - run: make secrets
-      - run: make security images scan
+      - run: make security ui-audit images scan

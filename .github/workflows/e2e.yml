@@ -1,5 +1,5 @@
-# End to end: the whole local stack in Docker Compose on a runner, the smoke flow, then the
-# fault-injection suite (the same `make` targets as Gate 1a/1b).
+# End to end: the whole local stack in Docker Compose on a runner, the smoke flow, the fault-injection suite
+# (the same `make` targets as Gate 1a/1b), then the UI's browser suite in Chromium, Firefox and WebKit (Gate 9a).
 # Runs on `main`, on the development sessions' branches (claude/...) and on demand. Same hardening as
 # ci.yml: SHA-pinned actions, no token permissions, no persisted credentials.
 name: e2e
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   stack:
-    name: compose stack, smoke, fault injection
+    name: compose stack, smoke, fault injection, browser suite
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -31,10 +31,13 @@ jobs:
           version: "0.12.19"
           enable-cache: false
       - run: uv sync --all-packages --locked
+      - name: Node.js 26, for the UI (a pinned version and checksum)
+        run: tools/install_node.sh "$RUNNER_TEMP/node" >> "$GITHUB_PATH"
       - run: make secrets
       - run: make up
       - run: make smoke
       - run: make test-e2e
+      - run: make ui-e2e
       - name: collect container logs
         if: failure()
         # In the job's own log as well as the artifact, which expires: each service's last lines.
@@ -52,3 +55,10 @@ jobs:
           name: compose-logs
           path: compose-logs.txt
           retention-days: 7
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: browser-suite
+          path: frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
