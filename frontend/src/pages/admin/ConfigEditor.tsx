@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { newId } from "../../api/ids";
+import { parseJson, stringifyJson } from "../../api/json";
 import { isApiError } from "../../api/problem";
 import { useConfigChanges, useConfigVersion } from "../../api/queries";
 import type { ConfigVersion } from "../../api/types";
@@ -61,7 +62,7 @@ function SpecEditor({ kind, configId, editing, start }: {
 }) {
   const navigate = useNavigate();
   const { save } = useConfigChanges(kind.resource);
-  const [text, setText] = useState(() => JSON.stringify(start.spec, null, 2));
+  const [text, setText] = useState(() => stringifyJson(start.spec, 2));
   const [effective, setEffective] = useState(start.effective_from);
   const [unreadable, setUnreadable] = useState<string | null>(null);
   const [key] = useState(newId); // one key for this draft: saving again can't make a second one
@@ -75,7 +76,7 @@ function SpecEditor({ kind, configId, editing, start }: {
   const submit = () => {
     let spec: unknown;
     try {
-      spec = JSON.parse(text);
+      spec = parseJson(text); // amounts (*_minor) read exactly, as the server will
     } catch (error) {
       setUnreadable(String(error));
       return;

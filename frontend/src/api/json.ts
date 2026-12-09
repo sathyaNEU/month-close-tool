@@ -37,7 +37,7 @@ export function parseJson(text: string): unknown {
   return JSON.parse(text, revive);
 }
 
-/** Write JSON for the API, with BigInts as exact JSON numbers. */
-export function stringifyJson(value: unknown): string {
-  return JSON.stringify(value, (_key, v: unknown) => (typeof v === "bigint" ? JSON.rawJSON(v.toString()) : v));
+/** Write JSON for the API, with BigInts as exact JSON numbers; ``space`` indents it for people (Stage 9c). */
+export function stringifyJson(value: unknown, space?: number): string {
+  return JSON.stringify(value, (_key, v: unknown) => (typeof v === "bigint" ? JSON.rawJSON(v.toString()) : v), space);
 }

@@ -6,7 +6,7 @@ The third part of the enterprise UI ([stage-9c-plan.md](stage-9c-plan.md)): gove
   - Every kind the platform configures (14), each with its configurations and their latest versions; a "waiting for you" mark where the caller may approve or activate.
   - A configuration's versions, and a chosen version's specification, who created, submitted, approved, activated and retired it, and what changed against the version in force, path by path, with records matched by the field that names them.
   - A new configuration, the next version from an existing one, or an edit of a draft, as JSON. The server checks it on save and its problems are listed by path; a text that isn't JSON is refused before it is sent.
-  - Submit, approve, reject (with a reason), activate and retire (with an optional end date), offered only when the server says the caller may.
+  - Submit, approve, reject (with a reason), activate, and retire (from a date after it took effect), offered only when the server says the caller may.
 - **Roles and access.** Who holds which role where, filtered as you type; granting a role to a colleague found by name, and revoking one, after confirming.
 - **Delegations.** The approval authority you delegated and that was delegated to you, with each one's state (upcoming, in effect, ended, ended early); delegating to a colleague found by name, for some entities and dates; ending one early.
 - **The audit log.** Events newest first, filtered by action and actor, older pages on request; for an auditor of the whole platform, the hash chain verified from the first event to the head, with its progress.

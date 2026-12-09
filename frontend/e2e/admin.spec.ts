@@ -42,7 +42,7 @@ test("a template goes from draft to active and is retired, with two people", asy
   await page.getByRole("button", { name: "Activate" }).click();
   await expect(page.getByText("Active. The version it replaces is retired.")).toBeVisible();
   await page.getByRole("tab", { name: "Specification" }).click();
-  await expect(page.getByLabel("Specification")).toContainText(id);
+  await expect(page.getByRole("region", { name: "Specification" })).toContainText(id);
   await expectAccessible(page);
   await page.getByRole("button", { name: "Retire" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Retire" }).click();
@@ -58,13 +58,13 @@ test("an administrator grants a role to a colleague found by name, and revokes i
   await expectAccessible(page);
   await page.getByRole("button", { name: "Grant a role" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("combobox", { name: "To" }).fill("bob");
+  await dialog.getByRole("combobox", { name: "To", exact: true }).fill("bob");
   await page.getByRole("option", { name: /bob/ }).first().click();
-  await dialog.getByLabel("Role").selectOption("auditor");
-  await dialog.getByRole("combobox", { name: "Where" }).fill("EU01");
+  await dialog.getByLabel("Role").selectOption("config_author"); // a role bob holds nowhere
+  await dialog.getByRole("combobox", { name: "Where" }).fill("US01");
   await expectAccessible(page);
   await dialog.getByRole("button", { name: "Grant a role" }).click();
-  const granted = page.getByRole("row").filter({ hasText: "1002" }).filter({ hasText: "auditor" });
+  const granted = page.getByRole("row").filter({ hasText: "1002" }).filter({ hasText: "config_author" });
   await expect(granted).toHaveCount(1);
   await granted.getByRole("button", { name: /Revoke/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
@@ -79,7 +79,7 @@ test("an approver delegates next year's approvals and ends the delegation", asyn
   await expect(page.getByRole("heading", { level: 1, name: "Delegations" })).toBeVisible();
   await page.getByRole("button", { name: "Delegate my approvals" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("combobox", { name: "To" }).fill("alice");
+  await dialog.getByRole("combobox", { name: "To", exact: true }).fill("alice");
   await page.getByRole("option", { name: /alice/ }).first().click();
   await dialog.getByLabel("Starts").fill("2027-03-01");
   await dialog.getByLabel("Ends").fill("2027-03-05");

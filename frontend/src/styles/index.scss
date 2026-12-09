@@ -645,3 +645,11 @@
     margin-top: $spacing-05;
   }
 }
+
+.problem-notice__issues {
+  margin-top: $spacing-03;
+
+  li {
+    padding: $spacing-02 0;
+  }
+}

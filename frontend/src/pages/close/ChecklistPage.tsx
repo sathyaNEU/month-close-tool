@@ -4,6 +4,7 @@
 import { Button, InlineNotification, Modal, ProgressBar, Tag, TextArea } from "@carbon/react";
 import { useState } from "react";
 
+import { stringifyJson } from "../../api/json";
 import { isApiError } from "../../api/problem";
 import { useChecklist, useChecklistChanges, usePeriods, useTask } from "../../api/queries";
 import type { CloseTask, Person, TaskEvent } from "../../api/types";
@@ -235,7 +236,7 @@ function TaskPanel({ entity, period, taskId, waitsFor, onClose }: {
                 {Object.entries(task.data.evidence).map(([key, value]) => (
                   <div className="facts__row" key={key}>
                     <dt>{key}</dt>
-                    <dd>{typeof value === "object" ? JSON.stringify(value) : String(value)}</dd>
+                    <dd>{typeof value === "object" ? stringifyJson(value) : String(value)}</dd>
                   </div>
                 ))}
               </dl>

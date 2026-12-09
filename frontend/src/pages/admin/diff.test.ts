@@ -30,6 +30,14 @@ describe("a configuration's changes", () => {
     expect(diff({ same: [1, 2] }, { same: [1, 2] })).toEqual([]);
   });
 
+  it("compare and show amounts, which are BigInts, exactly", () => {
+    const before = { attachment_required_from_minor: 2n ** 60n };
+    const after = { attachment_required_from_minor: 2n ** 60n + 1n };
+    expect(diff(before, before)).toEqual([]);
+    const [change] = diff(before, after);
+    expect(shortly(change?.after)).toBe("1152921504606846977");
+  });
+
   it("show a value on one short line", () => {
     expect(shortly({ a: 1 })).toBe('{"a":1}');
     expect(shortly("x".repeat(200), 10)).toHaveLength(10);

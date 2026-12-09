@@ -26,6 +26,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import type { ConfigVerb } from "../../api/endpoints";
+import { stringifyJson } from "../../api/json";
 import { isApiError } from "../../api/problem";
 import { useConfigChanges, useConfigVersion, useConfigVersions } from "../../api/queries";
 import type { ConfigAction, ConfigVersion, ConfigVersionSummary } from "../../api/types";
@@ -208,7 +209,7 @@ function Chosen({ kind, configId, version, active, all }: {
           </TabPanel>
           <TabPanel>
             <pre className="spec" role="region" tabIndex={0} aria-label={t("config.tab.spec")}>
-              {JSON.stringify(v.spec, null, 2)}
+              {stringifyJson(v.spec, 2)}
             </pre>
           </TabPanel>
         </TabPanels>
@@ -274,6 +275,15 @@ function Changes({ before, after, against }: { before: unknown; after: unknown; 
   );
 }
 
+/** The earliest a version can stop applying: the day after it took effect, or today if that is later. */
+function dayAfter(effectiveFrom: string): string {
+  const next = new Date(`${effectiveFrom}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const earliest = next.toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  return today > earliest ? today : earliest;
+}
+
 const DONE: Record<ConfigVerb, string> = {
   submit: t("config.done.submit"),
   approve: t("config.done.approve"),
@@ -287,7 +297,7 @@ function Actions({ kind, version }: { kind: Kind; version: ConfigVersion }) {
   const { move } = useConfigChanges(kind.resource);
   const [asking, setAsking] = useState<"reject" | "retire" | null>(null);
   const [reason, setReason] = useState("");
-  const [until, setUntil] = useState("");
+  const [until, setUntil] = useState(() => dayAfter(version.effective_from));
   const [done, setDone] = useState<string | null>(null);
   const allowed = new Set<ConfigAction>(version.allowed_actions);
   const act = (verb: ConfigVerb, body?: object) => {
@@ -340,6 +350,7 @@ function Actions({ kind, version }: { kind: Kind; version: ConfigVersion }) {
       {move.error !== null && (
         <ProblemNotice
           error={move.error}
+          issues
           {...(stale ? { onRetry: () => { move.reset(); window.location.reload(); } } : {})}
         />
       )}
@@ -373,9 +384,10 @@ function Actions({ kind, version }: { kind: Kind; version: ConfigVersion }) {
         primaryButtonText={t("config.action.retire")}
         secondaryButtonText={t("journal.confirm.back")}
         onRequestClose={() => { setAsking(null); }}
+        primaryButtonDisabled={until <= version.effective_from}
         onRequestSubmit={() => {
           setAsking(null);
-          act("retire", until === "" ? undefined : { effective_to: until });
+          act("retire", { effective_to: until });
         }}
       >
         <p className="helper-block">{t("config.retire.detail")}</p>
@@ -383,8 +395,10 @@ function Actions({ kind, version }: { kind: Kind; version: ConfigVersion }) {
           id="config-retire-until"
           type="date"
           labelText={t("config.retire.until")}
-          helperText={t("config.retire.untilHelp")}
+          helperText={t("config.retire.untilHelp", { from: formatDate(version.effective_from) })}
           value={until}
+          invalid={until <= version.effective_from}
+          invalidText={t("config.retire.untilAfter", { from: formatDate(version.effective_from) })}
           onChange={(e) => { setUntil(e.target.value); }}
         />
       </Modal>

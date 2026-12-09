@@ -1,3 +1,5 @@
+import { stringifyJson } from "../../api/json";
+
 // What changed between two versions of a configuration (Stage 9c), path by path. Lists of records are matched by
 // the field that names each record (an account's code, a template's id...), so adding one account reads as one
 // addition rather than every later account changing.
@@ -62,7 +64,7 @@ function sharedIdentity(before: Json[], after: Json[]): string | undefined {
 const pointer = (segment: string | number): string => String(segment).replace(/~/g, "~0").replace(/\//g, "~1");
 
 function same(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return stringifyJson(a) === stringifyJson(b); // amounts (*_minor) are BigInts, which JSON.stringify refuses
 }
 
 /** Every change from ``before`` to ``after``, in the order the paths sort. */
@@ -108,6 +110,6 @@ export function diff(before: unknown, after: unknown, path = ""): Change[] {
 
 /** A value as one short line, for showing beside its path. */
 export function shortly(value: unknown, max = 120): string {
-  const text = value === undefined ? "" : JSON.stringify(value);
+  const text = value === undefined ? "" : stringifyJson(value);
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
