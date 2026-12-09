@@ -46,6 +46,7 @@ class Principal:
     groups_known: bool = False  # whether its groups were read (with its token): empty may then mean none
     via: tuple[tuple[str, str, str], ...] = ()  # (role, scope, group) for each role held through a group
     own: frozenset[Assignment] = frozenset()  # (role, scope) granted to it directly, whatever its groups hold
+    groups_fresh: bool = False  # its groups were read within their fresh window, not only standing: SoD relies on it
 
 
 def _single(request: Request, name: str, *, required: bool) -> str | None:
@@ -97,7 +98,7 @@ def principal_from_request(request: Request, engine: Engine) -> Principal:
     ctx = getattr(request.app.state, "ctx", None)
     memberships = getattr(ctx, "memberships", None)
     read = memberships.of(user_id, email, _token(request)) if memberships is not None else None
-    groups = read or frozenset()
+    groups = read.groups if read is not None else frozenset()
     assignments, via, own = _assignments(engine, user_id, groups)
     settings = getattr(ctx, "settings", None)
     admin_email = getattr(settings, "bootstrap_admin_email", None)
@@ -110,7 +111,8 @@ def principal_from_request(request: Request, engine: Engine) -> Principal:
         assignments, via, own = _assignments(engine, user_id, groups)
     entities = frozenset(scope for _, scope in assignments if scope != GLOBAL)
     remember(engine, user_id, email, name or email)
-    return Principal(user_id, email, name or email, entities, assignments, groups, read is not None, via, own)
+    fresh = read is not None and read.fresh
+    return Principal(user_id, email, name or email, entities, assignments, groups, read is not None, via, own, fresh)
 
 
 def _token(request: Request) -> str | None:

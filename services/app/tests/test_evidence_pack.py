@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from journalkit import AUDITOR, CONTROLLER, OUTSIDER, PERIOD, PREPARER, approved, create, h, open_period, set_up
 from sqlalchemy import Engine, text
 
+from close_app import audit
 from close_app.close.evidence_pack import TABLES, manifest_of
 
 pytestmark = pytest.mark.pg
@@ -40,6 +41,17 @@ def test_the_pack_holds_the_period_of_its_entity_and_its_manifest_checks_every_f
 ) -> None:
     mine = approved(client, create(client))
     create(client, user=OUTSIDER, entity_id="EU01", lines=(("5020", "DR", 100), ("2410", "CR", 100)))
+    with engine.begin() as tx:  # Stage 13a: groups' grants, one global (an access event of no one entity)
+        for group, scope in (("Pack Auditors", "GLOBAL"), ("Pack Preparers", "US01"), ("Pack EU", "EU01")):
+            tx.execute(
+                text(
+                    "INSERT INTO group_role_assignments (assignment_id, group_name, role, scope, granted_by) "
+                    "VALUES (gen_random_uuid(), :g, 'auditor', :s, 'test')"
+                ),
+                {"g": group, "s": scope},
+            )
+        granted = audit.Event("test-admin", "access.grant_group", target="access:group:Pack Auditors:auditor:GLOBAL")
+        audit.append(tx, granted, None)
     r = download(client, CONTROLLER)
     assert r.status_code == 200, r.text
     assert r.headers["content-type"] == "application/zip"
@@ -70,6 +82,13 @@ def test_the_pack_holds_the_period_of_its_entity_and_its_manifest_checks_every_f
     access = rows(r.content, "access.csv")
     assert {(a["user_id"], a["scope"]) for a in access} >= {(PREPARER, "US01"), (CONTROLLER, "US01")}
     assert all(a["scope"] in {"US01", "GLOBAL"} for a in access)  # nobody's access to EU01
+    groups = rows(r.content, "access_groups.csv")  # Stage 13a: the groups' grants in US01 or global, not EU01's
+    assert {(g["group_name"], g["scope"]) for g in groups} == {("Pack Auditors", "GLOBAL"), ("Pack Preparers", "US01")}
+    global_events = rows(r.content, "access_events_global.csv")  # a global grant reaches every entity's pack
+    assert [(e["action"], e["target"]) for e in global_events if e["action"] == "access.grant_group"] == [
+        ("access.grant_group", "access:group:Pack Auditors:auditor:GLOBAL")
+    ]
+    assert all(e["entity_ids"] == "[]" for e in global_events)
     with engine.connect() as conn:
         head = conn.execute(text("SELECT last_seq FROM audit_chain_head WHERE id = 1")).scalar_one()
         recorded = conn.execute(

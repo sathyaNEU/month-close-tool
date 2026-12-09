@@ -62,8 +62,7 @@ _EVENTS_BACK = text(  # Stage 9c: newest first, the same filters
 )
 VERIFY_SLICE: Final = 50_000  # events one verification request checks at most (Stage 9c)
 _ASSIGNMENTS = (  # Stage 12a: paged and searched on the server; Stage 13c: with whether the grantee has left
-    "SELECT a.assignment_id, a.user_id, a.role, a.scope, a.granted_by, a.granted_at, n.last_seen_on, "
-    "CAST(n.updated_at AS date) AS seen_since, n.gone_reason "
+    "SELECT a.assignment_id, a.user_id, a.role, a.scope, a.granted_by, a.granted_at, n.last_seen_on, n.gone_reason "
     "FROM role_assignments a LEFT JOIN people n ON n.user_id = a.user_id WHERE a.revoked_at IS NULL"
 )
 _FOUND = " AND (a.user_id ILIKE :q OR a.role ILIKE :q OR a.scope ILIKE :q OR n.display_name ILIKE :q)"
@@ -188,10 +187,17 @@ def workspace_directory(request: Request, p: Caller) -> dict[str, Any]:
     are found among those with grants, not those the workspace says are gone. Why a read failed stays in the log."""
     _require_global(p, Action.ACCESS_READ, "workspace-directory")
     with _ctx(request).engine.connect() as conn:
-        row = conn.execute(text("SELECT readable, users, checked_at FROM workspace_directory WHERE id = 1")).first()
+        row = conn.execute(
+            text("SELECT readable, users, refused, checked_at FROM workspace_directory WHERE id = 1")
+        ).first()
     if row is None:
-        return {"readable": None, "users": None, "checked_at": None}
-    return {"readable": bool(row.readable), "users": row.users, "checked_at": row.checked_at.isoformat()}
+        return {"readable": None, "users": None, "refused": None, "checked_at": None}
+    return {
+        "readable": bool(row.readable),
+        "users": row.users,
+        "refused": row.refused,
+        "checked_at": row.checked_at.isoformat(),
+    }
 
 
 @router.get("/users", openapi_extra=access(Action.ACCESS_READ), responses=described(UserList))

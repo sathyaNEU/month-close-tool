@@ -591,6 +591,8 @@ export const en = {
   "leavers.lastGroups": "Last known groups: {groups}",
   "leavers.directoryUnreadable.title": "Only dormant people are found",
   "leavers.directoryUnreadable": "The app can't read the workspace's users, so it finds people who haven't signed in for a while, but not those who have left the workspace.",
+  "leavers.refused.title": "The last scan marked nobody",
+  "leavers.refused": "It would have marked {count} people gone at once, which is more likely a misread of the workspace's users than people leaving. Check the workspace's users; the next scan reads them again.",
   "groups.title": "Roles granted to groups",
   "groups.intro": "Everyone in a group holds its roles while the app knows them as members: a person's groups are read when they sign in.",
   "groups.grant": "Grant a role to a group",

@@ -273,6 +273,8 @@ def test_the_app_reads_the_workspaces_users_with_its_own_identity(emulator: str)
         httpx.post(f"{emulator}/__emulator/leaver", json={"user": "frank", "as": "inactive"}).raise_for_status()
         httpx.post(f"{emulator}/__emulator/leaver", json={"user": "erp", "as": "unlisted"}).raise_for_status()
         now = directory.users()
+        assert directory.user("Frank@Example.com") is False  # looked up on their own, by the SCIM filter
+        assert directory.user("erp@example.com") is None  # unlisted
         assert now["frank@example.com"] is False
         assert "erp@example.com" not in now
         assert len(now) == 6

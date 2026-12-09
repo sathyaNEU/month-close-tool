@@ -12,9 +12,10 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -23,8 +24,9 @@ from fastapi.testclient import TestClient
 from journalkit import PREPARER, body, create, moved, open_period, set_up
 from sqlalchemy import Engine, text
 
+from close_app import groups as groups_module
 from close_app.context import build_context
-from close_app.groups import GroupsUnavailableError, Identity, Memberships
+from close_app.groups import GroupsRefusedError, GroupsUnavailableError, Identity, Memberships, Read
 from close_app.journals import tasks
 from close_app.main import create_app
 from close_app.settings import Settings
@@ -126,30 +128,88 @@ def test_without_a_token_a_person_holds_only_their_own_grants(gclient: TestClien
 def test_groups_are_read_again_after_their_time_and_a_failed_read_stands_only_so_long(
     engine: Engine, directory: Directory
 ) -> None:
+    def of(m: Memberships, user: str = MEMBER, *, with_token: bool = True) -> Read | None:
+        return m.of(user, f"{user}@x", f"tok-{user}" if with_token else None)
+
     first = Memberships(engine, directory)
-    assert first.of(MEMBER, f"{MEMBER}@x", f"tok-{MEMBER}") == {"Finance US"}
-    assert first.of(MEMBER, f"{MEMBER}@x", f"tok-{MEMBER}") == {"Finance US"}
+    assert of(first) == Read(frozenset({"Finance US"}), fresh=True)
+    assert of(first) == Read(frozenset({"Finance US"}), fresh=True)
     assert directory.calls == 1  # this instance keeps them while they're fresh
-    assert Memberships(engine, directory).of(MEMBER, f"{MEMBER}@x", f"tok-{MEMBER}") == {"Finance US"}
+    assert of(Memberships(engine, directory)) == Read(frozenset({"Finance US"}), fresh=True)
     assert directory.calls == 1  # another instance reads the shared cache
     directory.people[f"tok-{MEMBER}"] = (f"{MEMBER}@x", {"Finance US", "Approvers US"})
-    assert Memberships(engine, directory, ttl_s=0).of(MEMBER, f"{MEMBER}@x", f"tok-{MEMBER}") == {
-        "Finance US",
-        "Approvers US",
-    }
+    assert of(Memberships(engine, directory, ttl_s=0)) == Read(frozenset({"Finance US", "Approvers US"}), fresh=True)
     assert directory.calls == 2  # past their time: read again
     directory.down = True
-    standing = Memberships(engine, directory, ttl_s=0).of(MEMBER, f"{MEMBER}@x", f"tok-{MEMBER}")
-    assert standing == {"Finance US", "Approvers US"}  # the last read stands for a day
-    assert Memberships(engine, directory, ttl_s=0, stale_s=0).of(MEMBER, f"{MEMBER}@x", f"tok-{MEMBER}") is None
+    down = Memberships(engine, directory, ttl_s=0)
+    standing = Read(frozenset({"Finance US", "Approvers US"}), fresh=False)
+    assert of(down) == standing  # the last read stands, but isn't fresh: separation of duties won't rely on it
+    assert of(down, OTHER) is None  # nothing stands for someone never read
+    assert (
+        directory.calls == 3
+    )  # the endpoint failed once: this instance backs off, the second person waits for nothing
+    with engine.begin() as tx:  # the read's own window ends (it was stored with a day to stand)
+        tx.execute(
+            text(
+                "UPDATE group_memberships SET read_at = now() - interval '2 days', "
+                "stands_until = now() - interval '1 day' WHERE user_id = :u"
+            ),
+            {"u": MEMBER},
+        )
+    assert of(Memberships(engine, directory, ttl_s=0)) is None  # past its window: only the person's own grants
     directory.down = False
     directory.people[f"tok-{OTHER}"] = ("someone-else@x", {"Platform Admins"})
-    assert Memberships(engine, directory).of(OTHER, f"{OTHER}@x", f"tok-{OTHER}") is None  # a token for someone else
-    assert Memberships(engine, directory).of(MEMBER, f"{MEMBER}@x", None) is None  # no token
-    assert Memberships(engine, None).of(MEMBER, f"{MEMBER}@x", f"tok-{MEMBER}") is None  # no identity endpoint
+    assert of(Memberships(engine, directory), OTHER) is None  # a token for someone else
+    assert of(Memberships(engine, directory), with_token=False) is None  # no token
+    assert of(Memberships(engine, None)) is None  # no identity endpoint
     with engine.connect() as conn:
         stored = conn.execute(text("SELECT user_id FROM group_memberships ORDER BY user_id")).scalars().all()
     assert stored == [MEMBER]  # nothing kept for the token that named someone else
+
+
+def test_a_read_is_kept_only_until_its_own_time_and_a_slower_read_never_overwrites_a_newer(
+    engine: Engine, directory: Directory
+) -> None:
+    """Memory never extends a read's freshness; the database keeps the newest read whatever order they land in."""
+    Memberships(engine, directory, stale_s=3600).of(MEMBER, f"{MEMBER}@x", f"tok-{MEMBER}")
+    with engine.begin() as tx:  # read nine minutes and a half ago: half a minute left
+        tx.execute(
+            text("UPDATE group_memberships SET read_at = now() - interval '570 seconds' WHERE user_id = :u"),
+            {"u": MEMBER},
+        )
+        window = tx.execute(
+            text("SELECT stands_until - read_at FROM group_memberships WHERE user_id = :u"), {"u": MEMBER}
+        ).scalar_one()
+    assert window <= timedelta(hours=1) + timedelta(seconds=570)  # the storing instance's standing window, not a day
+    later = Memberships(engine, directory)
+    assert later.of(MEMBER, f"{MEMBER}@x", f"tok-{MEMBER}") == Read(frozenset({"Finance US"}), fresh=True)
+    kept_for = later._known[MEMBER][0] - time.monotonic()
+    assert kept_for <= 31  # until the read's own time, never a fresh ten minutes from now
+    newest = datetime.now(UTC)
+    store = groups_module._STORE
+    with engine.begin() as tx:
+        tx.execute(store, {"u": "racer", "g": ["New"], "at": newest, "stale": 3600})
+        earlier = newest - timedelta(seconds=5)  # a read that began earlier and landed later
+        tx.execute(store, {"u": "racer", "g": ["Old"], "at": earlier, "stale": 3600})
+        kept = tx.execute(text("SELECT groups FROM group_memberships WHERE user_id = 'racer'")).scalar_one()
+    assert kept == ["New"]
+
+
+def test_a_refused_token_is_that_persons_and_does_not_back_off_everyone(engine: Engine) -> None:
+    class Refusing:
+        calls = 0
+
+        def identity(self, token: str) -> Identity:
+            self.calls += 1
+            if token == "tok-bad":
+                raise GroupsRefusedError("HTTP 401")
+            return Identity(f"{token.removeprefix('tok-')}@x", frozenset({"Finance US"}))
+
+    source = Refusing()
+    m = Memberships(engine, source)
+    assert m.of("bad", "bad@x", "tok-bad") is None
+    assert m.of(MEMBER, f"{MEMBER}@x", f"tok-{MEMBER}") == Read(frozenset({"Finance US"}), fresh=True)
+    assert source.calls == 2  # the refusal was the token's, not the endpoint's
 
 
 def test_nobody_grants_a_role_to_their_own_group_or_without_known_groups(
@@ -250,3 +310,27 @@ def test_group_windows_stay_within_what_the_database_counts(
     monkeypatch.setenv("CLOSE_GROUPS_TIMEOUT_S", str(timeout))
     with pytest.raises(ValueError, match="CLOSE_GROUPS_"):
         Settings()
+
+
+def test_separation_of_duties_waits_for_groups_read_just_now(
+    gclient: TestClient, engine: Engine, directory: Directory
+) -> None:
+    """Standing groups may be a day old, so the administrator may have joined the group since: a grant to a group, or a
+    decision on a group's review item, waits for their groups to be read again."""
+    assign(engine, ADMIN, "platform_admin", "GLOBAL")
+    assert gclient.get("/api/v1/whoami", headers=h(ADMIN)).status_code == 200  # read and stored
+    with engine.begin() as tx:  # past the fresh window, still standing
+        tx.execute(
+            text(
+                "UPDATE group_memberships SET read_at = now() - interval '20 minutes', "
+                "stands_until = now() + interval '1 hour' WHERE user_id = :u"
+            ),
+            {"u": ADMIN},
+        )
+    directory.down = True
+    gclient.app.state.ctx.memberships.forget()
+    refused = grant(gclient, "Finance US", "auditor", "US01")
+    assert (refused.status_code, refused.json()["title"]) == (409, "Your groups couldn't be read just now")
+    directory.down = False
+    gclient.app.state.ctx.memberships.forget()
+    assert grant(gclient, "Finance US", "auditor", "US01").status_code == 201  # read again: fresh

@@ -37,16 +37,24 @@ ADMIN = "leaver-admin"
 
 
 class Directory:
-    """The workspace's users as a test plays them: user name -> active, or an error."""
+    """The workspace's users as a test plays them: user name -> active, or an error. ``skipped`` are users the list
+    leaves out (as a list read a page at a time can) but a lookup of the one person finds."""
 
     def __init__(self, users: dict[str, bool] | None = None) -> None:
         self.listed = dict(users or {})
+        self.skipped: dict[str, bool] = {}
         self.down = False
+        self.asked: list[str] = []
 
     def users(self) -> dict[str, bool]:
         if self.down:
             raise DirectoryUnavailableError("PermissionDenied: the app may not read users")
         return dict(self.listed)
+
+    def user(self, name: str) -> bool | None:
+        self.asked.append(name)
+        everyone = {k.casefold(): v for k, v in (self.listed | self.skipped).items()}
+        return everyone.get(name.casefold())
 
 
 def h(user: str) -> dict[str, str]:
@@ -102,19 +110,22 @@ def test_a_persons_last_sign_in_day_is_kept_once_a_day_and_a_request_clears_a_go
 
 
 def test_the_scan_marks_people_the_workspace_lists_as_inactive_or_not_at_all_and_clears_them(engine: Engine) -> None:
-    for user in ("stays", "inactive", "unlisted", "no-grant"):
+    others = [f"a{n}" for n in range(8)]  # enough people still here that two leaving at once is plausible
+    for user in ("stays", "inactive", "unlisted", "no-grant", *others):
         person(engine, user, seen=date(2026, 12, 1))
-    for user in ("stays", "inactive", "unlisted"):
+    for user in ("stays", "inactive", "unlisted", *others):
         assign(engine, user, "auditor", "US01")
-    workspace = Directory({"stays@x": True, "inactive@x": False})
+    workspace = Directory({"stays@x": True, "inactive@x": False} | {f"{u}@x": True for u in others})
     assert leavers.scan(engine, workspace) == 2
-    assert gone_of(engine) == {"stays": None, "inactive": "inactive", "unlisted": "unknown", "no-grant": None}
+    marked = {"stays": None, "inactive": "inactive", "unlisted": "unknown", "no-grant": None}
+    assert gone_of(engine) == marked | dict.fromkeys(others)
+    assert workspace.asked == ["unlisted@x"]  # the one the list left out, asked about on its own
     assert leavers.scan(engine, workspace) == 0  # nothing new: no second event
     with engine.connect() as conn:
         events = conn.execute(text("SELECT target FROM audit_events WHERE action = 'access.person_gone'")).all()
         state = conn.execute(text("SELECT readable, users FROM workspace_directory")).one()
     assert sorted(t for (t,) in events) == ["person:inactive", "person:unlisted"]
-    assert (state.readable, state.users) == (True, 2)
+    assert (state.readable, state.users) == (True, 10)
     workspace.listed |= {"inactive@x": True, "UNLISTED@X": True}  # back, and user names compare case-folded
     assert leavers.scan(engine, workspace) == 0
     assert gone_of(engine)["inactive"] is None
@@ -128,8 +139,30 @@ def test_a_scan_that_would_mark_too_many_marks_nobody(engine: Engine) -> None:
     assert leavers.scan(engine, Directory({"p0@x": True})) == 0  # 11 of 12 gone at once: a misread, not a purge
     assert set(gone_of(engine).values()) == {None}
     with engine.connect() as conn:
-        detail = conn.execute(text("SELECT detail FROM workspace_directory")).scalar_one()
-    assert detail.startswith("refused to mark 11 of 12")
+        state = conn.execute(text("SELECT detail, refused, readable FROM workspace_directory")).one()
+    assert (state.detail.startswith("refused to mark 11 of 12"), state.refused, state.readable) == (True, 11, True)
+    assert leavers.scan(engine, Directory({})) == 0  # an empty list: refused too
+    assert set(gone_of(engine).values()) == {None}
+
+
+@pytest.mark.parametrize(("grantees", "newly", "refused"), [(1, 1, False), (3, 1, False), (3, 2, True), (2, 2, True),
+                                                          (100, 20, False), (100, 21, True)])  # fmt: skip
+def test_the_guard_lets_one_go_and_never_all_of_two_or_more(grantees: int, newly: int, refused: bool) -> None:
+    assert leavers.too_many(newly, grantees) is refused
+
+
+def test_a_person_seen_today_or_found_on_their_own_is_never_marked(engine: Engine) -> None:
+    today = datetime.now(UTC).date()
+    for user, seen in (("today", today), ("skipped", date(2026, 12, 1)), ("left", date(2026, 12, 1))):
+        person(engine, user, seen=seen)
+        assign(engine, user, "auditor", "US01")
+    for n in range(7):  # enough grantees for two to be marked at once
+        person(engine, f"q{n}", seen=date(2026, 12, 1))
+        assign(engine, f"q{n}", "auditor", "US01")
+    workspace = Directory({f"q{n}@x": True for n in range(7)})
+    workspace.skipped = {"skipped@x": True}  # the paged list missed them; they are there
+    assert leavers.scan(engine, workspace) == 1
+    assert {u: why for u, why in gone_of(engine).items() if why} == {"left": "unknown"}  # not today's, not skipped
 
 
 def test_without_the_workspaces_users_only_dormant_people_are_found(
@@ -139,6 +172,7 @@ def test_without_the_workspaces_users_only_dormant_people_are_found(
     assert lclient.get("/api/v1/workspace-directory", headers=h(ADMIN)).json() == {
         "readable": None,
         "users": None,
+        "refused": None,
         "checked_at": None,
     }
     person(engine, "old", seen=datetime.now(UTC).date() - timedelta(days=60))
@@ -165,8 +199,8 @@ def test_lists_and_reviews_say_who_has_left_with_the_groups_last_read(lclient: T
     with engine.begin() as tx:
         tx.execute(  # read three days ago: past standing, still the last the app knows
             text(
-                "INSERT INTO group_memberships (user_id, groups, read_at) "
-                "VALUES ('gone', '{Finance US}', now() - interval '3 days')"
+                "INSERT INTO group_memberships (user_id, groups, read_at, stands_until) "
+                "VALUES ('gone', '{Finance US}', now() - interval '3 days', now() - interval '2 days')"
             )
         )
     listed = lclient.get("/api/v1/role-assignments?q=journal_preparer", headers=h(ADMIN)).json()["items"]
@@ -187,7 +221,7 @@ def test_lists_and_reviews_say_who_has_left_with_the_groups_last_read(lclient: T
 
 def test_a_grant_never_used_becomes_dormant_after_the_days(engine: Engine) -> None:
     long_ago = datetime.now(UTC) - timedelta(days=50)
-    row: dict[str, Any] = {"granted_at": long_ago, "last_seen_on": None, "seen_since": None, "gone_reason": None}
+    row: dict[str, Any] = {"granted_at": long_ago, "last_seen_on": None, "gone_reason": None}
     assert leavers.marks(row)["leaver"] == "dormant"
     assert leavers.marks(row, dormant_days=60)["leaver"] is None
 

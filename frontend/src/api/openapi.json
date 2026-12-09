@@ -10472,6 +10472,17 @@
             ],
             "title": "Readable"
           },
+          "refused": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refused"
+          },
           "users": {
             "anyOf": [
               {
@@ -10487,6 +10498,7 @@
         "required": [
           "readable",
           "users",
+          "refused",
           "checked_at"
         ],
         "title": "WorkspaceDirectory",
@@ -20741,7 +20753,7 @@
     },
     "/api/v1/group-role-assignments": {
       "get": {
-        "description": "Active group grants by group, role and scope, a page at a time; ``q`` finds a part of a group's name, a role or\na scope. Each says how many of the group's members the app has read within the day.",
+        "description": "Active group grants by group, role and scope, a page at a time; ``q`` finds a part of a group's name, a role or\na scope. Each says how many of the group's members the app counts now (their last read still stands).",
         "operationId": "list_group_assignments_api_v1_group_role_assignments_get",
         "parameters": [
           {

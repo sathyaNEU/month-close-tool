@@ -57,7 +57,7 @@ _GROUP_ITEMS_FROM_GRANTS: Final = text(
 _GROUP_COUNT: Final = text("UPDATE access_reviews SET group_items = :n WHERE review_id = :id")
 _GROUP_ITEMS: Final = text(
     "SELECT i.*, (SELECT count(*) FROM group_memberships m WHERE m.groups @> ARRAY[i.group_name] "
-    "AND m.read_at > clock_timestamp() - interval '24 hours') AS members_known "
+    "AND m.stands_until > clock_timestamp()) AS members_known "
     "FROM access_review_group_items i WHERE i.review_id = :id ORDER BY i.scope, i.group_name, i.role"
 )
 _GROUP_ITEM_LOCKED: Final = text(
@@ -132,10 +132,10 @@ def may_decide(p: Principal, item: RowMapping) -> bool:
 
 
 def may_decide_group(p: Principal, item: RowMapping) -> bool:
-    """Stage 13a: access.review in the item's scope, the caller's own groups known, and not one of them: a member
+    """Stage 13a: access.review in the item's scope, the caller's own groups freshly read, and not one of them: a member
     deciding their group's grant would be deciding their own access."""
     return (
-        p.groups_known
+        p.groups_fresh
         and item["group_name"] not in p.groups
         and holds(p.assignments, Action.ACCESS_REVIEW, str(item["scope"]))
     )
@@ -147,7 +147,7 @@ def group_items(tx: Connection, review_id: uuid.UUID, p: Principal) -> list[RowM
     return [i for i in tx.execute(_GROUP_ITEMS, {"id": review_id}).mappings() if scopes is None or i["scope"] in scopes]
 
 
-_LEAVER_COLUMNS: Final = frozenset({"last_seen_on", "seen_since", "gone_reason", "last_groups"})
+_LEAVER_COLUMNS: Final = frozenset({"last_seen_on", "gone_reason", "last_groups"})
 
 
 def _plain(value: Any) -> Any:
@@ -232,7 +232,7 @@ def get(
     if review is None:
         raise Problem(404, "No such access review", str(review_id))
     sql = (  # Stage 13c: with whether each grantee has left, and the groups the app last read for them
-        "SELECT i.*, n.last_seen_on, CAST(n.updated_at AS date) AS seen_since, n.gone_reason, m.groups AS last_groups "
+        "SELECT i.*, n.last_seen_on, n.gone_reason, m.groups AS last_groups "
         "FROM access_review_items i "
         "LEFT JOIN people n ON n.user_id = i.user_id LEFT JOIN group_memberships m ON m.user_id = i.user_id "
         "WHERE i.review_id = :id"
@@ -328,6 +328,8 @@ def decide_group(
             "a group's grant can be decided only by someone whose own groups the app has read (user authorization)",
             kind="conflict",
         )
+    if not p.groups_fresh:  # standing groups may be a day old: they may have joined the group since
+        raise Problem(409, "Your groups couldn't be read just now", "try again in a minute", kind="conflict")
     if item["group_name"] in p.groups:
         raise Denied(
             p.user_id, Action.ACCESS_REVIEW.value, target=target, sod="nobody reviews their own group's access"

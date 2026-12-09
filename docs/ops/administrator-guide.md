@@ -82,6 +82,7 @@ Administration's **Roles and access** page grants a role to a person, found by n
 - **A group** is named as the workspace shows it. Its members hold its roles while the app knows them as members.
   - The app reads a person's groups with their own sign-in. This uses **user authorization**: the installer turns it on with its default scopes, which read a person's identity and nothing else.
   - The groups are fresh for `groups_ttl_s`. When they can't be read again, they stand for `groups_stale_s`, and after that the person holds only their own grants.
+  - Granting a role to a group, or deciding a group's review item, needs your own groups read just now. While the workspace can't be asked, it waits.
   - A workspace admin who restricts apps' OAuth scopes to "None" turns user authorization off. Group grants then give nothing, Home tells each person so, and nobody can grant a role to a group.
 - **Who is in a group** is your identity provider's to review. The app counts the members it knows of: those who have signed in within a day.
 
@@ -99,7 +100,8 @@ When someone leaves, your identity provider removes them, and Databricks deactiv
 - **Roles through groups end on their own** within a day.
 - **The app marks leavers among people with grants of their own:**
   - **dormant:** no request for `leavers_dormant_days`;
-  - **gone:** the workspace lists them as inactive, or not at all. The app reads the workspace's users once a day with its own identity. If the workspace doesn't let the app's service principal read users, only dormant people are found, and the Roles and access page says so.
+  - **gone:** the workspace lists them as inactive, or not at all. The app reads the workspace's users once a day with its own identity, and looks up anyone the list leaves out on their own. If the workspace doesn't let the app's service principal read users, only dormant people are found, and the Roles and access page says so.
+  - A scan that reads an empty list, or would mark more than a fifth of the grantees at once, marks nobody, and the Roles and access page says so: check the workspace's users.
 - **The marks show** on the Roles and access page and in access reviews. A reviewer revokes the grants. Nothing is revoked automatically.
 - Reminders and approver lists skip people the workspace says are gone.
 

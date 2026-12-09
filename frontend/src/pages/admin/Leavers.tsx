@@ -32,17 +32,32 @@ export function LeaverTag({ item }: { item: Marked }) {
   );
 }
 
-/** Said once on the access page when the app couldn't read the workspace's users at its last try. */
+/** Said on the access page when the app couldn't read the workspace's users at its last try, or read them and held
+ * back from marking many people gone at once. */
 export function DirectoryNotice() {
   const directory = useWorkspaceDirectory();
-  if (directory.data?.readable !== false) return null;
-  return (
-    <InlineNotification
-      kind="info"
-      lowContrast
-      hideCloseButton
-      title={t("leavers.directoryUnreadable.title")}
-      subtitle={t("leavers.directoryUnreadable")}
-    />
-  );
+  const refused = directory.data?.refused ?? 0;
+  if (directory.data?.readable === false) {
+    return (
+      <InlineNotification
+        kind="info"
+        lowContrast
+        hideCloseButton
+        title={t("leavers.directoryUnreadable.title")}
+        subtitle={t("leavers.directoryUnreadable")}
+      />
+    );
+  }
+  if (refused > 0) {
+    return (
+      <InlineNotification
+        kind="warning"
+        lowContrast
+        hideCloseButton
+        title={t("leavers.refused.title")}
+        subtitle={t("leavers.refused", { count: refused })}
+      />
+    );
+  }
+  return null;
 }

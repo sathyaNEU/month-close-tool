@@ -51,3 +51,14 @@ Until this stage, the app read a person's roles from `role_assignments` by their
 - **A group header from the proxy:** the Apps proxy forwards none.
 - **Granting by the group's id:** ids survive a rename in the identity provider, but names read better in a review. Names are used unless the owner chooses ids (stage-13-plan, "Needs your decision").
 - **No cache:** reading the endpoint on every request would add its latency to each request and fail every request when it is down.
+
+## Corrected with Stage 13c
+
+A review of 13a found these. Migration 0019 was already on the dev workspace, so migration 0020 carries the schema's part.
+
+- **Each read carries its own standing window.** A membership stores `stands_until`, set from the storing instance's `CLOSE_GROUPS_STALE_S`. `effective_roles` and the counts of known members use it. Before, the view counted any read of the last day, so a shorter setting left the database and the app disagreeing: a delegate could act with roles their delegator no longer held.
+- **Memory never extends freshness.** An instance keeps a person's groups until the read's own fresh time ends, not a full ten minutes from when it loaded them. Before, leaving a group could take twice the window.
+- **An outage backs off.** After the identity endpoint fails, an instance doesn't ask it again for 30 seconds, and keeps the standing groups in memory meanwhile. Before, every request waited for a timeout. A refusal of one person's token is theirs and backs off nobody. Malformed HTTP answers count as failures.
+- **A slower read never overwrites a newer one.** A read is stored under the moment it was asked for, and only replaces an older read.
+- **Separation of duties needs fresh groups.** Granting a role to a group, or deciding a group's review item, is refused while the person's groups only stand: they may have joined the group since their last read.
+- **The evidence pack carries group grants.** A period's pack holds the groups' grants in its entity or global, their review items, and the access events of no one entity: global grants, and people found gone.

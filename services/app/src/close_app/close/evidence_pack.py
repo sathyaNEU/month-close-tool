@@ -10,12 +10,14 @@
   file's row count and SHA-256, and the audit chain's head at the moment of reading, so a later reader can check the
   pack against the chain.
 - **Who held access.** Every role assignment in the entity, or global, active at any time from the period's first
-  day to the pack's generation, with its grant and revoke times.
+  day to the pack's generation, with its grant and revoke times, a person's and (Stage 13a) a group's.
 - **The audit events** naming the entity, from the period's first day to the pack's generation (the close of a
-  period happens after it ends), with their sequence numbers and hashes.
+  period happens after it ends), with their sequence numbers and hashes; and the access events of no one entity in
+  that window (global grants and their reviews, people found gone), which reach every entity.
 - **The change log:** every configuration version activated or retired in that window, global or the entity's, with
   its author, submitter, approver and activator (the specifications themselves by their SHA-256).
-- **Access reviews** that covered the entity or global roles in that window, with every decision on their items.
+- **Access reviews** that covered the entity or global roles in that window, with every decision on their items,
+  a person's and a group's.
 - **The writer check** (``ledger_writers.csv``): every commit to the engine's match and ledger tables from a day before
   the period's first day to the pack's generation, who made it and whether it was the engine's jobs, read from the
   tables' Delta history after the snapshot (``close.ledger_writers``); its summary is in the manifest.
@@ -114,9 +116,27 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
         "WHERE i.scope IN (:e, 'GLOBAL') AND r.opened_at <= :until AND (r.closed_at IS NULL OR r.closed_at >= :since) "
         "ORDER BY r.opened_at, i.scope, i.user_id, i.role",
     ),
+    (  # Stage 13a: the roles granted to groups in the entity or globally, held at any time in the window
+        "access_groups.csv",
+        "SELECT * FROM group_role_assignments WHERE scope IN (:e, 'GLOBAL') AND granted_at <= :until "
+        "AND (revoked_at IS NULL OR revoked_at >= :since) ORDER BY scope, group_name, role, granted_at",
+    ),
+    (  # Stage 13a: the access reviews' group items, as the person items above
+        "access_review_group_items.csv",
+        "SELECT i.* FROM access_review_group_items i JOIN access_reviews r USING (review_id) "
+        "WHERE i.scope IN (:e, 'GLOBAL') AND r.opened_at <= :until AND (r.closed_at IS NULL OR r.closed_at >= :since) "
+        "ORDER BY r.opened_at, i.scope, i.group_name, i.role",
+    ),
     (
         "audit_events.csv",
         "SELECT * FROM audit_events WHERE entity_ids @> ARRAY[CAST(:e AS text)] "  # the GIN index serves @>, not = ANY
+        "AND recorded_at >= :since AND recorded_at <= :until ORDER BY seq",
+    ),
+    (  # Stage 13: access changes of no one entity (GLOBAL grants and their reviews, people found gone): they reach
+        # every entity, so every entity's pack carries them
+        "access_events_global.csv",
+        "SELECT * FROM audit_events WHERE cardinality(entity_ids) = 0 "
+        "AND split_part(action, '.', 1) IN ('access', 'access_review') "
         "AND recorded_at >= :since AND recorded_at <= :until ORDER BY seq",
     ),
 )

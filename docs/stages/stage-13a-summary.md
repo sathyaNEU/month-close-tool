@@ -57,6 +57,17 @@ The gate's report, [stage-13a-report.md](stage-13a-report.md), is the record onc
 
 The criterion's detail counts the people whose groups `close-dev` has read through the app: none until you sign in once.
 
+## Corrected after a review
+
+A review of 13a's code found no way to gain a role, but six defects, corrected with 13c (ADR-0028, "Corrected with Stage 13c"):
+
+- each read of a person's groups now carries its own standing window, which the database's view honours;
+- an instance no longer extends a read's freshness;
+- an outage of the identity endpoint backs off instead of holding every request;
+- a slower read can't overwrite a newer one;
+- granting a role to a group, or deciding a group's review item, needs groups read just now, not only standing;
+- the period's evidence pack carries group grants, their review items, and the global access events.
+
 ## Needs your decision
 
 1. **One browser sign-in to `close-dev`**, to prove decision 6.

@@ -26,6 +26,7 @@ import base64
 import dataclasses
 import hashlib
 import hmac
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -323,15 +324,21 @@ def _jobs_routes(state: EmulatorState) -> APIRouter:
         return row
 
     @router.get("/api/2.0/preview/scim/v2/Users", dependencies=[Depends(authenticated)])
-    def users(startIndex: int = 1, count: int = 100) -> dict[str, Any]:  # noqa: N803 (SCIM's parameter names)
+    def users(startIndex: int = 1, count: int = 100, filter: str | None = None) -> dict[str, Any]:  # noqa: N803 (SCIM's names)
         """Stage 13c: the workspace's users, as the app's own identity reads them: the dev people, less any a test
-        unlisted, with those it made inactive."""
+        unlisted, with those it made inactive. ``filter`` takes SCIM's ``userName eq "..."`` only."""
         with state.lock:
             leavers = dict(state.leavers)
+        wanted = None
+        if filter is not None:
+            found = re.fullmatch(r'userName eq "([^"]+)"', filter.strip())
+            if found is None:
+                raise ApiError(400, "INVALID_PARAMETER_VALUE", 'the filter is userName eq "..." only')
+            wanted = found.group(1).casefold()
         listed = [
             {"id": str(1000 + i), "userName": email, "active": leavers.get(user) != "inactive"}
             for i, (user, (email, _)) in enumerate(sorted(DEV_PEOPLE.items()))
-            if leavers.get(user) != "unlisted"
+            if leavers.get(user) != "unlisted" and (wanted is None or email.casefold() == wanted)
         ]
         start, size = max(startIndex, 1), max(min(count, 10_000), 0)
         page = listed[start - 1 : start - 1 + size]

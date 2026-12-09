@@ -1163,4 +1163,5 @@ class WorkspaceDirectory(_Described):  # Stage 13c
 
     readable: bool | None  # None: not tried yet
     users: int | None  # how many it read
+    refused: int | None  # how many it refused to mark gone at once, as more likely a misread than people leaving
     checked_at: str | None

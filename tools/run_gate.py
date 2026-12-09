@@ -4078,7 +4078,8 @@ _13A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
                 "app",
                 "test_separation_of_duties_counts_roles_held_through_groups",
                 "test_nobody_grants_a_role_to_their_own_group_or_without_known_groups",
-                at_least=2,
+                "test_separation_of_duties_waits_for_groups_read_just_now",
+                at_least=3,
             ),
             _tests("e2e", "test_nobody_grants_a_role_to_their_own_group"),
         ),
@@ -4093,7 +4094,9 @@ _13A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
                 "test_groups_are_read_again_after_their_time_and_a_failed_read_stands_only_so_long",
                 "test_without_a_token_a_person_holds_only_their_own_grants",
                 "test_group_windows_stay_within_what_the_database_counts",
-                at_least=7,
+                "test_a_read_is_kept_only_until_its_own_time_and_a_slower_read_never_overwrites_a_newer",
+                "test_a_refused_token_is_that_persons_and_does_not_back_off_everyone",
+                at_least=9,
             ),
             _tests("e2e", "test_a_persons_groups_are_read_with_their_token"),
             _tests("emulator", "test_the_identity_endpoint_gives_a_dev_users_groups_for_their_token"),
@@ -4187,8 +4190,9 @@ _13C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
     ),
     (
         "Dormant and gone people are found among those with grants of their own: the workspace's users read with the "
-        "app's own identity (the SDK's paging, on the emulator and on the stack), a mass marking refused, and without "
-        "the users only dormant people; the settings are bounded",
+        "app's own identity (the SDK's paging, on the emulator and on the stack), each person the list leaves out "
+        "looked up on their own, nobody seen today marked, an empty list or a mass marking refused, and without the "
+        "users only dormant people; the settings are bounded",
         lambda _: _combine(
             _tests(
                 "app",
@@ -4197,7 +4201,9 @@ _13C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
                 "test_without_the_workspaces_users_only_dormant_people_are_found",
                 "test_a_grant_never_used_becomes_dormant_after_the_days",
                 "test_leaver_settings_are_bounded",
-                at_least=7,
+                "test_the_guard_lets_one_go_and_never_all_of_two_or_more",
+                "test_a_person_seen_today_or_found_on_their_own_is_never_marked",
+                at_least=14,
             ),
             _tests("emulator", "test_the_app_reads_the_workspaces_users_with_its_own_identity"),
             _tests(
@@ -4231,6 +4237,11 @@ _13C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
             _browsers(r, {"chromium": 40, "firefox": 12, "webkit": 12}),
             _vitest(r, at_least=49),
         ),
+    ),
+    (
+        "Evidence: a period's pack carries the groups' grants in its entity or global, their review items, and the "
+        "access events of no one entity (global grants, people found gone)",
+        lambda _: _tests("app", "test_the_pack_holds_the_period_of_its_entity_and_its_manifest_checks_every_file"),
     ),
     ("ADR-0029 records 13c's decisions, and the threat model covers leavers (T52)", _adr_13c),
 ]

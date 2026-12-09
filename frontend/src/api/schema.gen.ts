@@ -1923,7 +1923,7 @@ export interface paths {
         /**
          * List Group Assignments
          * @description Active group grants by group, role and scope, a page at a time; ``q`` finds a part of a group's name, a role or
-         *     a scope. Each says how many of the group's members the app has read within the day.
+         *     a scope. Each says how many of the group's members the app counts now (their last read still stands).
          */
         get: operations["list_group_assignments_api_v1_group_role_assignments_get"];
         put?: never;
@@ -7227,6 +7227,8 @@ export interface components {
             checked_at: string | null;
             /** Readable */
             readable: boolean | null;
+            /** Refused */
+            refused: number | null;
             /** Users */
             users: number | null;
         };

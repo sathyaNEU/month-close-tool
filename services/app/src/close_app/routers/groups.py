@@ -33,7 +33,7 @@ GROUP: Final = r"^[^\s,;][^,;]{0,254}$"  # a group's name as the workspace shows
 
 _LIST: Final = (
     "SELECT g.*, (SELECT count(*) FROM group_memberships m WHERE m.groups @> ARRAY[g.group_name] "
-    "AND m.read_at > clock_timestamp() - interval '24 hours') AS members_known "
+    "AND m.stands_until > clock_timestamp()) AS members_known "
     "FROM group_role_assignments g WHERE g.revoked_at IS NULL"
 )
 _INSERT: Final = text(
@@ -90,7 +90,7 @@ def list_group_assignments(
     cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
 ) -> dict[str, Any]:
     """Active group grants by group, role and scope, a page at a time; ``q`` finds a part of a group's name, a role or
-    a scope. Each says how many of the group's members the app has read within the day."""
+    a scope. Each says how many of the group's members the app counts now (their last read still stands)."""
     require(p, Action.ACCESS_READ, None, target="group-role-assignments")
     fp = paging.fingerprint(p.user_id, {"list": "group-role-assignments", "q": q})
     at = paging.position(cursor, fp, g=str, r=str, s=str)
@@ -124,6 +124,8 @@ def grant_group(request: Request, p: Caller, body: GroupGrantBody, idempotency_k
             "a group can be granted a role only by someone whose own groups the app has read (user authorization)",
             kind="conflict",
         )
+    if not p.groups_fresh:  # standing groups may be a day old: you may have joined the group since
+        raise Problem(409, "Your groups couldn't be read just now", "try again in a minute", kind="conflict")
     if body.group in p.groups:
         raise Denied(p.user_id, Action.ACCESS_GRANT.value, target=target, sod="nobody grants a role to their own group")
 
