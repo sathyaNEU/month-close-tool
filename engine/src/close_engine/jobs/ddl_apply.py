@@ -30,6 +30,7 @@ from close_contracts.resolver import TableResolver, resolver_for
 from close_contracts.tables import Tables
 from close_engine import __version__ as ENGINE_VERSION
 from close_engine.io.migrations import Migration, MigrationError, load, tables_in
+from close_engine.io.rows import commit_metadata
 from close_engine.io.sql import run_ddl
 from close_engine.io.tables import read_table, save, table_exists
 from close_engine.jobs import RESULT_PREFIX
@@ -111,11 +112,21 @@ def apply_all(spark: SparkSession, resolver: TableResolver, ctx: RunContext) -> 
     if changed or unknown:
         return {"ok": False, "changed": changed, "unknown": unknown, "applied": []}
     done = []
-    for migration in migrations:
-        if migration.version not in applied:
-            apply_one(spark, resolver, migration, ctx)
-            done.append(migration.version)
-    return {"ok": True, "changed": [], "unknown": [], "applied": done, "already": sorted(applied)}
+    # Every commit the migrations make, a table created or altered, names this run where the compute allows it: the
+    # writer check (Stage 11a, ADR-0024) reads who wrote the engine's tables from their history.
+    with commit_metadata(spark, ctx.commit_metadata()) as recorded:
+        for migration in migrations:
+            if migration.version not in applied:
+                apply_one(spark, resolver, migration, ctx)
+                done.append(migration.version)
+    return {
+        "ok": True,
+        "changed": [],
+        "unknown": [],
+        "applied": done,
+        "already": sorted(applied),
+        "commit_metadata": recorded,
+    }
 
 
 def _parse(argv: Sequence[str] | None) -> tuple[RunContext, Path | None]:

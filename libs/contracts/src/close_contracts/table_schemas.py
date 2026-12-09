@@ -919,6 +919,13 @@ REGISTRY: Final[dict[LogicalTable, TableSchema]] = {t.table: t for t in ALL_TABL
 if len(REGISTRY) != len(ALL_TABLES):  # pragma: no cover - a typo guard at import time
     raise ValueError("duplicate table in the schema registry")
 
+ENGINE_WRITTEN: Final[tuple[LogicalTable, ...]] = tuple(s.table for s in (*MATCH_TABLES, *LEDGER_TABLES))
+"""The engine's match and ledger tables. Only the engine's jobs write them, and the writer check (Stage 11a,
+ADR-0024) reads who committed to each from its Delta history."""
+HISTORY_RETENTION: Final = "interval 400 days"
+"""How long the engine's tables keep their Delta history (``delta.logRetentionDuration``, migration V010): a year of
+audit and the close after it. Delta's default is 30 days."""
+
 
 def schema_of(table: LogicalTable) -> TableSchema:
     return REGISTRY[table]

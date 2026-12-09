@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,7 +12,7 @@ from pyspark.sql import SparkSession
 from pyspark.sql.types import StructType
 
 from close_contracts.resolver import PathTableResolver
-from close_contracts.table_schemas import ALL_TABLES, REGISTRY, TableSchema
+from close_contracts.table_schemas import ALL_TABLES, ENGINE_WRITTEN, HISTORY_RETENTION, REGISTRY, TableSchema
 from close_contracts.tables import LogicalTable, Tables
 from close_engine.io.fence import CLAIMS_DDL
 from close_engine.io.manifest import MANIFEST_DDL
@@ -46,6 +47,7 @@ def lake(spark: SparkSession, tmp_path_factory: pytest.TempPathFactory) -> tuple
     seconds = time.monotonic() - started
     assert outcome["ok"], outcome
     assert outcome["applied"] == [m.version for m in load()]
+    assert outcome["commit_metadata"] is True
     return root, PathTableResolver(lake_root=root.as_uri()), seconds
 
 
@@ -77,6 +79,32 @@ def test_every_registered_table_matches_its_contract(
             mismatches.append((schema.table.key, "appendOnly", properties.get("delta.appendOnly"), schema.append_only))
     assert not mismatches, mismatches
     assert len(ALL_TABLES) == len(REGISTRY) >= 45
+
+
+def test_the_engines_tables_keep_their_history_for_400_days(
+    spark: SparkSession, lake: tuple[Path, PathTableResolver, float]
+) -> None:
+    _, resolver, _ = lake
+    kept = {t.key: _actual(spark, resolver, REGISTRY[t])[2].get("delta.logRetentionDuration") for t in ENGINE_WRITTEN}
+    assert kept == dict.fromkeys(kept, HISTORY_RETENTION)
+    assert len(kept) == 14  # every match and ledger table
+
+
+def test_every_commit_the_migrations_make_on_the_engines_tables_names_their_run(
+    spark: SparkSession, lake: tuple[Path, PathTableResolver, float]
+) -> None:
+    """The writer check (Stage 11a) knows the engine's commits locally by the run their ``userMetadata`` names, the
+    migrations' own included: a table created, columns added, its history kept."""
+    _, resolver, _ = lake
+    unnamed, operations = [], set()
+    for table in ENGINE_WRITTEN:
+        for commit in delta_table(spark, resolver, table).history().collect():
+            operations.add(str(commit["operation"]))
+            metadata = json.loads(commit["userMetadata"]) if commit["userMetadata"] else {}
+            if metadata.get("run_id") != "ddl" or metadata.get("fencing_token") != 1:
+                unnamed.append((table.key, commit["version"], commit["operation"], commit["userMetadata"]))
+    assert not unnamed, unnamed
+    assert {"CREATE TABLE", "ADD COLUMNS", "SET TBLPROPERTIES"} <= operations
 
 
 def test_ddl_apply_is_fast_and_a_rerun_applies_nothing(

@@ -6,7 +6,8 @@ Moved here from the generator (Stage 7b) so the posting job shares them; ``close
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from functools import reduce
 from typing import Any, Final
 
@@ -75,6 +76,19 @@ def record_commit_metadata(spark: SparkSession, metadata: str, environ: Mapping[
     return True
 
 
+@contextmanager
+def commit_metadata(spark: SparkSession, metadata: str | None) -> Iterator[bool]:
+    """Every commit inside carries ``metadata`` as its ``userMetadata`` where the compute allows it
+    (:func:`record_commit_metadata`), and the setting is cleared after. Yields whether it was recorded; with no
+    metadata, nothing is recorded and it yields True."""
+    recorded = metadata is not None and record_commit_metadata(spark, metadata)
+    try:
+        yield recorded or metadata is None
+    finally:
+        if recorded:
+            spark.conf.unset(COMMIT_METADATA_CONF)
+
+
 def insert_missing(
     spark: SparkSession,
     resolver: TableResolver,
@@ -95,11 +109,7 @@ def insert_missing(
     if within is not None:
         condition = condition & within
     source = frame(spark, schema, rows).alias("s")
-    recorded = metadata is not None and record_commit_metadata(spark, metadata)
-    try:
+    with commit_metadata(spark, metadata) as recorded:
         target = delta_table(spark, resolver, schema.table).alias("t")
         target.merge(source, condition).whenNotMatchedInsertAll().execute()
-    finally:
-        if recorded:
-            spark.conf.unset(COMMIT_METADATA_CONF)
-    return recorded or metadata is None
+    return recorded
