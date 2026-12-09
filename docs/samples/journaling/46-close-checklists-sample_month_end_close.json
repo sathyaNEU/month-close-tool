@@ -115,12 +115,26 @@
           "task_id": "flux_reviewed"
         },
         {
+          "check": "ledger_writers",
+          "depends_on": [
+            "gl_balanced"
+          ],
+          "due_day": 4,
+          "entities": [],
+          "instructions": "Every commit to the engine's match and ledger tables since the period began was made by its jobs (Stage 11a's writer check, read from the tables' history).",
+          "name": "Only the engine wrote the ledger",
+          "preparer": null,
+          "reviewer": null,
+          "task_id": "ledger_writers"
+        },
+        {
           "check": null,
           "depends_on": [
             "shipping_label_cutoff",
             "carrier_accrual",
             "seller_payables_review",
-            "flux_reviewed"
+            "flux_reviewed",
+            "ledger_writers"
           ],
           "due_day": 5,
           "entities": [

@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     # Stage 10c (ADR-0021): on Databricks, a SQL warehouse instead, from the app's sql_warehouse resource.
     sql_warehouse_id: str | None = None
     cursor_secret: SecretStr | None = None  # signs page cursors; required with either read path
+    # Stage 11a (ADR-0024): who Delta's history says the engine's jobs commit as on Databricks (the install's service
+    # principal, or the dev workspace's deploying user), for the writer check. Unset locally, where Delta records no
+    # user and the check reads each commit's run metadata instead.
+    jobs_identity: str | None = None
     query_timeout_s: int = 30
     query_concurrency: int = 4
 

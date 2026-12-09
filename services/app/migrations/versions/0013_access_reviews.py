@@ -1,4 +1,4 @@
-"""Access reviews (Stage 11a, ADR-0024).
+"""Access reviews, and the writer check on the close checklist (Stage 11a, ADR-0024).
 
 Revision ID: 0013
 Revises: 0012
@@ -9,6 +9,8 @@ Create Date: 2026-12-09
 - **Items.** ``access_review_items`` holds a row per role assignment active in scope when the review opened, and the
   decision on it: keep, or revoke with a reason. The table refuses a decision by the item's own user, as the app does.
   Closing a review revokes the assignments marked for revocation, in the same transaction.
+- **The writer check.** ``ledger_writers`` joins the close tasks' automatic checks: only the engine's jobs wrote the
+  engine's tables from the period's start.
 """
 
 from __future__ import annotations
@@ -21,6 +23,21 @@ branch_labels = None
 depends_on = None
 
 SCOPE = "'^(GLOBAL|[A-Z0-9]{2,16})$'"
+OLD_CHECKS = (
+    "journals_settled",
+    "suspense_clear",
+    "gl_balanced",
+    "erp_ties",
+    "flux_reviewed",
+    "reconciliations_certified",
+)
+CHECKS = (*OLD_CHECKS, "ledger_writers")
+
+
+def _checks(checks: tuple[str, ...]) -> str:
+    listed = ", ".join(f"'{c}'" for c in checks)
+    return f"ALTER TABLE close_tasks ADD CONSTRAINT close_tasks_check_name_check CHECK (check_name IN ({listed}))"
+
 
 UPGRADE = [
     """
@@ -63,6 +80,8 @@ UPGRADE = [
     )""",
     "CREATE INDEX access_review_items_by_scope ON access_review_items (review_id, scope, decision)",
     "REVOKE DELETE, TRUNCATE ON access_review_items FROM close_app",
+    "ALTER TABLE close_tasks DROP CONSTRAINT close_tasks_check_name_check",
+    _checks(CHECKS),
 ]
 
 DOWNGRADE = [
@@ -71,9 +90,14 @@ DOWNGRADE = [
       IF EXISTS (SELECT 1 FROM access_reviews) THEN
         RAISE EXCEPTION 'access reviews exist: the downgrade would lose them';
       END IF;
+      IF EXISTS (SELECT 1 FROM close_tasks WHERE check_name = 'ledger_writers') THEN
+        RAISE EXCEPTION 'a close task checks the ledger''s writers: the downgrade would break it';
+      END IF;
     END $$""",
     "DROP TABLE IF EXISTS access_review_items",
     "DROP TABLE IF EXISTS access_reviews",
+    "ALTER TABLE close_tasks DROP CONSTRAINT close_tasks_check_name_check",
+    _checks(OLD_CHECKS),
 ]
 
 

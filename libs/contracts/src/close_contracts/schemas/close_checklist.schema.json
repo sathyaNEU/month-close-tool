@@ -12,7 +12,8 @@
                 "gl_balanced",
                 "erp_ties",
                 "flux_reviewed",
-                "reconciliations_certified"
+                "reconciliations_certified",
+                "ledger_writers"
               ],
               "type": "string"
             },

@@ -10,6 +10,8 @@ Each takes Postgres time first, before it reads anything, and returns whether it
   period's flux explanations before reading, so the close can tell whether more were added since.
 - ``reconciliations_certified`` (Stage 8c): every reconciliation due is generated and certified on a GL balance read
   after the ledger last changed (Postgres, which holds each read's time).
+- ``ledger_writers`` (Stage 11a): only the engine's jobs committed to the engine's tables from the period's start
+  until now, and their history reaches back that far (the tables' Delta history, ``close.ledger_writers``).
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from typing import Any, Final
 from sqlalchemy import text
 
 from close_app import workflow_configs
-from close_app.close import flux, gate, reconciliations
+from close_app.close import flux, gate, ledger_writers, reconciliations
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.identity import Principal
@@ -44,6 +46,10 @@ def run(
         if check == "reconciliations_certified":
             passed, evidence = reconciliations.check(conn, entity_id, period)
             return passed, evidence, started
+        since = ledger_writers.period_window_start(conn, entity_id, period)
+    if check == "ledger_writers":
+        written = ledger_writers.run(ctx, since)
+        return written.passed, written.summary(), started
     if check == "journals_settled":
         return not waiting, {"waiting": waiting[:50]}, started
     if check == "suspense_clear":

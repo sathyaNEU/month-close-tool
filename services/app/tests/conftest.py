@@ -6,7 +6,9 @@ step of a run's life is deterministic.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
+from datetime import UTC, datetime
 
 import pytest
 from apptestkit import GRANTS, assign
@@ -20,6 +22,7 @@ from close_app.identity import forget_written
 from close_app.main import create_app
 from close_app.settings import Settings
 from close_contracts.query_cursor import CursorCodec
+from close_contracts.table_schemas import ENGINE_WRITTEN
 from close_platform.compute.fake import FakeComputeBackend
 from close_platform.coordinator import DURABLE_TOPICS
 from close_platform.outbox import Relay
@@ -27,6 +30,7 @@ from close_platform.query import QueryEngine
 from close_platform.query.calendars import ReferenceCalendars
 from close_platform.query.rates import ReferenceRates
 from close_platform.query.reference import ReferenceBackend
+from close_platform.query.writers import ReferenceHistory
 
 
 @pytest.fixture
@@ -66,6 +70,16 @@ def calendars() -> ReferenceCalendars:
     return ReferenceCalendars({"US01": "US_FED", "EU01": "TARGET2"}, {"US_FED": calendar_days()})
 
 
+@pytest.fixture
+def history() -> ReferenceHistory:
+    """The engine's tables' history for the writer check (Stage 11a): each made by the migrations' engine run in
+    June, so a period's window holds no commit until a test adds one."""
+    found = ReferenceHistory()
+    made = json.dumps({"run_id": "d" * 32, "attempt": 1, "fencing_token": 1, "engine_version": "0.11.0"})
+    found.create(ENGINE_WRITTEN, datetime(2026, 6, 1, tzinfo=UTC), made)
+    return found
+
+
 @pytest.fixture(autouse=True)
 def _people_forgotten(request: pytest.FixtureRequest) -> None:
     """The people directory's per-process memory of what it wrote, dropped with the tables it describes."""
@@ -81,11 +95,14 @@ def ctx(
     lake: ReferenceBackend,
     rates: ReferenceRates,
     calendars: ReferenceCalendars,
+    history: ReferenceHistory,
 ) -> AppContext:
     for user_id, entity in GRANTS:
         assign(engine, user_id, "match_preparer", entity)
     query = QueryEngine(lake, CursorCodec(b"t" * 32))
-    return build_context(settings, engine=engine, compute=fake, query=query, rates=rates, calendars=calendars)
+    return build_context(
+        settings, engine=engine, compute=fake, query=query, rates=rates, calendars=calendars, history=history
+    )
 
 
 @pytest.fixture

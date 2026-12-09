@@ -7,7 +7,8 @@
 4. alice explains every flux line over its threshold (July against an empty June), and the line with the largest
    change whatever its threshold, and erin reviews the flux.
 5. The preparers and reviewers work the manual tasks, and alice runs the automatic checks after the upload: journals
-   settled, suspense clear, GL balanced, ERP ties and flux reviewed.
+   settled, suspense clear, GL balanced, only the engine wrote the ledger (Stage 11a: every commit to the engine's
+   tables, read from their Delta history through Spark Connect, names an engine run), ERP ties and flux reviewed.
 6. dave closes July, and the audit chain verifies.
 """
 
@@ -79,9 +80,13 @@ def test_a_period_is_soft_closed_reviewed_and_closed_on_the_stack() -> None:
     _task(erin, "carrier_accrual", "review")
     _task(alice, "seller_payables_review", "prepare")
     _task(dave, "seller_payables_review", "review")
-    for check in ("suspense_clear", "gl_balanced", "erp_ties", "flux_reviewed"):
+    for check in ("suspense_clear", "gl_balanced", "ledger_writers", "erp_ties", "flux_reviewed"):
         result = _task(alice, check, "check")
         assert (result["passed"], result["status"]) == (True, "done"), result
+        if check == "ledger_writers":  # the engine's tables were made and written today, inside July's window
+            evidence = result["evidence"]
+            assert (evidence["tables"], evidence["exception_count"], evidence["incomplete"]) == (14, 0, []), evidence
+            assert evidence["commits"] > 0
     _task(dave, "controller_sign_off", "prepare")
     _task(erin, "controller_sign_off", "review")
     assert dave.http.get(f"/api/v1/close/checklists?entity_id=US01&period={PERIOD}").json()["complete"]

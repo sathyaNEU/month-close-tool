@@ -90,6 +90,17 @@ SAMPLE_CHECKLIST: Final = CloseChecklist(
             check="flux_reviewed",
         ),
         CloseTask(
+            task_id="ledger_writers",
+            name="Only the engine wrote the ledger",
+            instructions=(
+                "Every commit to the engine's match and ledger tables since the period began was made by its jobs "
+                "(Stage 11a's writer check, read from the tables' history)."
+            ),
+            due_day=4,
+            depends_on=("gl_balanced",),
+            check="ledger_writers",
+        ),
+        CloseTask(
             task_id="controller_sign_off",
             name="Controller's close sign-off",
             instructions="Every task is done and the period can close.",
@@ -99,6 +110,7 @@ SAMPLE_CHECKLIST: Final = CloseChecklist(
                 "carrier_accrual",
                 "seller_payables_review",
                 "flux_reviewed",
+                "ledger_writers",
             ),
             preparer=DAVE,
             reviewer=ERIN,

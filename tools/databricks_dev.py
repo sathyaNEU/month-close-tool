@@ -70,11 +70,13 @@ def render_app_yaml(
     lake_root: str | None = None,
     jobs: Sequence[str] = (),
     read_path: bool = False,
+    jobs_identity: str | None = None,
 ) -> str:
     """The app.yaml for a target. Stage 10b adds the lake's root and, for each job the app starts, its id from the
     app's job resource (``valueFrom``); without jobs, the app runs without them (ADR-0021). Stage 10c adds the SQL
-    warehouse the app reads through and the key that signs its page cursors, each from its resource. They follow the
-    template's own entries, as the env list is its last block: the template stays a YAML file of its own."""
+    warehouse the app reads through and the key that signs its page cursors, each from its resource. Stage 11a adds who
+    the jobs commit as, for the writer check (ADR-0024). They follow the template's own entries, as the env list is
+    its last block: the template stays a YAML file of its own."""
     if not template.endswith("    value: {bootstrap_admin_email}\n"):
         raise ValueError("app.databricks.yaml must end with the env list's last entry")
     engine = "".join(
@@ -92,6 +94,7 @@ def render_app_yaml(
                 if read_path
                 else []
             ),
+            *([f"  - name: CLOSE_JOBS_IDENTITY\n    value: {yaml_scalar(jobs_identity)}\n"] if jobs_identity else []),
         ]
     )
     return (
@@ -212,6 +215,7 @@ def _stage(
     lake_root: str | None = None,
     jobs: Sequence[str] = (),
     read_path: bool = False,
+    jobs_identity: str | None = None,
 ) -> Path:
     """The artifact with its app.yaml rendered and the migration entry point added, in dist/stage/<app>."""
     built = build_dist.build_app_databricks()
@@ -229,6 +233,7 @@ def _stage(
             lake_root=lake_root,
             jobs=jobs,
             read_path=read_path,
+            jobs_identity=jobs_identity,
         )
     )
     staged.joinpath("migrate.py").write_text(MIGRATE_SCRIPT)
@@ -486,7 +491,8 @@ def engine(app_name: str, project: str, catalog: str, *, jobs_only: bool = False
         raise SystemExit(f"{app_name} has no service principal yet: deploy it first")
     # The app's new artifact first: the migration job runs its wheels, which know the jobs' reader role.
     staged = _stage(app_name, env="dev", endpoint=endpoint, admin_email=me.user_name, lake_root=f"uc://{catalog}",
-                    jobs=APP_JOBS, read_path=reads_through_a_warehouse(app))  # fmt: skip
+                    jobs=APP_JOBS, read_path=reads_through_a_warehouse(app),
+                    jobs_identity=me.user_name)  # fmt: skip  # the dev workspace's jobs run as the deploying user
     _upload(w, staged, folder)
     parameters = migrate_parameters(
         endpoint=endpoint, host=host, database=database_name, app_role=app.service_principal_client_id,
@@ -725,6 +731,21 @@ def _grant_use(w: Any, catalog: str, principal: str) -> None:
         )
 
 
+HISTORY_SCHEMAS: Final = ("ledger", "match")
+"""The engine's schemas, whose tables' history the writer check reads (Stage 11a, ADR-0024)."""
+
+
+def grant_history(w: Any, catalog: str, principal: str) -> None:
+    """SELECT on the engine's schemas, which ``DESCRIBE HISTORY`` on their tables needs: the writer check reads who
+    committed to every engine table, the tables made later included (Stage 11a). The app reads rows only of the tables
+    its read path serves."""
+    from databricks.sdk.service.catalog import PermissionsChange, Privilege
+
+    change = PermissionsChange(principal=principal, add=[Privilege.USE_SCHEMA, Privilege.SELECT])
+    for schema in HISTORY_SCHEMAS:
+        w.grants.update("schema", f"{catalog}.{schema}", changes=[change])
+
+
 def read_path(app_name: str, project: str, catalog: str, *, keep_running: bool = False) -> int:
     """Stage 10c: the app reads the catalog through a SQL warehouse. The cursor key, what the app may read, its
     app.yaml with the warehouse and the key, and a deployment behind /readyz, which checks the warehouse. The app is
@@ -743,9 +764,10 @@ def read_path(app_name: str, project: str, catalog: str, *, keep_running: bool =
     warehouse = _serverless_warehouse(w)
     _ensure_cursor_secret(w, app_name)
     _grant_use(w, catalog, app.service_principal_client_id)
+    grant_history(w, catalog, app.service_principal_client_id)
     _, endpoint, _, _ = _lakebase(w, project)
     staged = _stage(app_name, env="dev", endpoint=endpoint, admin_email=me.user_name, lake_root=f"uc://{catalog}",
-                    jobs=APP_JOBS, read_path=True)  # fmt: skip
+                    jobs=APP_JOBS, read_path=True, jobs_identity=me.user_name)  # fmt: skip
     _upload(w, staged, folder)
     kept = [r for r in app.resources or [] if r.sql_warehouse is None and r.secret is None and r.uc_securable is None]
     resources = [*kept, *read_path_resources(app_name, catalog, warehouse.id)]

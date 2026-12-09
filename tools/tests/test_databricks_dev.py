@@ -153,6 +153,19 @@ def test_the_app_reads_through_its_warehouse_with_its_cursor_key_from_their_reso
     assert yaml.safe_load(TEMPLATE.read_text())["command"] == ["python", "-m", "close_app"]
 
 
+def test_the_app_knows_who_the_jobs_commit_as_for_the_writer_check() -> None:
+    """Stage 11a: the jobs' identity is a plain value (an application id or a user name, no secret), after the rest."""
+    rendered = render_app_yaml(
+        TEMPLATE.read_text(), env="dev", lakebase_endpoint=ENDPOINT, bootstrap_admin_email="a@b",
+        lake_root="uc://close_dev", jobs=APP_JOBS, read_path=True, jobs_identity="0b8a2f3c-app-id",
+    )  # fmt: skip
+    env = {e["name"]: e for e in yaml.safe_load(rendered)["env"]}
+    assert env["CLOSE_JOBS_IDENTITY"] == {"name": "CLOSE_JOBS_IDENTITY", "value": "0b8a2f3c-app-id"}
+    assert list(env)[-1] == "CLOSE_JOBS_IDENTITY"
+    plain = render_app_yaml(TEMPLATE.read_text(), env="dev", lakebase_endpoint=ENDPOINT, bootstrap_admin_email="a@b")
+    assert "CLOSE_JOBS_IDENTITY" not in plain  # no jobs, nothing to check
+
+
 def test_the_app_may_use_its_warehouse_read_its_key_and_select_the_tables_it_serves_and_nothing_else() -> None:
     from close_platform.query.warehouse import READ_TABLES
 

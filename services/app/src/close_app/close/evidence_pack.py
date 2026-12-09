@@ -14,6 +14,9 @@
 - **The change log:** every configuration version activated or retired in that window, global or the entity's, with
   its author, submitter, approver and activator (the specifications themselves by their SHA-256).
 - **Access reviews** that covered the entity or global roles in that window, with every decision on their items.
+- **The writer check** (``ledger_writers.csv``): every commit to the engine's match and ledger tables from a day before
+  the period's first day to the pack's generation, who made it and whether it was the engine's jobs, read from the
+  tables' Delta history after the snapshot (``close.ledger_writers``); its summary is in the manifest.
 
 Generating a pack is itself audited (``evidence.pack``), with the ZIP's SHA-256, in a transaction of its own after
 the read: the pack's manifest shows the chain's head as it read it, before its own event.
@@ -27,7 +30,7 @@ import io
 import json
 import uuid
 import zipfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -36,7 +39,9 @@ from typing import Any, Final
 from sqlalchemy import Connection, Engine, text
 
 from close_app import audit
+from close_app.close.ledger_writers import window_start
 from close_contracts.canonical_json import canonical_json
+from close_platform.query.writers import ROW_COLUMNS, WriterCheck
 
 PACK_VERSION: Final = 1
 # (file, query): each query reads one table for the entity and period, in a stable order.
@@ -155,8 +160,8 @@ def _csv(columns: Sequence[str], rows: Iterable[Sequence[Any]]) -> bytes:
 
 def read_files(
     conn: Connection, entity_id: str, period: str, until: datetime
-) -> tuple[dict[str, bytes], dict[str, int]]:
-    """Every file's bytes and row count, read on ``conn`` (one consistent snapshot)."""
+) -> tuple[dict[str, bytes], dict[str, int], date]:
+    """Every file's bytes and row count, read on ``conn`` (one consistent snapshot), and the period's first day."""
     starts_on = conn.execute(_PERIOD, {"e": entity_id, "p": period}).scalar()
     if starts_on is None:
         raise PeriodNotFoundError(f"{entity_id} has no period {period}")
@@ -169,17 +174,34 @@ def read_files(
         rows = [tuple(r) for r in result]
         files[name] = _csv(list(result.keys()), rows)
         counts[name] = len(rows)
-    return files, counts
+    return files, counts, starts_on
 
 
-def build(engine: Engine, entity_id: str, period: str, *, actor: str, request_id: str | None) -> Pack:
-    """Read the pack in one snapshot, then record its generation with the ZIP's SHA-256."""
+NOT_CHECKED: Final = {"checked": False, "reason": "no read path to the engine's tables is configured"}
+
+
+def build(
+    engine: Engine,
+    entity_id: str,
+    period: str,
+    *,
+    actor: str,
+    request_id: str | None,
+    ledger: Callable[[datetime], WriterCheck] | None = None,
+) -> Pack:
+    """Read the pack in one snapshot, then the writer check (``ledger``, from a window's start) outside it, then record
+    the pack's generation with the ZIP's SHA-256."""
     generated_at = datetime.now(tz=UTC)
     with engine.connect() as conn:
         conn.execution_options(isolation_level="REPEATABLE READ")  # one snapshot for every file
         with conn.begin():
-            files, counts = read_files(conn, entity_id, period, generated_at)
+            files, counts, starts_on = read_files(conn, entity_id, period, generated_at)
             head = conn.execute(_HEAD).one()
+    written = ledger(window_start(starts_on)) if ledger is not None else None  # never inside a transaction
+    if written is not None:
+        rows = written.rows()
+        files["ledger_writers.csv"] = _csv(ROW_COLUMNS, rows)
+        counts["ledger_writers.csv"] = len(rows)
     manifest: dict[str, Any] = {
         "pack_version": PACK_VERSION,
         "entity_id": entity_id,
@@ -187,6 +209,7 @@ def build(engine: Engine, entity_id: str, period: str, *, actor: str, request_id
         "generated_by": actor,
         "generated_at": generated_at.isoformat(),
         "audit_head": {"seq": int(head.last_seq), "hash": str(head.last_hash)},
+        "ledger_writers": written.summary() | {"checked": True} if written is not None else NOT_CHECKED,
         "files": {
             name: {"sha256": hashlib.sha256(body).hexdigest(), "rows": counts[name]}
             for name, body in sorted(files.items())
@@ -202,7 +225,12 @@ def build(engine: Engine, entity_id: str, period: str, *, actor: str, request_id
                 "evidence.pack",
                 entity_ids=(entity_id,),
                 target=f"period:{entity_id}:{period}",
-                payload={"sha256": digest, "files": len(files), "audit_head_seq": manifest["audit_head"]["seq"]},
+                payload={
+                    "sha256": digest,
+                    "files": len(files),
+                    "audit_head_seq": manifest["audit_head"]["seq"],
+                    "ledger_writers_passed": written.passed if written is not None else None,
+                },
             ),
             request_id,
         )

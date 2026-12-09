@@ -307,7 +307,7 @@ def _close(r: Replayer, client: TestClient) -> None:
     made = r.post(
         "/api/v1/close/checklists", "/api/v1/close/checklists", ADMIN, {"entity_id": "US01", "period": "2026-10"}
     )
-    assert len(made["tasks"]) == 9
+    assert len(made["tasks"]) == 10
     template = "/api/v1/close/tasks/{entity_id}/{period}/{task_id}"
 
     def move(task_id: str, verb: str, user: str, body: Any = None) -> Any:
@@ -476,6 +476,20 @@ def test_every_post_replays_byte_identically_without_a_second_effect(
     )
     aid = granted["assignment_id"]
     r.post("/api/v1/role-assignments/{assignment_id}:revoke", f"/api/v1/role-assignments/{aid}:revoke", ADMIN)
+    # Stage 11a: an access review over US01, every item kept (the admin's own by another controller), then closed.
+    review = r.post(
+        "/api/v1/access-reviews", "/api/v1/access-reviews", ADMIN, {"scopes": ["US01"], "due_on": "2027-01-31"}
+    )
+    reviewed = f"/api/v1/access-reviews/{review['review_id']}"
+    for item in review["items"]:
+        decider = "1004" if item["user_id"] == ADMIN else ADMIN  # nobody decides their own access
+        r.post(
+            "/api/v1/access-reviews/{review_id}/items/{assignment_id}:decide",
+            f"{reviewed}/items/{item['assignment_id']}:decide",
+            decider,
+            {"decision": "keep"},
+        )
+    r.post("/api/v1/access-reviews/{review_id}:close", f"{reviewed}:close", ADMIN)
     run = r.post("/api/v1/smoke/runs", "/api/v1/smoke/runs", RUNNER, {"rows": 5})
     r.post("/api/v1/smoke/runs/{run_id}:cancel", f"/api/v1/smoke/runs/{run['run_id']}:cancel", RUNNER)
     assert active["status"] == "active"

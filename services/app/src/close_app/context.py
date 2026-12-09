@@ -40,6 +40,7 @@ from close_platform.outbox import Relay
 from close_platform.query import QueryEngine
 from close_platform.query.calendars import CalendarLookup, DataFrameCalendars
 from close_platform.query.rates import DataFrameRates, RateLookup
+from close_platform.query.writers import DataFrameHistory, HistoryReader
 from close_platform.runs import Attempt, Run
 from close_platform.scheduler import PeriodicTask, Scheduler
 
@@ -148,6 +149,7 @@ class AppContext:
     query: QueryEngine | None = None  # the read path; None when no Spark Connect endpoint is configured
     rates: RateLookup | None = None  # Stage 7c: the narrow FX rate lookup, over the same Spark Connect pool
     calendars: CalendarLookup | None = None  # Stage 8b: the narrow business-calendar lookup, over the same pool
+    history: HistoryReader | None = None  # Stage 11a: the engine's tables' commit history, for the writer check
     readiness: list[tuple[str, ReadinessCheck]] = field(default_factory=list)
     credentials: PgCredentialProvider | None = None  # renewed on every instance, whatever the scheduler does
     _stop: threading.Event = field(default_factory=threading.Event)
@@ -219,9 +221,10 @@ class AppContext:
                 log.exception("renewing the database credential failed; retrying")
 
 
-def read_path(settings: Settings) -> tuple[QueryEngine, RateLookup, CalendarLookup, ReadinessCheck]:
-    """The query engine and the narrow rate and calendar lookups over one Spark Connect session pool, and a readiness
-    check that holds the server to the Spark version and pinned settings the results depend on."""
+def read_path(settings: Settings) -> tuple[QueryEngine, RateLookup, CalendarLookup, HistoryReader, ReadinessCheck]:
+    """The query engine, the narrow rate and calendar lookups and the engine tables' history over one Spark Connect
+    session pool, and a readiness check that holds the server to the Spark version and pinned settings the results
+    depend on."""
     from close_platform.query.connect import ConnectSessions
     from close_platform.query.dataframe import DataFrameBackend
 
@@ -237,14 +240,23 @@ def read_path(settings: Settings) -> tuple[QueryEngine, RateLookup, CalendarLook
     def check() -> tuple[bool, str]:
         return sessions.readiness(settings.spark_version, PINNED_SPARK_CONF)
 
-    return engine, DataFrameRates(sessions.run, resolver), DataFrameCalendars(sessions.run, resolver), check
+    rates, calendars = DataFrameRates(sessions.run, resolver), DataFrameCalendars(sessions.run, resolver)
+    return engine, rates, calendars, DataFrameHistory(sessions.run, resolver), check
 
 
-def warehouse_read_path(settings: Settings) -> tuple[QueryEngine, RateLookup, CalendarLookup, ReadinessCheck]:
-    """Stage 10c (ADR-0021): the query engine and the rate and calendar lookups on a SQL warehouse, for an app on
-    Databricks, and a readiness check that the warehouse exists and the app may use it. The check runs no statement,
-    so a probe never starts a stopped warehouse."""
-    from close_platform.query.warehouse import Warehouse, WarehouseBackend, WarehouseCalendars, WarehouseRates
+def warehouse_read_path(
+    settings: Settings,
+) -> tuple[QueryEngine, RateLookup, CalendarLookup, HistoryReader, ReadinessCheck]:
+    """Stage 10c (ADR-0021): the query engine, the rate and calendar lookups and the engine tables' history on a SQL
+    warehouse, for an app on Databricks, and a readiness check that the warehouse exists and the app may use it. The
+    check runs no statement, so a probe never starts a stopped warehouse."""
+    from close_platform.query.warehouse import (
+        Warehouse,
+        WarehouseBackend,
+        WarehouseCalendars,
+        WarehouseHistory,
+        WarehouseRates,
+    )
 
     if settings.sql_warehouse_id is None or settings.cursor_secret is None:
         raise ValueError("the warehouse read path needs CLOSE_SQL_WAREHOUSE_ID and CLOSE_CURSOR_SECRET")
@@ -267,7 +279,8 @@ def warehouse_read_path(settings: Settings) -> tuple[QueryEngine, RateLookup, Ca
         state = found.state.value if found.state else "unknown"
         return True, f"SQL warehouse {warehouse.warehouse_id} ({state}; started on demand)"
 
-    return engine, WarehouseRates(warehouse, resolver), WarehouseCalendars(warehouse, resolver), check
+    rates, calendars = WarehouseRates(warehouse, resolver), WarehouseCalendars(warehouse, resolver)
+    return engine, rates, calendars, WarehouseHistory(warehouse, resolver), check
 
 
 def build_context(
@@ -278,6 +291,7 @@ def build_context(
     query: QueryEngine | None = None,
     rates: RateLookup | None = None,
     calendars: CalendarLookup | None = None,
+    history: HistoryReader | None = None,
 ) -> AppContext:
     credentials = None
     if engine is None:
@@ -292,14 +306,16 @@ def build_context(
         if job_ids:  # a deployment without jobs (Stage 10a) has no Jobs API dependency to check
             readiness.append(("jobs_api", jobs_readiness(next(iter(job_ids.values())))))
     if query is None and settings.spark_remote:
-        query, found_rates, found_calendars, spark_ready = read_path(settings)
+        query, found_rates, found_calendars, found_history, spark_ready = read_path(settings)
         rates = rates or found_rates
         calendars = calendars or found_calendars
+        history = history or found_history
         readiness.append(("spark_connect", spark_ready))
     elif query is None and settings.sql_warehouse_id:
-        query, found_rates, found_calendars, warehouse_ready = warehouse_read_path(settings)
+        query, found_rates, found_calendars, found_history, warehouse_ready = warehouse_read_path(settings)
         rates = rates or found_rates
         calendars = calendars or found_calendars
+        history = history or found_history
         readiness.append(("sql_warehouse", warehouse_ready))
     coordinator = RunCoordinator(
         engine,
@@ -311,7 +327,9 @@ def build_context(
         quarantine=timedelta(seconds=settings.quarantine_s),
         token_window=timedelta(seconds=settings.token_window_s),
     )
-    ctx = AppContext(settings, engine, compute, coordinator, query, rates, calendars, credentials=credentials)
+    ctx = AppContext(
+        settings, engine, compute, coordinator, query, rates, calendars, history=history, credentials=credentials
+    )
 
     def database() -> tuple[bool, str]:
         with engine.connect() as conn:

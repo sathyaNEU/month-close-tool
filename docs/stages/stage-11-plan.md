@@ -29,6 +29,7 @@ The roadmap's Stage 11 asks for a threat model and penetration-test fixes; backu
    - The review page lists what is left, and its record is part of the next evidence pack.
 3. **The change log** lists every configuration version activated or retired, with its maker, its approvers and when, by period. It is already in the audit log; the pack and the governance screens read it as one list.
 4. **The writer check.** For each of the engine's ledger and match tables, the Delta history for the period lists who committed. Every commit must be by the install's jobs principal, or locally the jobs service. Anything else is an exception in the pack and on the close's checks. On Databricks it reads the history through the SQL warehouse (10c); locally, through Spark Connect.
+   - *As built:* locally the jobs service is known by the run metadata every engine commit carries; `OPTIMIZE` and `VACUUM` pass whoever ran them; the engine's tables keep 400 days of history (V010). ADR-0024 has the details.
 
 ## Gate 11a
 

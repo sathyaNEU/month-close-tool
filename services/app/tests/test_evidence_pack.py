@@ -47,9 +47,10 @@ def test_the_pack_holds_the_period_of_its_entity_and_its_manifest_checks_every_f
     assert r.headers["x-content-sha256"] == hashlib.sha256(r.content).hexdigest()
     manifest = manifest_of(r.content)
     assert (manifest["entity_id"], manifest["period"], manifest["generated_by"]) == ("US01", PERIOD, CONTROLLER)
+    assert manifest["ledger_writers"]["passed"] is True  # the writer check: only the engine wrote its tables
     with zipfile.ZipFile(io.BytesIO(r.content)) as archive:
         names = set(archive.namelist())
-        assert names == {name for name, _ in TABLES} | {"manifest.json"}
+        assert names == {name for name, _ in TABLES} | {"ledger_writers.csv", "manifest.json"}
         for name, listed in manifest["files"].items():  # every file is in the pack with the SHA-256 it lists
             body = archive.read(name)
             assert hashlib.sha256(body).hexdigest() == listed["sha256"], name

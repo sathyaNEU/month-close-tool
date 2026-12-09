@@ -290,11 +290,13 @@ def _grant_jobs(w: Any, names: Names, application_id: str) -> None:
 
 def _grant_checker(w: Any, names: Names, user_name: str) -> None:
     """The installing user may read the install's reference data (rates, calendars, entities), which ``verify``
-    compares with the app's lookups. Not the ledger, the matches or the landing data: the jobs own those tables."""
+    compares with the app's lookups, and the engine's tables' history, which ``verify`` holds to the writer check
+    (Stage 11a: ``DESCRIBE HISTORY`` needs SELECT). Not the landing data: the jobs own those tables."""
     from databricks.sdk.service.catalog import PermissionsChange, Privilege
 
     change = PermissionsChange(principal=user_name, add=[Privilege.SELECT])
     w.grants.update("schema", f"{names.catalog}.ref", changes=[change])
+    dev.grant_history(w, names.catalog, user_name)
 
 
 def _upload_wheels(w: Any, names: Names, built: Path) -> list[str]:
@@ -341,7 +343,8 @@ def apply(w: Any, names: Names, *, sample_data: bool = False, keep_running: bool
     if not app.service_principal_client_id:
         raise SystemExit(f"{names.app} has no service principal yet")
     staged = dev._stage(names.app, env="dev", endpoint=endpoint, admin_email=me.user_name,
-                        lake_root=f"uc://{names.catalog}", jobs=dev.APP_JOBS, read_path=True)  # fmt: skip
+                        lake_root=f"uc://{names.catalog}", jobs=dev.APP_JOBS, read_path=True,
+                        jobs_identity=principal)  # fmt: skip
     print(f"uploading the app to {folder}...", flush=True)
     dev._upload(w, staged, folder)
     parameters = dev.migrate_parameters(
@@ -373,6 +376,7 @@ def apply(w: Any, names: Names, *, sample_data: bool = False, keep_running: bool
     warehouse = dev._serverless_warehouse(w)
     dev._ensure_cursor_secret(w, names.scope)
     dev._grant_use(w, names.catalog, app.service_principal_client_id)
+    dev.grant_history(w, names.catalog, app.service_principal_client_id)
     resources = [
         *(r for r in app.resources or [] if r.postgres is not None),
         *(
@@ -414,7 +418,8 @@ def verify(w: Any, names: Names) -> int:
              "-p", "no:cacheprovider"],
             cwd=REPO,
             env={**os.environ, "CLOSE_WORKSPACE_CHECK": "1", "CLOSE_CATALOG": names.catalog,
-                 "CLOSE_APP_NAME": names.app},
+                 "CLOSE_APP_NAME": names.app,
+                 "CLOSE_JOBS_IDENTITY": principal.application_id if principal and principal.application_id else ""},
             check=False,
         ).returncode,
     ]  # fmt: skip

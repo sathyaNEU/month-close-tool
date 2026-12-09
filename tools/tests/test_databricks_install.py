@@ -16,6 +16,7 @@ from tools.databricks_install import (
     Item,
     Names,
     _allow_run_as,
+    _grant_checker,
     _grant_jobs,
     _upsert_run_as,
     inventory,
@@ -110,6 +111,25 @@ def test_the_jobs_may_write_the_engines_schemas_read_their_wheels_and_use_the_da
     assert [(a.service_principal_name, a.permission_level.value) for a in kw["access_control_list"]] == [
         ("sp-1", "CAN_USE")
     ]
+
+
+def test_the_writer_check_may_read_the_engines_history_and_the_installer_the_reference_data_too() -> None:
+    """Stage 11a: SELECT on the engine's schemas (which DESCRIBE HISTORY needs) for the app and the installer, who
+    holds the install to the writer check; nothing to write, and nothing of the landing data."""
+    w = SimpleNamespace(grants=Recorder())
+    dev.grant_history(w, "close_test", "app-sp")
+    _grant_checker(w, Names("test"), "installer@example.com")
+    grants = {
+        (args[1], c.principal): sorted(p.value for p in c.add) for _, args, kw in w.grants.calls for c in kw["changes"]
+    }
+    assert grants == {
+        ("close_test.ledger", "app-sp"): ["SELECT", "USE_SCHEMA"],
+        ("close_test.match", "app-sp"): ["SELECT", "USE_SCHEMA"],
+        ("close_test.ref", "installer@example.com"): ["SELECT"],
+        ("close_test.ledger", "installer@example.com"): ["SELECT", "USE_SCHEMA"],
+        ("close_test.match", "installer@example.com"): ["SELECT", "USE_SCHEMA"],
+    }
+    assert {args[0] for _, args, _ in w.grants.calls} == {"schema"}
 
 
 def test_removing_an_install_needs_its_name_typed_again() -> None:

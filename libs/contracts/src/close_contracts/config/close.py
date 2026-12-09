@@ -30,7 +30,13 @@ from close_contracts.config.journal_workflow import CURRENCY, AccountType
 from close_contracts.config.journaling import ACCOUNT_CODE, ENTITY, NAME
 
 CloseCheck = Literal[
-    "journals_settled", "suspense_clear", "gl_balanced", "erp_ties", "flux_reviewed", "reconciliations_certified"
+    "journals_settled",
+    "suspense_clear",
+    "gl_balanced",
+    "erp_ties",
+    "flux_reviewed",
+    "reconciliations_certified",
+    "ledger_writers",
 ]
 CLOSE_CHECKS: Final[tuple[CloseCheck, ...]] = (
     "journals_settled",
@@ -39,11 +45,12 @@ CLOSE_CHECKS: Final[tuple[CloseCheck, ...]] = (
     "erp_ties",
     "flux_reviewed",
     "reconciliations_certified",  # Stage 8c
+    "ledger_writers",  # Stage 11a: only the engine's jobs wrote the engine's tables (ADR-0024)
 )
 # The checks whose result rests on the GL, so a later change to the ledger makes it stale (a reconciliation's
-# certification rests on the GL balance it read).
+# certification rests on the GL balance it read; the writer check read the ledger's history up to then).
 GL_CHECKS: Final[frozenset[str]] = frozenset(
-    {"suspense_clear", "gl_balanced", "erp_ties", "flux_reviewed", "reconciliations_certified"}
+    {"suspense_clear", "gl_balanced", "erp_ties", "flux_reviewed", "reconciliations_certified", "ledger_writers"}
 )
 ACCOUNT_TYPES: Final[tuple[AccountType, ...]] = ("asset", "liability", "equity", "revenue", "expense")
 MAX_DUE_DAYS: Final = 20

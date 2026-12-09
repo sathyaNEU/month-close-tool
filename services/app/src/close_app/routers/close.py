@@ -31,7 +31,7 @@ from starlette.convertors import Convertor, register_url_convertor
 from close_app import idempotency
 from close_app.api_models import CheckedTask, Checklist, CloseTask, CloseTaskDetail, Flux, described
 from close_app.authz import Action, access
-from close_app.close import checklists, checks, evidence_pack, flux
+from close_app.close import checklists, checks, evidence_pack, flux, ledger_writers
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, require
@@ -391,9 +391,15 @@ def get_evidence_pack(request: Request, p: Caller, entity_id: Entity, period: Pe
     """Stage 11a: the period's evidence pack for the entity, one ZIP with its manifest (ADR-0024). Its SHA-256 is in
     the ``X-Content-SHA256`` header and in the audit event that records its generation."""
     require(p, Action.EVIDENCE_EXPORT, [entity_id], target=f"period:{entity_id}:{period}")
+    ctx = _ctx(request)
     try:
         pack = evidence_pack.build(
-            _ctx(request).engine, entity_id, period, actor=p.user_id, request_id=request_id_var.get()
+            ctx.engine,
+            entity_id,
+            period,
+            actor=p.user_id,
+            request_id=request_id_var.get(),
+            ledger=(lambda since: ledger_writers.run(ctx, since)) if ctx.history is not None else None,
         )
     except evidence_pack.PeriodNotFoundError as exc:
         raise Problem(404, "No such period", str(exc)) from None

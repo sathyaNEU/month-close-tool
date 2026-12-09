@@ -8,16 +8,19 @@ token); everywhere else it is skipped. It:
    typed parameter), each compared with the reference evaluator over the same rows, as Gate 1b did on plain Spark;
 3. compares the warehouse's rate and calendar lookups with the same lookups evaluated over each table read whole;
 4. checks what the app may read: the tables it serves, and nothing it may write;
-5. stops the warehouse again if it was stopped.
+5. holds the engine's tables to the writer check (Stage 11a): every commit in the history they keep was made by the
+   identity the jobs run as (``CLOSE_JOBS_IDENTITY``; on the dev workspace, the deploying user), or changed no data;
+6. stops the warehouse again if it was stopped.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
 import pytest
@@ -39,9 +42,11 @@ from close_platform.query.warehouse import (
     READ_TABLES,
     Warehouse,
     WarehouseCalendars,
+    WarehouseHistory,
     WarehouseRates,
     history_version,
 )
+from close_platform.query.writers import JOBS_WHY, WriterCheck, check
 
 pytestmark = [
     pytest.mark.workspace,
@@ -195,3 +200,30 @@ def test_the_app_reads_the_tables_it_serves_and_may_write_none(client: Workspace
         assert not privileges & {"MODIFY", "ALL_PRIVILEGES", "MANAGE"}, (name, privileges)
     claims = client.grants.get_effective("table", f"{CATALOG}.ops.writer_claims", principal=principal)
     assert not [p for a in claims.privilege_assignments or [] for p in a.privileges or []]  # one it doesn't serve
+
+
+def counted(found: WriterCheck) -> dict[str, Any]:
+    """The check without anyone's identity, for the gate's log: counts, and each exception by table and version."""
+    return {
+        "passed": found.passed,
+        "tables": len(found.tables),
+        "commits": sum(len(t.verdicts) for t in found.tables),
+        "maintenance": found.summary()["maintenance"],
+        "exceptions": [(v.commit.table, v.commit.version, v.commit.operation, v.why) for v in found.exceptions],
+        "incomplete": [(t.table, t.reason) for t in found.incomplete],
+        "operations": sorted({v.commit.operation for t in found.tables for v in t.verdicts}),
+    }
+
+
+def test_only_the_jobs_identity_wrote_the_engines_tables(client: WorkspaceClient, warehouse: Warehouse) -> None:
+    """Stage 11a: the writer check on the warehouse over all the history the engine's tables keep, against the identity
+    the jobs run as: the install's service principal, or on the dev workspace the deploying user."""
+    identity = os.environ.get("CLOSE_JOBS_IDENTITY") or client.current_user.me().user_name
+    assert identity, "no identity to check the engine's commits against"
+    now = datetime.now(UTC)
+    found = check(WarehouseHistory(warehouse, RESOLVER), since=now - timedelta(days=400), until=now, identity=identity)
+    print("CLOSE_WRITER_CHECK " + json.dumps(counted(found), sort_keys=True), flush=True)
+    assert found.passed, counted(found)
+    assert len(found.tables) == 14
+    assert all(t.verdicts for t in found.tables)  # every table was made by the jobs, inside the window
+    assert {v.commit.user_name for t in found.tables for v in t.verdicts if v.why == JOBS_WHY} == {identity}
