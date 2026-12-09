@@ -162,9 +162,11 @@ def test_a_run_posts_the_approved_journals_and_the_ledger_ties_out(
         api_models.LedgerLines, client.get("/api/v1/gl/lines?entity_id=US01&account=5020", headers=h(AUDITOR)).json()
     )["lines"]
     assert {ln["journal_id"] for ln in lines} == {first["journal_id"], second["journal_id"]}
-    tie = client.get("/api/v1/posting/tie-out?entity_id=US01", headers=h(AUDITOR)).json()
+    tie = described(
+        api_models.PostingTieOut, client.get("/api/v1/posting/tie-out?entity_id=US01", headers=h(AUDITOR)).json()
+    )
     assert tie["ties"]
-    assert tie["items"][0]["ledger"] == {"lines": 4, "debits": 13_045, "credits": 13_045}
+    assert tie["items"][0]["ledger"] == {"lines": 4, "debit_minor": 13_045, "credit_minor": 13_045}
 
 
 def test_the_requester_never_posts_their_own_journals(client: TestClient, engine: Engine, ready: None) -> None:

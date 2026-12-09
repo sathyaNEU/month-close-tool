@@ -3,7 +3,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test";
 
-export type DevUser = "alice" | "bob" | "carol" | "dave" | "erin";
+export type DevUser = "alice" | "bob" | "carol" | "dave" | "erin" | "erp"; // erp: the ERP's integration client
 
 /** Sign the page in as a dev user (devproxy's stand-in for the Apps proxy). */
 export async function signIn(page: Page, user: DevUser): Promise<void> {

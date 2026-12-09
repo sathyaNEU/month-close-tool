@@ -372,15 +372,24 @@ def test_the_roll_forward_reports_a_break_and_a_rollup_without_functional_amount
 
 def upload(client: TestClient, csv: str, period: str = "2026-08", user: str = ERP) -> Any:
     headers = h(user) | {"Content-Type": "text/csv"}
-    return client.post(
-        f"/api/v1/erp/trial-balances?entity_id=US01&period={period}", content=csv.encode(), headers=headers
-    )
+    r = client.post(f"/api/v1/erp/trial-balances?entity_id=US01&period={period}", content=csv.encode(), headers=headers)
+    if r.status_code == 201:
+        described(api_models.ErpExtract, r.json())
+    elif r.status_code == 422:  # a problem document (RFC 9457) with the extract's fields
+        problem = r.json()
+        assert (problem["status"], problem["title"]) == (422, "The trial balance was not accepted"), problem
+        described(
+            api_models.ErpExtract,
+            {k: v for k, v in problem.items() if k not in ("type", "title", "detail")} | {"status": "rejected"},
+        )
+    return r
 
 
 def tie_out(client: TestClient, period: str = "2026-08") -> dict[str, Any]:
-    found: dict[str, Any] = client.get(
-        f"/api/v1/gl/erp-tie-out?entity_id=US01&period={period}", headers=h(AUDITOR)
-    ).json()
+    found: dict[str, Any] = described(
+        api_models.ErpTieOut,
+        client.get(f"/api/v1/gl/erp-tie-out?entity_id=US01&period={period}", headers=h(AUDITOR)).json(),
+    )
     return found
 
 
@@ -429,7 +438,8 @@ def test_a_bad_extract_is_refused_with_its_rows_and_kept(
         assert conn.execute(text("SELECT count(*) FROM erp_trial_balance_lines")).scalar_one() == 0
     assert statuses == ["rejected"] * 5  # every upload is kept, and none counts
     listed = client.get("/api/v1/erp/trial-balances?entity_id=US01&period=2026-08", headers=h(AUDITOR)).json()
-    assert [e["version"] for e in listed["items"]] == [1, 2, 3, 4, 5]
+    assert [e["version"] for e in described(api_models.ErpExtractList, listed)["items"]] == [1, 2, 3, 4, 5]
+    assert {e["status"] for e in listed["items"]} == {"rejected"}
     assert upload(client, "account,balance\n1110,1.00\n", user=PREPARER).status_code == 403  # an integration only
 
 

@@ -43,3 +43,9 @@ export type BatchSummary = Schemas["BatchSummary"];
 export type BatchList = Schemas["BatchList"];
 export type BatchAction = Batch["allowed_actions"][number];
 export type BatchStatus = BatchSummary["status"];
+// Stage 9b: tie-outs.
+export type ErpExtract = Schemas["ErpExtract"];
+export type ErpTieOut = Schemas["ErpTieOut"];
+export type ErpTieOutLine = Schemas["ErpTieOutLine"];
+export type PostingTieOut = Schemas["PostingTieOut"];
+export type PostingTieOutLine = Schemas["PostingTieOutLine"];

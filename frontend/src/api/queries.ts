@@ -356,3 +356,23 @@ export function useCreateBatch() {
     },
   });
 }
+
+// ---------------------------------------------------------------------------------------------- tie-outs (9b)
+
+export const useErpTieOut = (entityId: string, period: string) =>
+  useQuery({
+    queryKey: ["erp-tie-out", entityId, period],
+    queryFn: ({ signal }) => api.erpTieOut(entityId, period, signal),
+  });
+
+export const useErpExtracts = (entityId: string, period: string) =>
+  useQuery({
+    queryKey: ["erp-extracts", entityId, period],
+    queryFn: ({ signal }) => api.erpExtracts(entityId, period, signal),
+  });
+
+export const usePostingTieOut = (entityId: string) =>
+  useQuery({
+    queryKey: ["posting-tie-out", entityId],
+    queryFn: ({ signal }) => api.postingTieOut(entityId, signal),
+  });

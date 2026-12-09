@@ -208,7 +208,14 @@ def upload(
     row = (
         tx.execute(text("SELECT * FROM erp_trial_balances WHERE extract_id = :id"), {"id": extract_id}).mappings().one()
     )
-    return (422 if issues else 201), extract_json(row)
+    if issues:  # a problem document (RFC 9457): its status is the HTTP status; the stored extract says "rejected"
+        return 422, extract_json(row) | {
+            "type": "urn:close:problem:validation-failed",
+            "title": "The trial balance was not accepted",
+            "status": 422,
+            "detail": "Nothing in it was kept as balances. Fix the rows its issues name, then upload it again.",
+        }
+    return 201, extract_json(row)
 
 
 def extracts(conn: Connection, entity_id: str, period: str) -> list[dict[str, Any]]:

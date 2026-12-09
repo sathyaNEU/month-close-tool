@@ -523,3 +523,22 @@
   font-family: "IBM Plex Mono", monospace;
   overflow-wrap: anywhere;
 }
+
+// Stage 9b: the tie-outs.
+.upload-list {
+  list-style: none;
+  max-width: 60rem;
+
+  &__item {
+    padding: $spacing-05 0;
+    border-bottom: 1px solid $border-subtle;
+
+    > * + * {
+      margin-top: $spacing-03;
+    }
+  }
+
+  &__title {
+    @include type-style("productive-heading-02");
+  }
+}

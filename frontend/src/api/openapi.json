@@ -1807,6 +1807,206 @@
         "title": "Entity",
         "type": "object"
       },
+      "ErpExtract": {
+        "additionalProperties": false,
+        "description": "An ERP trial balance as uploaded, accepted or rejected. A rejected upload answers 422, a problem document\nwith these fields (its status the HTTP status) and its ``issues``.",
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "extract_id": {
+            "title": "Extract Id",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ImportIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "line_count": {
+            "title": "Line Count",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "accepted",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "uploaded_at": {
+            "title": "Uploaded At",
+            "type": "string"
+          },
+          "uploaded_by": {
+            "title": "Uploaded By",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "extract_id",
+          "entity_id",
+          "period",
+          "version",
+          "status",
+          "sha256",
+          "currency",
+          "line_count",
+          "issues",
+          "uploaded_by",
+          "uploaded_at"
+        ],
+        "title": "ErpExtract",
+        "type": "object"
+      },
+      "ErpExtractList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ErpExtract"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ErpExtractList",
+        "type": "object"
+      },
+      "ErpExtractRef": {
+        "additionalProperties": false,
+        "properties": {
+          "extract_id": {
+            "title": "Extract Id",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "uploaded_at": {
+            "title": "Uploaded At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "extract_id",
+          "version",
+          "sha256",
+          "uploaded_at"
+        ],
+        "title": "ErpExtractRef",
+        "type": "object"
+      },
+      "ErpTieOut": {
+        "additionalProperties": false,
+        "description": "Each account's closing balance in the Databricks GL against the latest accepted ERP extract.",
+        "properties": {
+          "differences": {
+            "title": "Differences",
+            "type": "integer"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "extract": {
+            "$ref": "#/components/schemas/ErpExtractRef"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ErpTieOutLine"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "ties": {
+            "title": "Ties",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "extract",
+          "items",
+          "differences",
+          "ties"
+        ],
+        "title": "ErpTieOut",
+        "type": "object"
+      },
+      "ErpTieOutLine": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "difference_minor": {
+            "title": "Difference Minor",
+            "type": "integer"
+          },
+          "erp_balance_minor": {
+            "title": "Erp Balance Minor",
+            "type": "integer"
+          },
+          "gl_closing_minor": {
+            "title": "Gl Closing Minor",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ties",
+              "differs",
+              "gl_only",
+              "erp_only"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "gl_closing_minor",
+          "erp_balance_minor",
+          "difference_minor",
+          "status"
+        ],
+        "title": "ErpTieOutLine",
+        "type": "object"
+      },
       "ExplainBody": {
         "additionalProperties": false,
         "properties": {
@@ -4418,6 +4618,85 @@
           "items"
         ],
         "title": "PersonList",
+        "type": "object"
+      },
+      "PostingSums": {
+        "additionalProperties": false,
+        "properties": {
+          "credit_minor": {
+            "title": "Credit Minor",
+            "type": "integer"
+          },
+          "debit_minor": {
+            "title": "Debit Minor",
+            "type": "integer"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lines",
+          "debit_minor",
+          "credit_minor"
+        ],
+        "title": "PostingSums",
+        "type": "object"
+      },
+      "PostingTieOut": {
+        "additionalProperties": false,
+        "description": "Posted journals in Postgres against the lines in the Delta ledger, by entity and period.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PostingTieOutLine"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "ties": {
+            "title": "Ties",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "ties"
+        ],
+        "title": "PostingTieOut",
+        "type": "object"
+      },
+      "PostingTieOutLine": {
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "ledger": {
+            "$ref": "#/components/schemas/PostingSums"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "postgres": {
+            "$ref": "#/components/schemas/PostingSums"
+          },
+          "ties": {
+            "title": "Ties",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "postgres",
+          "ledger",
+          "ties"
+        ],
+        "title": "PostingTieOutLine",
         "type": "object"
       },
       "ReasonBody": {
@@ -12154,6 +12433,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ErpExtractList",
                   "title": "Response List Erp Trial Balances Api V1 Erp Trial Balances Get",
                   "type": "object"
                 }
@@ -12232,6 +12512,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ErpExtract",
                   "title": "Response Upload Erp Trial Balance Api V1 Erp Trial Balances Post"
                 }
               }
@@ -14152,6 +14433,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ErpTieOut",
                   "title": "Response Gl Erp Tie Out Api V1 Gl Erp Tie Out Get",
                   "type": "object"
                 }
@@ -19399,6 +19681,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/PostingTieOut",
                   "title": "Response Posting Tie Out Api V1 Posting Tie Out Get",
                   "type": "object"
                 }

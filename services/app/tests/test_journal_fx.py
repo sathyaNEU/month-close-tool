@@ -434,7 +434,7 @@ def test_posting_writes_functional_amounts_the_rate_and_the_rounding_line(
     assert (tb["debits"], tb["credits"], tb["balanced"]) == (2_171, 2_171, True)
     tie = client.get("/api/v1/posting/tie-out?entity_id=US01", headers=h(AUDITOR)).json()
     assert tie["ties"], tie
-    assert tie["items"][0]["postgres"] == {"lines": 4, "debits": 2_171, "credits": 2_171}
+    assert tie["items"][0]["postgres"] == {"lines": 4, "debit_minor": 2_171, "credit_minor": 2_171}
     feed = next(f for f in lake.snapshots["ledger.journal_postings"][-1] if f["journal_id"] == j["journal_id"])
     payload = json.loads(feed["payload"])
     assert (payload["currency"], payload["functional_currency"]) == ("EUR", "USD")

@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, text
 
 from close_app import idempotency
-from close_app.api_models import LedgerLines, described
+from close_app.api_models import LedgerLines, PostingTieOut, described
 from close_app.authz import Action, access, holds
 from close_app.context import AppContext
 from close_app.errors import Problem
@@ -151,7 +151,12 @@ def confirm_postings(
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
 
 
-@router.get("/posting/tie-out", openapi_extra=access(Action.JOURNAL_EXPORT), name="posting_tie_out")
+@router.get(
+    "/posting/tie-out",
+    openapi_extra=access(Action.JOURNAL_EXPORT),
+    name="posting_tie_out",
+    responses=described(PostingTieOut),
+)
 def posting_tie_out(request: Request, p: Caller, entity_id: EntityFilter = None) -> dict[str, Any]:
     """Posted journals in Postgres against the lines in the Delta ledger, per entity and period, by line count
     (rounding lines included), and functional debits and credits (AS 1105 completeness; one currency per entity,
@@ -191,8 +196,8 @@ def posting_tie_out(request: Request, p: Caller, entity_id: EntityFilter = None)
             {
                 "entity_id": key[0],
                 "period": key[1],
-                "postgres": {"lines": mine[0], "debits": mine[1], "credits": mine[2]},
-                "ledger": {"lines": ledger[0], "debits": ledger[1], "credits": ledger[2]},
+                "postgres": {"lines": mine[0], "debit_minor": mine[1], "credit_minor": mine[2]},
+                "ledger": {"lines": ledger[0], "debit_minor": ledger[1], "credit_minor": ledger[2]},
                 "ties": mine == ledger,
             }
         )

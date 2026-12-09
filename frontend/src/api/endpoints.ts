@@ -7,6 +7,8 @@ import type {
   BatchList,
   BatchStatus,
   Checklist,
+  ErpExtract,
+  ErpTieOut,
   CloseTask,
   CloseTaskDetail,
   Flux,
@@ -21,6 +23,7 @@ import type {
   Notification,
   Period,
   Person,
+  PostingTieOut,
   RollForward,
   WhoAmI,
 } from "./types";
@@ -114,6 +117,12 @@ export const api = {
   ledgerLines: (query: { entity_id: string; period?: string; account?: string; cursor?: string }, signal?: AbortSignal) =>
     data(request<LedgerLines>("/api/v1/gl/lines", { query: { ...query, page_size: 100 }, signal })),
 
+  erpTieOut: (entityId: string, period: string, signal?: AbortSignal) =>
+    data(request<ErpTieOut>("/api/v1/gl/erp-tie-out", { query: { entity_id: entityId, period }, signal })),
+  erpExtracts: (entityId: string, period: string, signal?: AbortSignal) =>
+    data(request<{ items: ErpExtract[] }>("/api/v1/erp/trial-balances", { query: { entity_id: entityId, period }, signal })),
+  postingTieOut: (entityId: string, signal?: AbortSignal) =>
+    data(request<PostingTieOut>("/api/v1/posting/tie-out", { query: { entity_id: entityId }, signal })),
   journalImport: (id: string, signal?: AbortSignal) =>
     data(request<JournalImportRecord>(`/api/v1/journal-imports/${id}`, { signal })),
 

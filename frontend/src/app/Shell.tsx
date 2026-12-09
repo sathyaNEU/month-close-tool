@@ -82,6 +82,7 @@ function NavMenuItem({ to, children }: { to: string; children: ReactNode }) {
 function Frame() {
   const workspace = useWorkspace();
   const reads = workspace.can("journal.read");
+  const exports = workspace.can("journal.export");
   return (
     <HeaderContainer
       render={({ isSideNavExpanded, onClickSideNavExpand }) => (
@@ -127,6 +128,7 @@ function Frame() {
                       <NavMenuItem to="/close">{t("nav.checklist")}</NavMenuItem>
                       <NavMenuItem to="/flux">{t("nav.flux")}</NavMenuItem>
                       <NavMenuItem to="/ledger">{t("nav.ledger")}</NavMenuItem>
+                      {exports && <NavMenuItem to="/tie-outs">{t("nav.tieouts")}</NavMenuItem>}
                     </SideNavMenu>
                   )}
                 </SideNavItems>

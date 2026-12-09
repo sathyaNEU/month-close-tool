@@ -21,11 +21,12 @@ import {
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { useBalances, usePeriods, useRollForward, useSetup } from "../../api/queries";
+import { useBalances, usePeriods, useRollForward } from "../../api/queries";
 import { useWorkingContext } from "../../app/workspace";
 import { Loading, Money, PageHeader, ProblemNotice } from "../../components/common";
 import { formatPeriod } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
+import { useAccounts } from "./accounts";
 
 export function LedgerPage() {
   const periods = usePeriods();
@@ -55,16 +56,6 @@ export function LedgerPage() {
       </Tabs>
     </>
   );
-}
-
-function useAccounts(entity: string): { names: Map<string, string>; currency: string; exponent: number } {
-  const setup = useSetup(entity);
-  const currency = setup.data?.entity.functional_currency ?? "USD";
-  return {
-    names: new Map((setup.data?.chart.accounts ?? []).map((a) => [a.code, a.name])),
-    currency,
-    exponent: setup.data?.currency_exponents[currency] ?? 2,
-  };
 }
 
 function BalancesTab({ entity, period }: { entity: string; period: string }) {

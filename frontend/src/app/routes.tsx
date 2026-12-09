@@ -64,6 +64,10 @@ export const routes: RouteObject[] = [
           { path: "flux", lazy: async () => ({ Component: (await import("../pages/close/FluxPage")).FluxPage }) },
           { path: "ledger", lazy: async () => ({ Component: (await import("../pages/ledger/LedgerPage")).LedgerPage }) },
           {
+            path: "tie-outs",
+            lazy: async () => ({ Component: (await import("../pages/ledger/TieOutsPage")).TieOutsPage }),
+          },
+          {
             path: "ledger/lines",
             lazy: async () => ({ Component: (await import("../pages/ledger/LedgerLinesPage")).LedgerLinesPage }),
           },

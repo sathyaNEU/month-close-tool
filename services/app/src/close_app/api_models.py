@@ -503,6 +503,77 @@ class LedgerLines(_Described):
     version: int
 
 
+# ---------------------------------------------------------------------------------------------- tie-outs (Stage 9b)
+
+
+class ErpExtract(_Described):
+    """An ERP trial balance as uploaded, accepted or rejected. A rejected upload answers 422, a problem document
+    with these fields (its status the HTTP status) and its ``issues``."""
+
+    extract_id: str
+    entity_id: str
+    period: str
+    version: int
+    status: Literal["accepted", "rejected"]
+    sha256: str
+    currency: str
+    line_count: int
+    issues: list[ImportIssue]
+    uploaded_by: str
+    uploaded_at: str
+
+
+class ErpExtractList(_Described):
+    items: list[ErpExtract]
+
+
+class ErpTieOutLine(_Described):
+    account: str
+    gl_closing_minor: int
+    erp_balance_minor: int
+    difference_minor: int  # the ERP's balance less the GL's closing balance
+    status: Literal["ties", "differs", "gl_only", "erp_only"]
+
+
+class ErpExtractRef(_Described):
+    extract_id: str
+    version: int
+    sha256: str
+    uploaded_at: str
+
+
+class ErpTieOut(_Described):
+    """Each account's closing balance in the Databricks GL against the latest accepted ERP extract."""
+
+    entity_id: str
+    period: str
+    extract: ErpExtractRef
+    items: list[ErpTieOutLine]
+    differences: int
+    ties: bool
+
+
+class PostingSums(_Described):
+    lines: int
+    debit_minor: int  # functional minor units (Stage 9b: named so, so clients read them exactly; were debits, credits)
+    credit_minor: int
+
+
+class PostingTieOutLine(_Described):
+    entity_id: str
+    period: str
+    postgres: PostingSums
+    ledger: PostingSums
+    ties: bool
+
+
+class PostingTieOut(_Described):
+    """Posted journals in Postgres against the lines in the Delta ledger, by entity and period."""
+
+    items: list[PostingTieOutLine]
+    ties: bool
+
+
 JournalSetup.model_rebuild()
 
 
