@@ -418,6 +418,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit-chain/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Verify Audit Chain
+         * @description Check the audit chain from position ``after``, whose hash is ``prev`` (none at the start), for up to ``limit``
+         *     events, recomputing every record and link (Stage 9c). The answer says where it stopped, so a client checks the
+         *     whole chain a slice at a time. The whole chain needs ``audit.read`` at ``GLOBAL``.
+         */
+        get: operations["verify_audit_chain_api_v1_audit_chain_verification_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit-events": {
         parameters: {
             query?: never;
@@ -425,7 +447,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Audit Events */
+        /**
+         * Audit Events
+         * @description Events the caller may read: oldest first after ``after``, or, with ``before`` (Stage 9c), newest first.
+         */
         get: operations["audit_events_api_v1_audit_events_get"];
         put?: never;
         post?: never;
@@ -2602,7 +2627,7 @@ export interface paths {
         };
         /**
          * List People
-         * @description Names for up to 200 comma-separated user ids.
+         * @description Names for up to 200 comma-separated user ids, or up to 20 people whose name, email or id holds ``q``.
          */
         get: operations["list_people_api_v1_people_get"];
         put?: never;
@@ -3412,6 +3437,26 @@ export interface components {
             /** On Behalf Of */
             on_behalf_of: string | null;
         };
+        /** Assignment */
+        Assignment: {
+            /** Assignment Id */
+            assignment_id: string;
+            /** Granted At */
+            granted_at: string;
+            /** Granted By */
+            granted_by: string;
+            /** Role */
+            role: string;
+            /** Scope */
+            scope: string;
+            /** User Id */
+            user_id: string;
+        };
+        /** AssignmentList */
+        AssignmentList: {
+            /** Items */
+            items: components["schemas"]["Assignment"][];
+        };
         /** Attachment */
         Attachment: {
             /** Attachment Id */
@@ -3446,6 +3491,40 @@ export interface components {
         AttachmentList: {
             /** Items */
             items: components["schemas"]["Attachment"][];
+        };
+        /** AuditEvent */
+        AuditEvent: {
+            /** Action */
+            action: string;
+            /** Actor */
+            actor: string;
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Outcome */
+            outcome: string;
+            /** Payload */
+            payload: Record<string, never> | null;
+            /** Recorded At */
+            recorded_at: string;
+            /** Request Id */
+            request_id: string | null;
+            /** Seq */
+            seq: number;
+            /** Target */
+            target: string | null;
+        };
+        /**
+         * AuditEventList
+         * @description A page of events. Oldest first by default (``next_after`` continues); with ``before``, newest first
+         *     (``next_before`` continues).
+         */
+        AuditEventList: {
+            /** Items */
+            items: components["schemas"]["AuditEvent"][];
+            /** Next After */
+            next_after: number | null;
+            /** Next Before */
+            next_before: number | null;
         };
         /** Balances */
         Balances: {
@@ -3567,6 +3646,31 @@ export interface components {
             submitted_at: string | null;
             /** Submitted By */
             submitted_by: string | null;
+        };
+        /**
+         * ChainVerification
+         * @description One slice of the audit chain's verification: from ``after`` (with ``prev``, the hash there) up to ``checked_to``.
+         *     ``done`` once the head is reached; ``ok`` false at the first event that breaks the chain, with where and why.
+         */
+        ChainVerification: {
+            /** After */
+            after: number;
+            /** Checked To */
+            checked_to: number;
+            /** Done */
+            done: boolean;
+            /** Events */
+            events: number;
+            /** First Bad Seq */
+            first_bad_seq: number | null;
+            /** Head Seq */
+            head_seq: number;
+            /** Ok */
+            ok: boolean;
+            /** Prev */
+            prev: string;
+            /** Reason */
+            reason: string | null;
         };
         /** ChartOfAccounts */
         ChartOfAccounts: {
@@ -3803,6 +3907,120 @@ export interface components {
              */
             required: boolean;
         };
+        /**
+         * ConfigVersion
+         * @description One version with its specification, whose shape is the kind's model in close_contracts.
+         */
+        ConfigVersion: {
+            /** Activated At */
+            activated_at: string | null;
+            /** Activated By */
+            activated_by: string | null;
+            /** Allowed Actions */
+            allowed_actions: ("edit" | "submit" | "approve" | "reject" | "activate" | "retire")[];
+            /** Approved At */
+            approved_at: string | null;
+            /** Approved By */
+            approved_by: string | null;
+            /** Authors */
+            authors: string[];
+            /** Config Id */
+            config_id: string;
+            /** Content Hash */
+            content_hash: string;
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Effective From */
+            effective_from: string;
+            /** Effective To */
+            effective_to: string | null;
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Etag */
+            etag: string;
+            /** Kind */
+            kind: string;
+            /** Retired At */
+            retired_at: string | null;
+            /** Retired By */
+            retired_by: string | null;
+            /** Row Version */
+            row_version: number;
+            /** Spec */
+            spec: Record<string, never>;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "submitted" | "approved" | "active" | "retired";
+            /** Submitted At */
+            submitted_at: string | null;
+            /** Submitted By */
+            submitted_by: string | null;
+            /** Version */
+            version: number;
+        };
+        /** ConfigVersionList */
+        ConfigVersionList: {
+            /** Items */
+            items: components["schemas"]["ConfigVersionSummary"][];
+        };
+        /**
+         * ConfigVersionSummary
+         * @description A configuration version as lists show it, with what the caller may do to it now (the transitions still
+         *     check every rule).
+         */
+        ConfigVersionSummary: {
+            /** Activated At */
+            activated_at: string | null;
+            /** Activated By */
+            activated_by: string | null;
+            /** Allowed Actions */
+            allowed_actions: ("edit" | "submit" | "approve" | "reject" | "activate" | "retire")[];
+            /** Approved At */
+            approved_at: string | null;
+            /** Approved By */
+            approved_by: string | null;
+            /** Authors */
+            authors: string[];
+            /** Config Id */
+            config_id: string;
+            /** Content Hash */
+            content_hash: string;
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Effective From */
+            effective_from: string;
+            /** Effective To */
+            effective_to: string | null;
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Etag */
+            etag: string;
+            /** Kind */
+            kind: string;
+            /** Retired At */
+            retired_at: string | null;
+            /** Retired By */
+            retired_by: string | null;
+            /** Row Version */
+            row_version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "submitted" | "approved" | "active" | "retired";
+            /** Submitted At */
+            submitted_at: string | null;
+            /** Submitted By */
+            submitted_by: string | null;
+            /** Version */
+            version: number;
+        };
         /** Confirmation */
         Confirmation: {
             /** Document Id */
@@ -3812,6 +4030,29 @@ export interface components {
              * Format: uuid
              */
             journal_id: string;
+        };
+        /** Delegation */
+        Delegation: {
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Delegate */
+            delegate: string;
+            /** Delegation Id */
+            delegation_id: string;
+            /** Delegator */
+            delegator: string;
+            /** Ends On */
+            ends_on: string;
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Revoked At */
+            revoked_at: string | null;
+            /** Revoked By */
+            revoked_by: string | null;
+            /** Starts On */
+            starts_on: string;
         };
         /** DelegationBody */
         DelegationBody: {
@@ -3829,6 +4070,11 @@ export interface components {
              * Format: date
              */
             starts_on: string;
+        };
+        /** DelegationList */
+        DelegationList: {
+            /** Items */
+            items: components["schemas"]["Delegation"][];
         };
         /** Dimension */
         Dimension: {
@@ -4335,6 +4581,62 @@ export interface components {
              */
             status: "created" | "rejected";
         };
+        /**
+         * JournalingRun
+         * @description A journaling run (Stage 8a): the stand-in journaled one entity's data under a pinned configuration.
+         */
+        JournalingRun: {
+            /** Commit Version */
+            commit_version: number | null;
+            /** Configuration Hash */
+            configuration_hash: string;
+            /** Entity Id */
+            entity_id: string;
+            /** Events */
+            events: number | null;
+            /** Inputs Digest */
+            inputs_digest: string | null;
+            /** Lines */
+            lines: number | null;
+            /** Lines Written */
+            lines_written: number | null;
+            /** Pinned Inputs */
+            pinned_inputs: string | null;
+            /** Prior Period Adjustments */
+            prior_period_adjustments: number | null;
+            /** Reason */
+            reason: string | null;
+            /** Reconciled At */
+            reconciled_at: string | null;
+            /** Requested At */
+            requested_at: string;
+            /** Requested By */
+            requested_by: string;
+            /** Result */
+            result: Record<string, never> | null;
+            /** Rollups */
+            rollups: number | null;
+            /** Rollups Written */
+            rollups_written: number | null;
+            /** Row Version */
+            row_version: number;
+            /** Run Id */
+            run_id: string;
+            /** Snapshot Hash */
+            snapshot_hash: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "reconciled" | "refused" | "failed";
+            /** Suspense Lines */
+            suspense_lines: number | null;
+        };
+        /** JournalingRunList */
+        JournalingRunList: {
+            /** Items */
+            items: components["schemas"]["JournalingRun"][];
+        };
         /** JournalLine */
         JournalLine: {
             /** Account */
@@ -4752,6 +5054,46 @@ export interface components {
             /** Items */
             items: components["schemas"]["Person"][];
         };
+        /**
+         * PostingRun
+         * @description A posting run (Stage 7b): an entity's approved journals written to the Delta ledger, whole batches only.
+         */
+        PostingRun: {
+            /** Already Present */
+            already_present: number | null;
+            /** Commit Version */
+            commit_version: number | null;
+            /** Entity Id */
+            entity_id: string;
+            /** Journal Count */
+            journal_count: number;
+            /** Reconciled At */
+            reconciled_at: string | null;
+            /** Requested At */
+            requested_at: string;
+            /** Requested By */
+            requested_by: string;
+            /** Result */
+            result: Record<string, never> | null;
+            /** Row Version */
+            row_version: number;
+            /** Run Id */
+            run_id: string;
+            /** Skipped */
+            skipped: Record<string, never>[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "posting" | "reconciled" | "failed";
+            /** Written */
+            written: number | null;
+        };
+        /** PostingRunList */
+        PostingRunList: {
+            /** Items */
+            items: components["schemas"]["PostingRun"][];
+        };
         /** PostingSums */
         PostingSums: {
             /** Credit Minor */
@@ -4854,11 +5196,40 @@ export interface components {
             /** Items */
             items: components["schemas"]["RecurringItem"][];
         };
+        /** RevokedAssignment */
+        RevokedAssignment: {
+            /** Assignment Id */
+            assignment_id: string;
+            /** Granted At */
+            granted_at: string;
+            /** Granted By */
+            granted_by: string;
+            /** Revoked By */
+            revoked_by: string;
+            /** Role */
+            role: string;
+            /** Scope */
+            scope: string;
+            /** User Id */
+            user_id: string;
+        };
         /**
          * Role
          * @enum {string}
          */
         Role: "platform_admin" | "config_author" | "config_approver" | "match_preparer" | "match_approver" | "journal_preparer" | "journal_approver_l1" | "journal_approver_l2" | "journal_approver_l3" | "controller" | "auditor" | "integration_client";
+        /** RoleInfo */
+        RoleInfo: {
+            /** Actions */
+            actions: string[];
+            /** Role */
+            role: string;
+        };
+        /** RoleList */
+        RoleList: {
+            /** Items */
+            items: components["schemas"]["RoleInfo"][];
+        };
         /** RollForward */
         RollForward: {
             /** Breaks */
@@ -4955,6 +5326,21 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** UserList */
+        UserList: {
+            /** Items */
+            items: components["schemas"]["UserRoles"][];
+        };
+        /** UserRoles */
+        UserRoles: {
+            /** Roles */
+            roles: [
+                string,
+                string
+            ][];
+            /** User Id */
+            user_id: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -5024,7 +5410,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -5050,7 +5436,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5081,7 +5467,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -5118,7 +5504,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5150,7 +5536,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5188,7 +5574,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5227,7 +5613,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5266,7 +5652,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5305,7 +5691,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5344,7 +5730,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5383,7 +5769,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5412,7 +5798,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -5438,7 +5824,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5469,7 +5855,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -5506,7 +5892,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5538,7 +5924,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5576,7 +5962,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5615,7 +6001,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5654,7 +6040,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5693,7 +6079,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5732,7 +6118,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5771,7 +6157,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5800,7 +6186,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -5826,7 +6212,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5857,7 +6243,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -5894,7 +6280,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5926,7 +6312,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -5964,7 +6350,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6003,7 +6389,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6042,7 +6428,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6081,7 +6467,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6120,7 +6506,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6159,7 +6545,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_audit_chain_api_v1_audit_chain_verification_get: {
+        parameters: {
+            query?: {
+                after?: number;
+                limit?: number;
+                prev?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainVerification"];
                 };
             };
             /** @description Validation Error */
@@ -6179,6 +6598,8 @@ export interface operations {
                 action?: string | null;
                 actor?: string | null;
                 after?: number;
+                /** @description Newest first, from the event before this one. */
+                before?: number | null;
                 limit?: number;
             };
             header?: never;
@@ -6193,7 +6614,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["AuditEventList"];
                 };
             };
             /** @description Validation Error */
@@ -6222,7 +6643,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -6248,7 +6669,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6279,7 +6700,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -6316,7 +6737,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6348,7 +6769,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6386,7 +6807,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6425,7 +6846,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6464,7 +6885,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6503,7 +6924,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6542,7 +6963,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6581,7 +7002,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6610,7 +7031,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -6636,7 +7057,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6667,7 +7088,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -6704,7 +7125,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6736,7 +7157,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6774,7 +7195,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6813,7 +7234,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6852,7 +7273,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6891,7 +7312,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6930,7 +7351,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -6969,7 +7390,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7324,7 +7745,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -7350,7 +7771,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7381,7 +7802,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -7418,7 +7839,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7450,7 +7871,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7488,7 +7909,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7527,7 +7948,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7566,7 +7987,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7605,7 +8026,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7644,7 +8065,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7683,7 +8104,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7712,7 +8133,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["DelegationList"];
                 };
             };
         };
@@ -7738,7 +8159,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Delegation"];
                 };
             };
             /** @description Validation Error */
@@ -7771,7 +8192,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Delegation"];
                 };
             };
             /** @description Validation Error */
@@ -7800,7 +8221,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -7826,7 +8247,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7857,7 +8278,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -7894,7 +8315,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7926,7 +8347,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -7964,7 +8385,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8003,7 +8424,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8042,7 +8463,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8081,7 +8502,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8120,7 +8541,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8159,7 +8580,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8188,7 +8609,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -8214,7 +8635,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8245,7 +8666,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -8282,7 +8703,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8314,7 +8735,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8352,7 +8773,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8391,7 +8812,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8430,7 +8851,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8469,7 +8890,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8508,7 +8929,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8547,7 +8968,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8646,7 +9067,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -8672,7 +9093,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8703,7 +9124,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -8740,7 +9161,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8772,7 +9193,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8810,7 +9231,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8849,7 +9270,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8888,7 +9309,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8927,7 +9348,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -8966,7 +9387,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -9005,7 +9426,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -9066,7 +9487,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -9092,7 +9513,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -9123,7 +9544,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -9160,7 +9581,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -9192,7 +9613,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -9230,7 +9651,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -9269,7 +9690,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -9308,7 +9729,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -9347,7 +9768,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -9386,7 +9807,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -9425,7 +9846,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -10311,7 +10732,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -10337,7 +10758,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -10368,7 +10789,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -10405,7 +10826,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -10437,7 +10858,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -10475,7 +10896,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -10514,7 +10935,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -10553,7 +10974,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -10592,7 +11013,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -10631,7 +11052,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -10670,7 +11091,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -10701,7 +11122,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["JournalingRunList"];
                 };
             };
             /** @description Validation Error */
@@ -10736,7 +11157,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["JournalingRun"];
                 };
             };
             /** @description Validation Error */
@@ -10767,7 +11188,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["JournalingRun"];
                 };
             };
             /** @description Validation Error */
@@ -11337,7 +11758,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -11363,7 +11784,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -11394,7 +11815,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -11431,7 +11852,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -11463,7 +11884,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -11501,7 +11922,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -11540,7 +11961,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -11579,7 +12000,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -11618,7 +12039,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -11657,7 +12078,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -11696,7 +12117,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -11765,8 +12186,9 @@ export interface operations {
     };
     list_people_api_v1_people_get: {
         parameters: {
-            query: {
-                ids: string;
+            query?: {
+                ids?: string | null;
+                q?: string | null;
             };
             header?: never;
             path?: never;
@@ -12065,7 +12487,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["PostingRunList"];
                 };
             };
             /** @description Validation Error */
@@ -12100,7 +12522,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PostingRun"];
                 };
             };
             /** @description Validation Error */
@@ -12131,7 +12553,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["PostingRun"];
                 };
             };
             /** @description Validation Error */
@@ -12226,7 +12648,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -12252,7 +12674,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12283,7 +12705,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -12320,7 +12742,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12352,7 +12774,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12390,7 +12812,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12429,7 +12851,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12468,7 +12890,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12507,7 +12929,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12546,7 +12968,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12585,7 +13007,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12614,7 +13036,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
         };
@@ -12640,7 +13062,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12671,7 +13093,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ConfigVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -12708,7 +13130,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12740,7 +13162,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12778,7 +13200,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12817,7 +13239,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12856,7 +13278,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12895,7 +13317,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12934,7 +13356,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -12973,7 +13395,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ConfigVersion"];
                 };
             };
             /** @description Validation Error */
@@ -13035,7 +13457,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["AssignmentList"];
                 };
             };
             /** @description Validation Error */
@@ -13070,7 +13492,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Assignment"];
                 };
             };
             /** @description Validation Error */
@@ -13103,7 +13525,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RevokedAssignment"];
                 };
             };
             /** @description Validation Error */
@@ -13132,7 +13554,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["RoleList"];
                 };
             };
         };
@@ -13320,7 +13742,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["UserList"];
                 };
             };
         };

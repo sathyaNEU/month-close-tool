@@ -139,12 +139,15 @@ def test_a_run_posts_the_approved_journals_and_the_ledger_ties_out(
     draft = create(client)
     started = start_run(client)
     assert started.status_code == 202, started.text
-    run = started.json()
+    run = described(api_models.PostingRun, started.json())
     assert (run["journal_count"], run["status"], run["skipped"]) == (2, "posting", [])
     assert statuses(client) == {first["number"]: "posting", second["number"]: "posting", draft["number"]: "draft"}
     play_job(engine, relay, ctx, fake, lake, run["run_id"])
     assert statuses(client)[first["number"]] == "posted"
-    settled = client.get(f"/api/v1/posting/runs/{run['run_id']}", headers=h(AUDITOR)).json()
+    settled = described(
+        api_models.PostingRun, client.get(f"/api/v1/posting/runs/{run['run_id']}", headers=h(AUDITOR)).json()
+    )
+    described(api_models.PostingRunList, client.get("/api/v1/posting/runs?entity_id=US01", headers=h(AUDITOR)).json())
     assert (settled["status"], settled["written"], settled["already_present"], settled["commit_version"]) == (
         "reconciled",
         2,

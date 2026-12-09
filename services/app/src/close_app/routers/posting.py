@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, text
 
 from close_app import idempotency
-from close_app.api_models import LedgerLines, PostingTieOut, described
+from close_app.api_models import LedgerLines, PostingRun, PostingRunList, PostingTieOut, described
 from close_app.authz import Action, access, holds
 from close_app.context import AppContext
 from close_app.errors import Problem
@@ -91,7 +91,13 @@ def _query(ctx: AppContext, spec: QuerySpec, p: Principal, entities: list[str], 
 # ---------------------------------------------------------------------------------------------- posting runs
 
 
-@router.post("/posting/runs", status_code=202, openapi_extra=access(Action.JOURNAL_POST), name="start_posting")
+@router.post(
+    "/posting/runs",
+    status_code=202,
+    openapi_extra=access(Action.JOURNAL_POST),
+    name="start_posting",
+    responses=described(PostingRun, status=202),
+)
 def start_posting(
     request: Request,
     p: Caller,
@@ -111,7 +117,12 @@ def start_posting(
     return idempotency.run_once(ctx.engine, request, p.user_id, body.model_dump(mode="json"), effect)
 
 
-@router.get("/posting/runs", openapi_extra=access(Action.JOURNAL_READ), name="list_posting_runs")
+@router.get(
+    "/posting/runs",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="list_posting_runs",
+    responses=described(PostingRunList),
+)
 def list_posting_runs(request: Request, p: Caller, entity_id: EntityFilter = None) -> dict[str, Any]:
     entities = readable_entities(p, Action.JOURNAL_READ, entity_id)
     with _ctx(request).engine.connect() as conn:
@@ -122,7 +133,12 @@ def list_posting_runs(request: Request, p: Caller, entity_id: EntityFilter = Non
         return {"items": [posting.run_json(r) for r in rows]}
 
 
-@router.get("/posting/runs/{run_id:uuid}", openapi_extra=access(Action.JOURNAL_READ), name="get_posting_run")
+@router.get(
+    "/posting/runs/{run_id:uuid}",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="get_posting_run",
+    responses=described(PostingRun),
+)
 def get_posting_run(request: Request, p: Caller, run_id: UUID) -> dict[str, Any]:
     with _ctx(request).engine.connect() as conn:
         row = conn.execute(text("SELECT * FROM posting_runs WHERE run_id = :id"), {"id": run_id}).mappings().first()

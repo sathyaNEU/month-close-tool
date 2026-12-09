@@ -609,6 +609,189 @@ class PostingTieOut(_Described):
     ties: bool
 
 
+# ---------------------------------------------------------------------------------------------- governance (Stage 9c)
+
+ConfigAction = Literal["edit", "submit", "approve", "reject", "activate", "retire"]
+
+
+class ConfigVersionSummary(_Described):
+    """A configuration version as lists show it, with what the caller may do to it now (the transitions still
+    check every rule)."""
+
+    kind: str
+    config_id: str
+    version: int
+    status: Literal["draft", "submitted", "approved", "active", "retired"]
+    effective_from: str
+    effective_to: str | None
+    content_hash: str
+    entity_ids: list[str]
+    authors: list[str]
+    created_by: str
+    created_at: str
+    submitted_by: str | None
+    submitted_at: str | None
+    approved_by: str | None
+    approved_at: str | None
+    activated_by: str | None
+    activated_at: str | None
+    retired_by: str | None
+    retired_at: str | None
+    row_version: int
+    etag: str
+    allowed_actions: list[ConfigAction]
+
+
+class ConfigVersion(ConfigVersionSummary):
+    """One version with its specification, whose shape is the kind's model in close_contracts."""
+
+    spec: dict[str, Any]
+
+
+class ConfigVersionList(_Described):
+    items: list[ConfigVersionSummary]
+
+
+class RoleInfo(_Described):
+    role: str
+    actions: list[str]
+
+
+class RoleList(_Described):
+    items: list[RoleInfo]
+
+
+class UserRoles(_Described):
+    user_id: str
+    roles: list[tuple[str, str]]  # (role, scope)
+
+
+class UserList(_Described):
+    items: list[UserRoles]
+
+
+class Assignment(_Described):
+    assignment_id: str
+    user_id: str
+    role: str
+    scope: str
+    granted_by: str
+    granted_at: str
+
+
+class RevokedAssignment(Assignment):
+    revoked_by: str
+
+
+class AssignmentList(_Described):
+    items: list[Assignment]
+
+
+class Delegation(_Described):
+    delegation_id: str
+    delegator: str
+    delegate: str
+    entity_ids: list[str]
+    starts_on: str
+    ends_on: str
+    created_by: str
+    created_at: str
+    revoked_by: str | None
+    revoked_at: str | None
+
+
+class DelegationList(_Described):
+    items: list[Delegation]
+
+
+class AuditEvent(_Described):
+    seq: int
+    recorded_at: str
+    actor: str
+    action: str
+    outcome: str
+    entity_ids: list[str]
+    target: str | None
+    request_id: str | None
+    payload: dict[str, Any] | None
+
+
+class AuditEventList(_Described):
+    """A page of events. Oldest first by default (``next_after`` continues); with ``before``, newest first
+    (``next_before`` continues)."""
+
+    items: list[AuditEvent]
+    next_after: int | None
+    next_before: int | None
+
+
+class ChainVerification(_Described):
+    """One slice of the audit chain's verification: from ``after`` (with ``prev``, the hash there) up to ``checked_to``.
+    ``done`` once the head is reached; ``ok`` false at the first event that breaks the chain, with where and why."""
+
+    head_seq: int
+    after: int
+    checked_to: int
+    prev: str  # the hash at checked_to, hex: the next slice's prev
+    events: int  # checked in this slice
+    done: bool
+    ok: bool
+    first_bad_seq: int | None
+    reason: str | None
+
+
+class JournalingRun(_Described):
+    """A journaling run (Stage 8a): the stand-in journaled one entity's data under a pinned configuration."""
+
+    run_id: str
+    entity_id: str
+    requested_by: str
+    requested_at: str
+    snapshot_hash: str
+    configuration_hash: str
+    pinned_inputs: str | None
+    status: Literal["running", "reconciled", "refused", "failed"]
+    inputs_digest: str | None
+    events: int | None
+    lines: int | None
+    lines_written: int | None
+    rollups: int | None
+    rollups_written: int | None
+    suspense_lines: int | None
+    prior_period_adjustments: int | None
+    commit_version: int | None
+    reason: str | None
+    result: dict[str, Any] | None
+    reconciled_at: str | None
+    row_version: int
+
+
+class JournalingRunList(_Described):
+    items: list[JournalingRun]
+
+
+class PostingRun(_Described):
+    """A posting run (Stage 7b): an entity's approved journals written to the Delta ledger, whole batches only."""
+
+    run_id: str
+    entity_id: str
+    requested_by: str
+    requested_at: str
+    journal_count: int
+    skipped: list[dict[str, Any]]  # journals left out, each with why
+    status: Literal["posting", "reconciled", "failed"]
+    written: int | None
+    already_present: int | None
+    commit_version: int | None
+    result: dict[str, Any] | None
+    reconciled_at: str | None
+    row_version: int
+
+
+class PostingRunList(_Described):
+    items: list[PostingRun]
+
+
 JournalSetup.model_rebuild()
 
 

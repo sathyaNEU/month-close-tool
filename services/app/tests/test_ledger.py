@@ -115,7 +115,7 @@ def test_a_run_snapshots_what_it_depends_on_and_its_first_success_pins_the_ledge
 ) -> None:
     started = start(client)
     assert started.status_code == 202, started.text
-    run = started.json()
+    run = described(api_models.JournalingRun, started.json())
     with engine.connect() as conn:
         snapshot = (
             conn.execute(text("SELECT * FROM config_snapshots WHERE snapshot_hash = :h"), {"h": run["snapshot_hash"]})
@@ -147,6 +147,10 @@ def test_a_run_snapshots_what_it_depends_on_and_its_first_success_pins_the_ledge
     assert params(relay, fake, again["run_id"])["pinned_inputs"] == DIGEST  # the job refuses other inputs
     rerun = play(relay, ctx, fake, again["run_id"], result_of(again, written=0))
     assert (rerun["status"], rerun["lines_written"]) == ("reconciled", 0)
+    one = client.get(f"/api/v1/journaling/runs/{again['run_id']}", headers=h(AUDITOR)).json()
+    assert described(api_models.JournalingRun, one)["status"] == "reconciled"
+    listed = client.get("/api/v1/journaling/runs?entity_id=US01", headers=h(AUDITOR)).json()
+    assert len(described(api_models.JournalingRunList, listed)["items"]) == 2
 
 
 def test_a_changed_configuration_is_refused_and_refusals_and_failures_are_recorded(

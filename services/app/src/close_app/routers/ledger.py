@@ -24,7 +24,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
 from close_app import idempotency
-from close_app.api_models import Balances, ErpExtract, ErpExtractList, ErpTieOut, RollForward, described
+from close_app.api_models import (
+    Balances,
+    ErpExtract,
+    ErpExtractList,
+    ErpTieOut,
+    JournalingRun,
+    JournalingRunList,
+    RollForward,
+    described,
+)
 from close_app.authz import Action, access
 from close_app.context import AppContext
 from close_app.errors import Problem
@@ -56,7 +65,13 @@ def _ctx(request: Request) -> AppContext:
 # ---------------------------------------------------------------------------------------------- journaling runs
 
 
-@router.post("/journaling/runs", status_code=202, openapi_extra=access(Action.JOURNALING_RUN), name="start_journaling")
+@router.post(
+    "/journaling/runs",
+    status_code=202,
+    openapi_extra=access(Action.JOURNALING_RUN),
+    name="start_journaling",
+    responses=described(JournalingRun, status=202),
+)
 def start_journaling(
     request: Request,
     p: Caller,
@@ -76,7 +91,12 @@ def start_journaling(
     return idempotency.run_once(ctx.engine, request, p.user_id, body.model_dump(mode="json"), effect)
 
 
-@router.get("/journaling/runs", openapi_extra=access(Action.JOURNAL_READ), name="list_journaling_runs")
+@router.get(
+    "/journaling/runs",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="list_journaling_runs",
+    responses=described(JournalingRunList),
+)
 def list_journaling_runs(request: Request, p: Caller, entity_id: EntityFilter = None) -> dict[str, Any]:
     entities = readable_entities(p, Action.JOURNAL_READ, entity_id)
     with _ctx(request).engine.connect() as conn:
@@ -87,7 +107,12 @@ def list_journaling_runs(request: Request, p: Caller, entity_id: EntityFilter = 
         return {"items": [journaling.run_json(r) for r in rows]}
 
 
-@router.get("/journaling/runs/{run_id:uuid}", openapi_extra=access(Action.JOURNAL_READ), name="get_journaling_run")
+@router.get(
+    "/journaling/runs/{run_id:uuid}",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="get_journaling_run",
+    responses=described(JournalingRun),
+)
 def get_journaling_run(request: Request, p: Caller, run_id: UUID) -> dict[str, Any]:
     with _ctx(request).engine.connect() as conn:
         row = conn.execute(text("SELECT * FROM journaling_runs WHERE run_id = :id"), {"id": run_id}).mappings().first()

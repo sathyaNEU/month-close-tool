@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, RowMapping
 
 from close_app import configs, idempotency
+from close_app.api_models import ConfigVersion, ConfigVersionList, described
 from close_app.authz import Action, access, allowed, allowed_any
 from close_app.context import AppContext
 from close_app.errors import Denied, Problem
@@ -57,6 +58,25 @@ class TransitionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reason: str | None = Field(default=None, min_length=1, max_length=2000)  # reject
     effective_to: date | None = None  # retire
+
+
+def allowed_actions(p: Principal, row: RowMapping) -> list[str]:
+    """What the caller may do to the version now, by the rules its edit and transitions check (Stage 9c), so a client
+    offers only those: the action where the configuration lives (``GLOBAL`` for a global one, every entity for an
+    entity-scoped one), the version's status, and separation of duties (no author approves or activates it). The
+    transitions still check every rule; activating also needs the role where the version it replaces lives."""
+    entities = configs.entities(row)
+    out = ["edit"] if row["status"] == "draft" and allowed(p.assignments, Action.CONFIG_AUTHOR, entities) else []
+    for verb, action in VERB_ACTION.items():
+        if row["status"] != configs.FROM_STATUS[verb] or not allowed(p.assignments, action, entities):
+            continue
+        if configs.sod_violation(row, verb, p.user_id) is None:
+            out.append(verb)
+    return out
+
+
+def _answer(p: Principal, row: RowMapping, *, with_spec: bool = True) -> dict[str, Any]:
+    return configs.as_json(row, with_spec=with_spec) | {"allowed_actions": allowed_actions(p, row)}
 
 
 def _ctx(request: Request) -> AppContext:
@@ -118,7 +138,12 @@ def _found(tx: Connection, kind: ConfigKind, config_id: str, version: int, *, lo
 def _register(resource: str, kind: ConfigKind) -> None:
     base = f"/{resource}"
 
-    @router.get(base, openapi_extra=access(Action.CONFIG_READ), name=f"list_{kind.value}")
+    @router.get(
+        base,
+        openapi_extra=access(Action.CONFIG_READ),
+        name=f"list_{kind.value}",
+        responses=described(ConfigVersionList),
+    )
     def list_configs(request: Request, p: Caller) -> dict[str, Any]:
         if kind not in configs.ENTITY_SCOPED:
             require_anywhere(p, Action.CONFIG_READ, target=resource)
@@ -129,7 +154,7 @@ def _register(resource: str, kind: ConfigKind) -> None:
             for r in rows
             if kind not in configs.ENTITY_SCOPED or allowed_any(p.assignments, Action.CONFIG_READ, configs.entities(r))
         ]
-        return {"items": [configs.as_json(r, with_spec=False) for r in visible]}
+        return {"items": [_answer(p, r, with_spec=False) for r in visible]}
 
     def create_version(request: Request, p: Caller, body: VersionBody, config_id: str | None) -> Any:
         ctx = _ctx(request)
@@ -150,16 +175,25 @@ def _register(resource: str, kind: ConfigKind) -> None:
                     p, kind, parsed.config_id, current, in_path=config_id is not None
                 ),
             )
-            return 201, configs.as_json(row), configs.target(row)
+            return 201, _answer(p, row), configs.target(row)
 
         return idempotency.run_once(ctx.engine, request, p.user_id, body.model_dump(mode="json"), effect)
 
-    @router.post(base, status_code=201, openapi_extra=access(Action.CONFIG_AUTHOR), name=f"create_{kind.value}")
+    @router.post(
+        base,
+        status_code=201,
+        openapi_extra=access(Action.CONFIG_AUTHOR),
+        name=f"create_{kind.value}",
+        responses=described(ConfigVersion, status=201),
+    )
     def create(request: Request, p: Caller, body: VersionBody, idempotency_key: IdempotencyKey = None) -> Any:  # noqa: ARG001
         return create_version(request, p, body, None)
 
     @router.get(
-        f"{base}/{{config_id}}/versions", openapi_extra=access(Action.CONFIG_READ), name=f"versions_{kind.value}"
+        f"{base}/{{config_id}}/versions",
+        openapi_extra=access(Action.CONFIG_READ),
+        name=f"versions_{kind.value}",
+        responses=described(ConfigVersionList),
     )
     def list_versions(request: Request, p: Caller, config_id: str) -> dict[str, Any]:
         with _ctx(request).engine.connect() as conn:
@@ -167,13 +201,14 @@ def _register(resource: str, kind: ConfigKind) -> None:
         if not rows:
             raise not_found(f"{kind.value}:{config_id}")
         _guard(p, kind, Action.CONFIG_READ, configs.entities(rows[-1]), f"{kind.value}:{config_id}")
-        return {"items": [configs.as_json(r, with_spec=False) for r in rows]}
+        return {"items": [_answer(p, r, with_spec=False) for r in rows]}
 
     @router.post(
         f"{base}/{{config_id}}/versions",
         status_code=201,
         openapi_extra=access(Action.CONFIG_AUTHOR),
         name=f"new_version_{kind.value}",
+        responses=described(ConfigVersion, status=201),
     )
     def new_version(
         request: Request,
@@ -185,18 +220,22 @@ def _register(resource: str, kind: ConfigKind) -> None:
         return create_version(request, p, body, config_id)
 
     @router.get(
-        f"{base}/{{config_id}}/versions/{{version}}", openapi_extra=access(Action.CONFIG_READ), name=f"get_{kind.value}"
+        f"{base}/{{config_id}}/versions/{{version}}",
+        openapi_extra=access(Action.CONFIG_READ),
+        name=f"get_{kind.value}",
+        responses=described(ConfigVersion),
     )
     def get_version(request: Request, p: Caller, config_id: str, version: int) -> JSONResponse:
         with _ctx(request).engine.connect() as conn:
             row = _found(conn, kind, config_id, version)
         _guard(p, kind, Action.CONFIG_READ, configs.entities(row), configs.target(row))
-        return JSONResponse(configs.as_json(row), headers={"ETag": configs.etag(row)})
+        return JSONResponse(_answer(p, row), headers={"ETag": configs.etag(row)})
 
     @router.put(
         f"{base}/{{config_id}}/versions/{{version}}",
         openapi_extra=access(Action.CONFIG_AUTHOR),
         name=f"edit_{kind.value}",
+        responses=described(ConfigVersion),
     )
     def edit_version(
         request: Request,
@@ -214,7 +253,7 @@ def _register(resource: str, kind: ConfigKind) -> None:
             _author_new(p, kind, parsed)
             _check_if_match(request, row)
             new = configs.edit(tx, row, parsed, body.effective_from, actor=p.user_id, request_id=request_id_var.get())
-        return JSONResponse(configs.as_json(new), headers={"ETag": configs.etag(new)})
+        return JSONResponse(_answer(p, new), headers={"ETag": configs.etag(new)})
 
     for verb, action in VERB_ACTION.items():
         _register_transition(base, kind, verb, action)
@@ -225,6 +264,7 @@ def _register_transition(base: str, kind: ConfigKind, verb: str, action: Action)
         f"{base}/{{config_id}}/versions/{{version:int}}:{verb}",
         openapi_extra=access(action),
         name=f"{verb}_{kind.value}",
+        responses=described(ConfigVersion),
     )
     def step(
         request: Request,
@@ -266,7 +306,7 @@ def _register_transition(base: str, kind: ConfigKind, verb: str, action: Action)
                 reason=payload["reason"],
                 effective_to=date.fromisoformat(payload["effective_to"]) if payload["effective_to"] else None,
             )
-            return 200, configs.as_json(new), configs.target(new)
+            return 200, _answer(p, new), configs.target(new)
 
         return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
 
