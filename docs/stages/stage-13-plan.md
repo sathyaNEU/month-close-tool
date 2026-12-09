@@ -67,8 +67,35 @@ Every Stage 12a criterion runs as regression, and:
   - every create and update of the app turns on user authorization with its default scopes, and `verify` checks it.
 - **Gate 13a's item 6 is split.** The gate checks what the dev workspace proves without a browser sign-in: the token is forwarded with the default scopes, and the identity endpoint gives a person's groups as the app reads them. It counts the people whose groups the app has read there. Your one sign-in completes it.
 
+## 13c decisions
+
+People leave. When the identity provider removes someone, Databricks deactivates or removes them in the workspace, but deactivating "does not remove its permissions or objects" ([users](https://docs.databricks.com/aws/en/admin/users-groups/users)). The app's grants are the app's to end. A leaver can't sign in, so they can't act. Their own grants still count wherever the app asks who holds a role (reminders, approvers, access reviews), and an auditor reads a leaver who still holds a role as a failed control.
+
+1. **Roles through groups end on their own.** A person's groups stand at most a day after their last read, and nobody reads a leaver's groups again.
+2. **The app knows when each person last signed in.** The people directory keeps the day of each person's latest request, written at most once a day per person.
+3. **Two kinds of leaver are found,** once a day by the scheduler, among people who hold a grant of their own:
+   - **dormant:** no request for 45 days (a setting);
+   - **gone:** the workspace says the person is inactive, or doesn't know them.
+     - The app asks with its own identity, by the person's email (SCIM `Users`).
+     - The docs don't say whether an app's service principal may read users ([users API](https://docs.databricks.com/api/workspace/users)), so the dev workspace proves it: the app records at its start whether it can read the directory, and `verify` reports it.
+     - Without that permission, only dormant people are found, and Administration says so.
+4. **A person decides.** Found people are marked on Administration's access page and in the next access review, with what they still hold through groups beside it. A reviewer revokes their grants as anyone's, with a reason. Nothing is revoked automatically unless you choose that (below).
+5. **Who holds a role skips gone people.** Reminders and approver lists don't count someone the workspace says is gone.
+
+## Gate 13c
+
+Every Stage 13a criterion runs as regression, and:
+
+1. **A person's last sign-in day is kept,** written at most once a day per person and instance.
+2. **Dormant and gone people are found** among those who hold a grant of their own. The directory is asked with the app's identity, and without it only dormant people are found.
+3. **The access page and access reviews mark them,** with what they hold through groups, and revoking their grants works as for anyone.
+4. **Reminders and approver lists skip gone people.**
+5. **On the dev workspace:** whether the app's identity may read the workspace's users is recorded and reported.
+6. **In the browser suite:** a dormant person marked in a review, and their grant revoked.
+
 ## Needs your decision
 
 1. **13b:** T42, how integrations sign in (a service principal through the Apps proxy, or the app's own client credentials).
 2. **13a:** one browser sign-in to `close-dev` with user authorization on, to prove the endpoint (decision 6).
 3. **Group names or ids:** the plan names groups as the workspace shows them. If your identity provider renames groups, grants by id survive a rename; names read better in a review. The plan takes names unless you say otherwise.
+4. **13c: revoking automatically.** Whether the grants of people the workspace says are gone are revoked without a reviewer after some days (30?), or always by a reviewer, as planned.
