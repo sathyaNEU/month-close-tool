@@ -926,3 +926,4 @@ def lower(ir: RuleIR) -> CompiledRule: ...                              # close_
   - **The UI's packages are approved,** with Node.js LTS ([docs/stages/stage-9-plan.md](../stages/stage-9-plan.md)). Node 26 is the active LTS line.
   - **Gates no longer stop for sign-off.** Each part's gate still runs in full and writes its report, and you read the reports when convenient (CLAUDE.md rule 1).
   - **Next: Stage 9,** the enterprise UI, starting with 9a.
+  - **9a and 9b built.** 9a is the UI's frame, home page, journals, editor and approvals ([docs/stages/stage-9a-summary.md](../stages/stage-9a-summary.md)). 9b is the close's screens: periods, the checklist board, flux, the ledger, journal imports, batches, the tie-outs and recurring journals ([docs/stages/stage-9b-summary.md](../stages/stage-9b-summary.md)). ADR-0022 records both. Each gate's report is its record.
