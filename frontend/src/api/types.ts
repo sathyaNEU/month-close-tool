@@ -52,3 +52,17 @@ export type PostingTieOutLine = Schemas["PostingTieOutLine"];
 // Stage 9b: recurring journals.
 export type RecurringSchedule = Schemas["RecurringSchedule"];
 export type RecurringItem = Schemas["RecurringItem"];
+// Stage 9c: governance and administration.
+export type ConfigVersion = Schemas["ConfigVersion"];
+export type ConfigVersionSummary = Schemas["ConfigVersionSummary"];
+export type ConfigAction = ConfigVersion["allowed_actions"][number];
+export type ConfigStatus = ConfigVersion["status"];
+export type RoleInfo = Schemas["RoleInfo"];
+export type UserRoles = Schemas["UserRoles"];
+export type Assignment = Schemas["Assignment"];
+export type Delegation = Schemas["Delegation"];
+export type AuditEvent = Schemas["AuditEvent"];
+export type AuditEventList = Schemas["AuditEventList"];
+export type ChainVerification = Schemas["ChainVerification"];
+export type JournalingRun = Schemas["JournalingRun"];
+export type PostingRun = Schemas["PostingRun"];

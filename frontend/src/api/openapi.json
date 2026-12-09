@@ -251,6 +251,62 @@
         "title": "Approval",
         "type": "object"
       },
+      "Assignment": {
+        "additionalProperties": false,
+        "properties": {
+          "assignment_id": {
+            "title": "Assignment Id",
+            "type": "string"
+          },
+          "granted_at": {
+            "title": "Granted At",
+            "type": "string"
+          },
+          "granted_by": {
+            "title": "Granted By",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignment_id",
+          "user_id",
+          "role",
+          "scope",
+          "granted_by",
+          "granted_at"
+        ],
+        "title": "Assignment",
+        "type": "object"
+      },
+      "AssignmentList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Assignment"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AssignmentList",
+        "type": "object"
+      },
       "Attachment": {
         "additionalProperties": false,
         "properties": {
@@ -364,6 +420,126 @@
           "items"
         ],
         "title": "AttachmentList",
+        "type": "object"
+      },
+      "AuditEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payload"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "seq",
+          "recorded_at",
+          "actor",
+          "action",
+          "outcome",
+          "entity_ids",
+          "target",
+          "request_id",
+          "payload"
+        ],
+        "title": "AuditEvent",
+        "type": "object"
+      },
+      "AuditEventList": {
+        "additionalProperties": false,
+        "description": "A page of events. Oldest first by default (``next_after`` continues); with ``before``, newest first\n(``next_before`` continues).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next After"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "items",
+          "next_after",
+          "next_before"
+        ],
+        "title": "AuditEventList",
         "type": "object"
       },
       "Balances": {
@@ -800,6 +976,75 @@
           "journal_count"
         ],
         "title": "BatchSummary",
+        "type": "object"
+      },
+      "ChainVerification": {
+        "additionalProperties": false,
+        "description": "One slice of the audit chain's verification: from ``after`` (with ``prev``, the hash there) up to ``checked_to``.\n``done`` once the head is reached; ``ok`` false at the first event that breaks the chain, with where and why.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "integer"
+          },
+          "checked_to": {
+            "title": "Checked To",
+            "type": "integer"
+          },
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          },
+          "events": {
+            "title": "Events",
+            "type": "integer"
+          },
+          "first_bad_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Bad Seq"
+          },
+          "head_seq": {
+            "title": "Head Seq",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "prev": {
+            "title": "Prev",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "head_seq",
+          "after",
+          "checked_to",
+          "prev",
+          "events",
+          "done",
+          "ok",
+          "first_bad_seq",
+          "reason"
+        ],
+        "title": "ChainVerification",
         "type": "object"
       },
       "ChartOfAccounts": {
@@ -1597,6 +1842,442 @@
         "title": "Column",
         "type": "object"
       },
+      "ConfigVersion": {
+        "additionalProperties": false,
+        "description": "One version with its specification, whose shape is the kind's model in close_contracts.",
+        "properties": {
+          "activated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated At"
+          },
+          "activated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated By"
+          },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "edit",
+                "submit",
+                "approve",
+                "reject",
+                "activate",
+                "retire"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "config_id": {
+            "title": "Config Id",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "effective_from": {
+            "title": "Effective From",
+            "type": "string"
+          },
+          "effective_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective To"
+          },
+          "entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired At"
+          },
+          "retired_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired By"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "spec": {
+            "title": "Spec",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "submitted",
+              "approved",
+              "active",
+              "retired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "submitted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "config_id",
+          "version",
+          "status",
+          "effective_from",
+          "effective_to",
+          "content_hash",
+          "entity_ids",
+          "authors",
+          "created_by",
+          "created_at",
+          "submitted_by",
+          "submitted_at",
+          "approved_by",
+          "approved_at",
+          "activated_by",
+          "activated_at",
+          "retired_by",
+          "retired_at",
+          "row_version",
+          "etag",
+          "allowed_actions",
+          "spec"
+        ],
+        "title": "ConfigVersion",
+        "type": "object"
+      },
+      "ConfigVersionList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigVersionSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ConfigVersionList",
+        "type": "object"
+      },
+      "ConfigVersionSummary": {
+        "additionalProperties": false,
+        "description": "A configuration version as lists show it, with what the caller may do to it now (the transitions still\ncheck every rule).",
+        "properties": {
+          "activated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated At"
+          },
+          "activated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated By"
+          },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "edit",
+                "submit",
+                "approve",
+                "reject",
+                "activate",
+                "retire"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "config_id": {
+            "title": "Config Id",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "effective_from": {
+            "title": "Effective From",
+            "type": "string"
+          },
+          "effective_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective To"
+          },
+          "entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired At"
+          },
+          "retired_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired By"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "submitted",
+              "approved",
+              "active",
+              "retired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "submitted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "config_id",
+          "version",
+          "status",
+          "effective_from",
+          "effective_to",
+          "content_hash",
+          "entity_ids",
+          "authors",
+          "created_by",
+          "created_at",
+          "submitted_by",
+          "submitted_at",
+          "approved_by",
+          "approved_at",
+          "activated_by",
+          "activated_at",
+          "retired_by",
+          "retired_at",
+          "row_version",
+          "etag",
+          "allowed_actions"
+        ],
+        "title": "ConfigVersionSummary",
+        "type": "object"
+      },
       "Confirmation": {
         "additionalProperties": false,
         "properties": {
@@ -1617,6 +2298,82 @@
           "document_id"
         ],
         "title": "Confirmation",
+        "type": "object"
+      },
+      "Delegation": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "delegate": {
+            "title": "Delegate",
+            "type": "string"
+          },
+          "delegation_id": {
+            "title": "Delegation Id",
+            "type": "string"
+          },
+          "delegator": {
+            "title": "Delegator",
+            "type": "string"
+          },
+          "ends_on": {
+            "title": "Ends On",
+            "type": "string"
+          },
+          "entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked By"
+          },
+          "starts_on": {
+            "title": "Starts On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "delegation_id",
+          "delegator",
+          "delegate",
+          "entity_ids",
+          "starts_on",
+          "ends_on",
+          "created_by",
+          "created_at",
+          "revoked_by",
+          "revoked_at"
+        ],
+        "title": "Delegation",
         "type": "object"
       },
       "DelegationBody": {
@@ -1656,6 +2413,23 @@
           "ends_on"
         ],
         "title": "DelegationBody",
+        "type": "object"
+      },
+      "DelegationList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Delegation"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DelegationList",
         "type": "object"
       },
       "Dimension": {
@@ -4012,6 +4786,235 @@
         "title": "JournalTemplate",
         "type": "object"
       },
+      "JournalingRun": {
+        "additionalProperties": false,
+        "description": "A journaling run (Stage 8a): the stand-in journaled one entity's data under a pinned configuration.",
+        "properties": {
+          "commit_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Version"
+          },
+          "configuration_hash": {
+            "title": "Configuration Hash",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "events": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Events"
+          },
+          "inputs_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputs Digest"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines"
+          },
+          "lines_written": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines Written"
+          },
+          "pinned_inputs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned Inputs"
+          },
+          "prior_period_adjustments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prior Period Adjustments"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reconciled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciled At"
+          },
+          "requested_at": {
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "rollups": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rollups"
+          },
+          "rollups_written": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rollups Written"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "snapshot_hash": {
+            "title": "Snapshot Hash",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "reconciled",
+              "refused",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suspense_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suspense Lines"
+          }
+        },
+        "required": [
+          "run_id",
+          "entity_id",
+          "requested_by",
+          "requested_at",
+          "snapshot_hash",
+          "configuration_hash",
+          "pinned_inputs",
+          "status",
+          "inputs_digest",
+          "events",
+          "lines",
+          "lines_written",
+          "rollups",
+          "rollups_written",
+          "suspense_lines",
+          "prior_period_adjustments",
+          "commit_version",
+          "reason",
+          "result",
+          "reconciled_at",
+          "row_version"
+        ],
+        "title": "JournalingRun",
+        "type": "object"
+      },
+      "JournalingRunList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JournalingRun"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "JournalingRunList",
+        "type": "object"
+      },
       "LedgerLine": {
         "additionalProperties": false,
         "properties": {
@@ -4620,6 +5623,141 @@
         "title": "PersonList",
         "type": "object"
       },
+      "PostingRun": {
+        "additionalProperties": false,
+        "description": "A posting run (Stage 7b): an entity's approved journals written to the Delta ledger, whole batches only.",
+        "properties": {
+          "already_present": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Already Present"
+          },
+          "commit_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Version"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "journal_count": {
+            "title": "Journal Count",
+            "type": "integer"
+          },
+          "reconciled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciled At"
+          },
+          "requested_at": {
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "skipped": {
+            "items": {
+              "type": "object"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "posting",
+              "reconciled",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "written": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written"
+          }
+        },
+        "required": [
+          "run_id",
+          "entity_id",
+          "requested_by",
+          "requested_at",
+          "journal_count",
+          "skipped",
+          "status",
+          "written",
+          "already_present",
+          "commit_version",
+          "result",
+          "reconciled_at",
+          "row_version"
+        ],
+        "title": "PostingRun",
+        "type": "object"
+      },
+      "PostingRunList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PostingRun"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PostingRunList",
+        "type": "object"
+      },
       "PostingSums": {
         "additionalProperties": false,
         "properties": {
@@ -4915,6 +6053,50 @@
         "title": "RecurringSchedule",
         "type": "object"
       },
+      "RevokedAssignment": {
+        "additionalProperties": false,
+        "properties": {
+          "assignment_id": {
+            "title": "Assignment Id",
+            "type": "string"
+          },
+          "granted_at": {
+            "title": "Granted At",
+            "type": "string"
+          },
+          "granted_by": {
+            "title": "Granted By",
+            "type": "string"
+          },
+          "revoked_by": {
+            "title": "Revoked By",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignment_id",
+          "user_id",
+          "role",
+          "scope",
+          "granted_by",
+          "granted_at",
+          "revoked_by"
+        ],
+        "title": "RevokedAssignment",
+        "type": "object"
+      },
       "Role": {
         "enum": [
           "platform_admin",
@@ -4932,6 +6114,45 @@
         ],
         "title": "Role",
         "type": "string"
+      },
+      "RoleInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "actions"
+        ],
+        "title": "RoleInfo",
+        "type": "object"
+      },
+      "RoleList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RoleInfo"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RoleList",
+        "type": "object"
       },
       "RollForward": {
         "additionalProperties": false,
@@ -5240,6 +6461,55 @@
         "title": "TransitionBody",
         "type": "object"
       },
+      "UserList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UserRoles"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "UserList",
+        "type": "object"
+      },
+      "UserRoles": {
+        "additionalProperties": false,
+        "properties": {
+          "roles": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "roles"
+        ],
+        "title": "UserRoles",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -5389,6 +6659,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Account Mapping Api V1 Account Mappings Get",
                   "type": "object"
                 }
@@ -5435,6 +6706,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Account Mapping Api V1 Account Mappings Post"
                 }
               }
@@ -5475,6 +6747,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Account Mapping Api V1 Account Mappings  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -5540,6 +6813,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Account Mapping Api V1 Account Mappings  Config Id  Versions Post"
                 }
               }
@@ -5588,7 +6862,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -5659,7 +6935,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -5756,6 +7034,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Account Mapping Api V1 Account Mappings  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -5854,6 +7133,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Account Mapping Api V1 Account Mappings  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -5952,6 +7232,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Account Mapping Api V1 Account Mappings  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -6050,6 +7331,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Account Mapping Api V1 Account Mappings  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -6148,6 +7430,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Account Mapping Api V1 Account Mappings  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -6177,6 +7460,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Chart Of Accounts Api V1 Accounts Get",
                   "type": "object"
                 }
@@ -6223,6 +7507,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Chart Of Accounts Api V1 Accounts Post"
                 }
               }
@@ -6263,6 +7548,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Chart Of Accounts Api V1 Accounts  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -6328,6 +7614,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Chart Of Accounts Api V1 Accounts  Config Id  Versions Post"
                 }
               }
@@ -6376,7 +7663,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -6447,7 +7736,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -6544,6 +7835,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Chart Of Accounts Api V1 Accounts  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -6642,6 +7934,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Chart Of Accounts Api V1 Accounts  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -6740,6 +8033,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Chart Of Accounts Api V1 Accounts  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -6838,6 +8132,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Chart Of Accounts Api V1 Accounts  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -6936,6 +8231,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Chart Of Accounts Api V1 Accounts  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -6965,6 +8261,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Approval Matrix Api V1 Approval Matrices Get",
                   "type": "object"
                 }
@@ -7011,6 +8308,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Approval Matrix Api V1 Approval Matrices Post"
                 }
               }
@@ -7051,6 +8349,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Approval Matrix Api V1 Approval Matrices  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -7116,6 +8415,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Approval Matrix Api V1 Approval Matrices  Config Id  Versions Post"
                 }
               }
@@ -7164,7 +8464,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -7235,7 +8537,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -7332,6 +8636,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Approval Matrix Api V1 Approval Matrices  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -7430,6 +8735,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Approval Matrix Api V1 Approval Matrices  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -7528,6 +8834,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Approval Matrix Api V1 Approval Matrices  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -7626,6 +8933,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Approval Matrix Api V1 Approval Matrices  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -7724,6 +9032,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Approval Matrix Api V1 Approval Matrices  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -7745,8 +9054,83 @@
         "x-close-access": "config.author"
       }
     },
+    "/api/v1/audit-chain/verification": {
+      "get": {
+        "description": "Check the audit chain from position ``after``, whose hash is ``prev`` (none at the start), for up to ``limit``\nevents, recomputing every record and link (Stage 9c). The answer says where it stopped, so a client checks the\nwhole chain a slice at a time. The whole chain needs ``audit.read`` at ``GLOBAL``.",
+        "operationId": "verify_audit_chain_api_v1_audit_chain_verification_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prev",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prev"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50000,
+              "maximum": 50000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainVerification",
+                  "title": "Response Verify Audit Chain Api V1 Audit Chain Verification Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Audit Chain",
+        "x-close-access": "audit.read"
+      }
+    },
     "/api/v1/audit-events": {
       "get": {
+        "description": "Events the caller may read: oldest first after ``after``, or, with ``before`` (Stage 9c), newest first.",
         "operationId": "audit_events_api_v1_audit_events_get",
         "parameters": [
           {
@@ -7758,6 +9142,25 @@
               "minimum": 0,
               "title": "After",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Newest first, from the event before this one.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Newest first, from the event before this one.",
+              "title": "Before"
             }
           },
           {
@@ -7812,6 +9215,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/AuditEventList",
                   "title": "Response Audit Events Api V1 Audit Events Get",
                   "type": "object"
                 }
@@ -7842,6 +9246,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Auto Journal Definition Api V1 Auto Journal Definitions Get",
                   "type": "object"
                 }
@@ -7888,6 +9293,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Auto Journal Definition Api V1 Auto Journal Definitions Post"
                 }
               }
@@ -7928,6 +9334,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Auto Journal Definition Api V1 Auto Journal Definitions  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -7993,6 +9400,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Auto Journal Definition Api V1 Auto Journal Definitions  Config Id  Versions Post"
                 }
               }
@@ -8041,7 +9449,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -8112,7 +9522,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -8209,6 +9621,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Auto Journal Definition Api V1 Auto Journal Definitions  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -8307,6 +9720,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Auto Journal Definition Api V1 Auto Journal Definitions  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -8405,6 +9819,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Auto Journal Definition Api V1 Auto Journal Definitions  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -8503,6 +9918,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Auto Journal Definition Api V1 Auto Journal Definitions  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -8601,6 +10017,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Auto Journal Definition Api V1 Auto Journal Definitions  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -8630,6 +10047,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Close Checklist Api V1 Close Checklists Get",
                   "type": "object"
                 }
@@ -8676,6 +10094,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Close Checklist Api V1 Close Checklists Post"
                 }
               }
@@ -8716,6 +10135,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Close Checklist Api V1 Close Checklists  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -8781,6 +10201,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Close Checklist Api V1 Close Checklists  Config Id  Versions Post"
                 }
               }
@@ -8829,7 +10250,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -8900,7 +10323,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -8997,6 +10422,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Close Checklist Api V1 Close Checklists  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -9095,6 +10521,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Close Checklist Api V1 Close Checklists  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -9193,6 +10620,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Close Checklist Api V1 Close Checklists  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -9291,6 +10719,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Close Checklist Api V1 Close Checklists  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -9389,6 +10818,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Close Checklist Api V1 Close Checklists  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -10084,6 +11514,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Data Source Api V1 Data Sources Get",
                   "type": "object"
                 }
@@ -10130,6 +11561,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Data Source Api V1 Data Sources Post"
                 }
               }
@@ -10170,6 +11602,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Data Source Api V1 Data Sources  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -10235,6 +11668,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Data Source Api V1 Data Sources  Config Id  Versions Post"
                 }
               }
@@ -10283,7 +11717,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -10354,7 +11790,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -10451,6 +11889,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Data Source Api V1 Data Sources  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -10549,6 +11988,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Data Source Api V1 Data Sources  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -10647,6 +12087,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Data Source Api V1 Data Sources  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -10745,6 +12186,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Data Source Api V1 Data Sources  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -10843,6 +12285,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Data Source Api V1 Data Sources  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -10872,6 +12315,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/DelegationList",
                   "title": "Response List Delegations Api V1 Delegations Get",
                   "type": "object"
                 }
@@ -10918,6 +12362,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Delegation",
                   "title": "Response Create Delegation Api V1 Delegations Post"
                 }
               }
@@ -10975,6 +12420,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Delegation",
                   "title": "Response Revoke Delegation Api V1 Delegations  Delegation Id  Revoke Post"
                 }
               }
@@ -11004,6 +12450,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Dimension Set Api V1 Dimensions Get",
                   "type": "object"
                 }
@@ -11050,6 +12497,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Dimension Set Api V1 Dimensions Post"
                 }
               }
@@ -11090,6 +12538,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Dimension Set Api V1 Dimensions  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -11155,6 +12604,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Dimension Set Api V1 Dimensions  Config Id  Versions Post"
                 }
               }
@@ -11203,7 +12653,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -11274,7 +12726,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -11371,6 +12825,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Dimension Set Api V1 Dimensions  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -11469,6 +12924,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Dimension Set Api V1 Dimensions  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -11567,6 +13023,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Dimension Set Api V1 Dimensions  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -11665,6 +13122,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Dimension Set Api V1 Dimensions  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -11763,6 +13221,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Dimension Set Api V1 Dimensions  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -11792,6 +13251,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Entity Set Api V1 Entities Get",
                   "type": "object"
                 }
@@ -11838,6 +13298,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Entity Set Api V1 Entities Post"
                 }
               }
@@ -11878,6 +13339,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Entity Set Api V1 Entities  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -11943,6 +13405,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Entity Set Api V1 Entities  Config Id  Versions Post"
                 }
               }
@@ -11991,7 +13454,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -12062,7 +13527,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -12159,6 +13626,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Entity Set Api V1 Entities  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -12257,6 +13725,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Entity Set Api V1 Entities  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -12355,6 +13824,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Entity Set Api V1 Entities  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -12453,6 +13923,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Entity Set Api V1 Entities  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -12551,6 +14022,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Entity Set Api V1 Entities  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -12711,6 +14183,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Event Type Api V1 Event Types Get",
                   "type": "object"
                 }
@@ -12757,6 +14230,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Event Type Api V1 Event Types Post"
                 }
               }
@@ -12797,6 +14271,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Event Type Api V1 Event Types  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -12862,6 +14337,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Event Type Api V1 Event Types  Config Id  Versions Post"
                 }
               }
@@ -12910,7 +14386,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -12981,7 +14459,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -13078,6 +14558,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Event Type Api V1 Event Types  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -13176,6 +14657,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Event Type Api V1 Event Types  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -13274,6 +14756,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Event Type Api V1 Event Types  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -13372,6 +14855,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Event Type Api V1 Event Types  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -13470,6 +14954,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Event Type Api V1 Event Types  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -13552,6 +15037,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Flux Rules Api V1 Flux Rules Get",
                   "type": "object"
                 }
@@ -13598,6 +15084,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Flux Rules Api V1 Flux Rules Post"
                 }
               }
@@ -13638,6 +15125,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Flux Rules Api V1 Flux Rules  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -13703,6 +15191,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Flux Rules Api V1 Flux Rules  Config Id  Versions Post"
                 }
               }
@@ -13751,7 +15240,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -13822,7 +15313,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -13919,6 +15412,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Flux Rules Api V1 Flux Rules  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -14017,6 +15511,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Flux Rules Api V1 Flux Rules  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -14115,6 +15610,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Flux Rules Api V1 Flux Rules  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -14213,6 +15709,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Flux Rules Api V1 Flux Rules  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -14311,6 +15808,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Flux Rules Api V1 Flux Rules  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -16056,6 +17554,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Journal Template Api V1 Journal Templates Get",
                   "type": "object"
                 }
@@ -16102,6 +17601,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Journal Template Api V1 Journal Templates Post"
                 }
               }
@@ -16142,6 +17642,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Journal Template Api V1 Journal Templates  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -16207,6 +17708,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Journal Template Api V1 Journal Templates  Config Id  Versions Post"
                 }
               }
@@ -16255,7 +17757,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -16326,7 +17830,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -16423,6 +17929,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Journal Template Api V1 Journal Templates  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -16521,6 +18028,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Journal Template Api V1 Journal Templates  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -16619,6 +18127,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Journal Template Api V1 Journal Templates  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -16717,6 +18226,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Journal Template Api V1 Journal Templates  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -16815,6 +18325,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Journal Template Api V1 Journal Templates  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -16863,6 +18374,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/JournalingRunList",
                   "title": "Response List Journaling Runs Api V1 Journaling Runs Get",
                   "type": "object"
                 }
@@ -16919,6 +18431,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/JournalingRun",
                   "title": "Response Start Journaling Api V1 Journaling Runs Post"
                 }
               }
@@ -16960,6 +18473,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/JournalingRun",
                   "title": "Response Get Journaling Run Api V1 Journaling Runs  Run Id  Get",
                   "type": "object"
                 }
@@ -18165,6 +19679,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Match Set Api V1 Match Sets Get",
                   "type": "object"
                 }
@@ -18211,6 +19726,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Match Set Api V1 Match Sets Post"
                 }
               }
@@ -18251,6 +19767,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Match Set Api V1 Match Sets  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -18316,6 +19833,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Match Set Api V1 Match Sets  Config Id  Versions Post"
                 }
               }
@@ -18364,7 +19882,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -18435,7 +19955,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -18532,6 +20054,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Match Set Api V1 Match Sets  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -18630,6 +20153,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Match Set Api V1 Match Sets  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -18728,6 +20252,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Match Set Api V1 Match Sets  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -18826,6 +20351,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Match Set Api V1 Match Sets  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -18924,6 +20450,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Match Set Api V1 Match Sets  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -19025,18 +20552,43 @@
     },
     "/api/v1/people": {
       "get": {
-        "description": "Names for up to 200 comma-separated user ids.",
+        "description": "Names for up to 200 comma-separated user ids, or up to 20 people whose name, email or id holds ``q``.",
         "operationId": "list_people_api_v1_people_get",
         "parameters": [
           {
             "in": "query",
             "name": "ids",
-            "required": true,
+            "required": false,
             "schema": {
-              "maxLength": 51200,
-              "minLength": 1,
-              "title": "Ids",
-              "type": "string"
+              "anyOf": [
+                {
+                  "maxLength": 51200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 2,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
             }
           }
         ],
@@ -19646,6 +21198,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/PostingRunList",
                   "title": "Response List Posting Runs Api V1 Posting Runs Get",
                   "type": "object"
                 }
@@ -19702,6 +21255,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/PostingRun",
                   "title": "Response Start Posting Api V1 Posting Runs Post"
                 }
               }
@@ -19743,6 +21297,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/PostingRun",
                   "title": "Response Get Posting Run Api V1 Posting Runs  Run Id  Get",
                   "type": "object"
                 }
@@ -19881,6 +21436,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Accounting Policy Api V1 Programs Get",
                   "type": "object"
                 }
@@ -19927,6 +21483,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Accounting Policy Api V1 Programs Post"
                 }
               }
@@ -19967,6 +21524,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Accounting Policy Api V1 Programs  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -20032,6 +21590,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Accounting Policy Api V1 Programs  Config Id  Versions Post"
                 }
               }
@@ -20080,7 +21639,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -20151,7 +21712,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -20248,6 +21811,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Accounting Policy Api V1 Programs  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -20346,6 +21910,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Accounting Policy Api V1 Programs  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -20444,6 +22009,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Accounting Policy Api V1 Programs  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -20542,6 +22108,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Accounting Policy Api V1 Programs  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -20640,6 +22207,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Accounting Policy Api V1 Programs  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -20669,6 +22237,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response List Recurring Journal Api V1 Recurring Journals Get",
                   "type": "object"
                 }
@@ -20715,6 +22284,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Create Recurring Journal Api V1 Recurring Journals Post"
                 }
               }
@@ -20755,6 +22325,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
                   "title": "Response Versions Recurring Journal Api V1 Recurring Journals  Config Id  Versions Get",
                   "type": "object"
                 }
@@ -20820,6 +22391,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response New Version Recurring Journal Api V1 Recurring Journals  Config Id  Versions Post"
                 }
               }
@@ -20868,7 +22440,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -20939,7 +22513,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -21036,6 +22612,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Activate Recurring Journal Api V1 Recurring Journals  Config Id  Versions  Version  Activate Post"
                 }
               }
@@ -21134,6 +22711,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Approve Recurring Journal Api V1 Recurring Journals  Config Id  Versions  Version  Approve Post"
                 }
               }
@@ -21232,6 +22810,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Reject Recurring Journal Api V1 Recurring Journals  Config Id  Versions  Version  Reject Post"
                 }
               }
@@ -21330,6 +22909,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Retire Recurring Journal Api V1 Recurring Journals  Config Id  Versions  Version  Retire Post"
                 }
               }
@@ -21428,6 +23008,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
                   "title": "Response Submit Recurring Journal Api V1 Recurring Journals  Config Id  Versions  Version  Submit Post"
                 }
               }
@@ -21520,6 +23101,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/AssignmentList",
                   "title": "Response List Assignments Api V1 Role Assignments Get",
                   "type": "object"
                 }
@@ -21576,6 +23158,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Assignment",
                   "title": "Response Grant Api V1 Role Assignments Post"
                 }
               }
@@ -21633,6 +23216,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/RevokedAssignment",
                   "title": "Response Revoke Api V1 Role Assignments  Assignment Id  Revoke Post"
                 }
               }
@@ -21662,6 +23246,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/RoleList",
                   "title": "Response Roles Api V1 Roles Get",
                   "type": "object"
                 }
@@ -22016,6 +23601,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/UserList",
                   "title": "Response Users Api V1 Users Get",
                   "type": "object"
                 }

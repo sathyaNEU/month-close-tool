@@ -3,7 +3,7 @@
 import { Button, InlineLoading, InlineNotification, Tag } from "@carbon/react";
 import type { ReactNode } from "react";
 
-import { describe } from "../api/problem";
+import { describe, isApiError } from "../api/problem";
 import { usePerson } from "../api/queries";
 import type { JournalStatus, Period } from "../api/types";
 import { t } from "../i18n/i18n";
@@ -30,14 +30,17 @@ export function PageHeader({ title, subtitle, actions, children }: {
   );
 }
 
-/** What went wrong, in words people can act on, with the reference to give support. */
-export function ProblemNotice({ error, onRetry, lowContrast = false }: {
+/** What went wrong, in words people can act on, with the reference to give support. With ``issues``, a refusal's
+ * own problems are listed too: where no form shows them by its fields, they are the only way to know what to fix. */
+export function ProblemNotice({ error, onRetry, lowContrast = false, issues = false }: {
   error: unknown;
   onRetry?: () => void;
   lowContrast?: boolean;
+  issues?: boolean;
 }) {
   const said = describe(error);
   const reference = said.reference === undefined ? "" : ` ${t("app.reference", { reference: said.reference })}`;
+  const listed = issues && isApiError(error) ? (error.problem.issues ?? []) : [];
   return (
     <div className="problem-notice">
       <InlineNotification
@@ -47,6 +50,15 @@ export function ProblemNotice({ error, onRetry, lowContrast = false }: {
         hideCloseButton
         lowContrast={lowContrast}
       />
+      {listed.length > 0 && (
+        <ul className="plain-list problem-notice__issues">
+          {listed.map((issue, i) => (
+            <li key={`${issue.path}-${String(i)}`}>
+              {issue.path !== "" && issue.path !== "/" && <code className="column-name">{issue.path}</code>} {issue.message}
+            </li>
+          ))}
+        </ul>
+      )}
       {onRetry !== undefined && (
         <Button kind="tertiary" size="sm" onClick={onRetry}>
           {t("app.retry")}

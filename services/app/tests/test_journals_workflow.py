@@ -8,7 +8,7 @@ import hashlib
 from typing import Any
 
 import pytest
-from apptestkit import assign
+from apptestkit import assign, described
 from fastapi.testclient import TestClient
 from journalkit import (
     APPROVER_1,
@@ -31,6 +31,7 @@ from journalkit import (
 )
 from sqlalchemy import Engine, text
 
+from close_app import api_models
 from close_app.journals import attachments
 from close_contracts.config.envelope import ConfigKind
 from close_contracts.samples.journal_workflow import SAMPLE_APPROVAL_MATRIX
@@ -136,6 +137,7 @@ def test_delegation(client: TestClient, engine: Engine, ready: None) -> None:
         "/api/v1/delegations", json={"delegate": PREPARER_2, "entity_ids": ["US01"], **window}, headers=h(APPROVER_2)
     )
     assert given.status_code == 201, given.text
+    described(api_models.Delegation, given.json())
     j = moved(client, create(client), "submit", PREPARER)
     j = moved(client, j, "approve", PREPARER_2)  # a preparer with no approver role, standing in for APPROVER_2
     assert (j["approvals"][0]["approver"], j["approvals"][0]["on_behalf_of"]) == (PREPARER_2, APPROVER_2)
@@ -157,10 +159,13 @@ def test_delegation(client: TestClient, engine: Engine, ready: None) -> None:
         "/api/v1/delegations", json={"delegate": OUTSIDER, "entity_ids": ["US01"], **window}, headers=h(APPROVER_2)
     )
     assert blind.status_code == 422
-    listed = client.get("/api/v1/delegations", headers=h(PREPARER_2)).json()["items"]
+    listed = described(api_models.DelegationList, client.get("/api/v1/delegations", headers=h(PREPARER_2)).json())[
+        "items"
+    ]
     assert [d["delegator"] for d in listed] == [APPROVER_2]
     revoke = client.post(f"/api/v1/delegations/{given.json()['delegation_id']}:revoke", headers=h(APPROVER_2))
     assert revoke.status_code == 200
+    described(api_models.Delegation, revoke.json())
     later = moved(client, create(client), "submit", PREPARER)
     assert step(client, later, "approve", PREPARER_2).status_code == 403
 

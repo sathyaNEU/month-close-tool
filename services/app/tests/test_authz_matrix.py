@@ -268,6 +268,7 @@ MATRIX: list[tuple[str, str, Rule, Any]] = [
     ("POST", MS + "/{config_id}/versions/{version}:activate", in_us01(APPROVERS), None),
     ("POST", MS + "/{config_id}/versions/{version}:retire", in_us01(APPROVERS), {"effective_to": "2027-01-01"}),
     ("GET", "/api/v1/audit-events", anywhere(OVERSEERS), None),
+    ("GET", "/api/v1/audit-chain/verification", global_(OVERSEERS), None),  # Stage 9c: the whole chain
     ("GET", "/api/v1/users", global_(OVERSEERS), None),
     ("GET", "/api/v1/role-assignments", global_(OVERSEERS), None),
     ("POST", "/api/v1/role-assignments", global_(ADMINS), "grant"),

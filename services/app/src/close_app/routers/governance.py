@@ -17,13 +17,23 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
 from close_app import audit, idempotency
+from close_app.api_models import (
+    Assignment,
+    AssignmentList,
+    AuditEventList,
+    ChainVerification,
+    RevokedAssignment,
+    RoleList,
+    UserList,
+    described,
+)
 from close_app.authz import GLOBAL, POLICY, Action, Role, access, holds, holds_anywhere
 from close_app.context import AppContext
 from close_app.errors import Denied, Problem
@@ -40,6 +50,13 @@ _EVENTS = text(
     "AND (CAST(:action AS text) IS NULL OR action = :action) AND (CAST(:actor AS text) IS NULL OR actor = :actor) "
     "ORDER BY seq LIMIT :limit"
 )
+_EVENTS_BACK = text(  # Stage 9c: newest first, the same filters
+    "SELECT seq, recorded_at, actor, action, outcome, entity_ids, target, request_id, payload FROM audit_events "
+    "WHERE seq < :before AND (:everything OR entity_ids && CAST(:entities AS text[])) "
+    "AND (CAST(:action AS text) IS NULL OR action = :action) AND (CAST(:actor AS text) IS NULL OR actor = :actor) "
+    "ORDER BY seq DESC LIMIT :limit"
+)
+VERIFY_SLICE: Final = 50_000  # events one verification request checks at most (Stage 9c)
 _ASSIGNMENTS = text(
     "SELECT assignment_id, user_id, role, scope, granted_by, granted_at FROM role_assignments "
     "WHERE revoked_at IS NULL AND (CAST(:u AS text) IS NULL OR user_id = :u) ORDER BY user_id, role, scope"
@@ -58,21 +75,26 @@ def _ctx(request: Request) -> AppContext:
     return ctx
 
 
-@router.get("/audit-events", openapi_extra=access(Action.AUDIT_READ))
+@router.get("/audit-events", openapi_extra=access(Action.AUDIT_READ), responses=described(AuditEventList))
 def audit_events(
     request: Request,
     p: Caller,
     *,
     after: Annotated[int, Query(ge=0)] = 0,
+    before: Annotated[int | None, Query(ge=1, description="Newest first, from the event before this one.")] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     action: Annotated[str | None, Query(max_length=100)] = None,
     actor: Annotated[str | None, Query(max_length=255)] = None,
 ) -> dict[str, Any]:
+    """Events the caller may read: oldest first after ``after``, or, with ``before`` (Stage 9c), newest first."""
     if not holds_anywhere(p.assignments, Action.AUDIT_READ):
         raise deny(p, Action.AUDIT_READ, "audit-events")
+    if before is not None and after:
+        raise Problem(422, "Give after or before, not both", kind="validation-failed")
     scopes = sorted({s for _, s in p.assignments if s != GLOBAL and holds(p.assignments, Action.AUDIT_READ, s)})
     params = {
         "after": after,
+        "before": before,
         "limit": limit,
         "everything": holds(p.assignments, Action.AUDIT_READ, GLOBAL),
         "entities": scopes,
@@ -80,7 +102,7 @@ def audit_events(
         "actor": actor,
     }
     with _ctx(request).engine.connect() as conn:
-        rows = conn.execute(_EVENTS, params).mappings().all()
+        rows = conn.execute(_EVENTS if before is None else _EVENTS_BACK, params).mappings().all()
     items = [
         {
             **dict(r),
@@ -89,10 +111,56 @@ def audit_events(
         }
         for r in rows
     ]
-    return {"items": items, "next_after": items[-1]["seq"] if len(items) == limit else None}
+    full = len(items) == limit
+    return {
+        "items": items,
+        "next_after": items[-1]["seq"] if full and before is None else None,
+        "next_before": items[-1]["seq"] if full and before is not None else None,
+    }
 
 
-@router.get("/roles", openapi_extra=access("authenticated"))
+@router.get(
+    "/audit-chain/verification",
+    openapi_extra=access(Action.AUDIT_READ),
+    name="verify_audit_chain",
+    responses=described(ChainVerification),
+)
+def verify_audit_chain(
+    request: Request,
+    p: Caller,
+    *,
+    after: Annotated[int, Query(ge=0)] = 0,
+    prev: Annotated[str | None, Query(pattern=r"^[0-9a-f]{64}$")] = None,
+    limit: Annotated[int, Query(ge=1, le=VERIFY_SLICE)] = VERIFY_SLICE,
+) -> dict[str, Any]:
+    """Check the audit chain from position ``after``, whose hash is ``prev`` (none at the start), for up to ``limit``
+    events, recomputing every record and link (Stage 9c). The answer says where it stopped, so a client checks the
+    whole chain a slice at a time. The whole chain needs ``audit.read`` at ``GLOBAL``."""
+    _require_global(p, Action.AUDIT_READ, "audit-chain")
+    if after > 0 and prev is None:
+        raise Problem(
+            422, "After the first slice, give prev: the hash where the last slice stopped", kind="validation-failed"
+        )
+    with _ctx(request).engine.connect() as conn:
+        part = audit.verify_slice(conn, after=after, prev=bytes.fromhex(prev) if prev else audit.GENESIS, limit=limit)
+    if after > part.head_seq:
+        raise Problem(
+            422, "The chain is shorter than that", f"its head is at {part.head_seq}", kind="validation-failed"
+        )
+    return {
+        "head_seq": part.head_seq,
+        "after": part.after,
+        "checked_to": part.checked_to,
+        "prev": part.prev.hex(),
+        "events": part.events,
+        "done": part.done,
+        "ok": part.ok,
+        "first_bad_seq": part.first_bad_seq,
+        "reason": part.reason,
+    }
+
+
+@router.get("/roles", openapi_extra=access("authenticated"), responses=described(RoleList))
 def roles(p: Caller) -> dict[str, Any]:  # noqa: ARG001 (signed-in principals only)
     return {"items": [{"role": r.value, "actions": sorted(a.value for a in POLICY[r])} for r in Role]}
 
@@ -101,7 +169,7 @@ def _require_global(p: Any, action: Action, target: str) -> None:
     require(p, action, None, target=target)
 
 
-@router.get("/users", openapi_extra=access(Action.ACCESS_READ))
+@router.get("/users", openapi_extra=access(Action.ACCESS_READ), responses=described(UserList))
 def users(request: Request, p: Caller) -> dict[str, Any]:
     _require_global(p, Action.ACCESS_READ, "users")
     with _ctx(request).engine.connect() as conn:
@@ -123,7 +191,7 @@ def _assignment_json(r: Any) -> dict[str, Any]:
     }
 
 
-@router.get("/role-assignments", openapi_extra=access(Action.ACCESS_READ))
+@router.get("/role-assignments", openapi_extra=access(Action.ACCESS_READ), responses=described(AssignmentList))
 def list_assignments(
     request: Request, p: Caller, user_id: Annotated[str | None, Query(max_length=255)] = None
 ) -> dict[str, Any]:
@@ -137,7 +205,12 @@ def _entities(scope: str) -> tuple[str, ...]:
     return () if scope == GLOBAL else (scope,)
 
 
-@router.post("/role-assignments", status_code=201, openapi_extra=access(Action.ACCESS_GRANT))
+@router.post(
+    "/role-assignments",
+    status_code=201,
+    openapi_extra=access(Action.ACCESS_GRANT),
+    responses=described(Assignment, status=201),
+)
 def grant(request: Request, p: Caller, body: GrantBody, idempotency_key: IdempotencyKey = None) -> Any:  # noqa: ARG001
     _require_global(p, Action.ACCESS_GRANT, "role-assignments")
     target = f"access:{body.user_id}:{body.role.value}:{body.scope}"
@@ -166,7 +239,11 @@ def grant(request: Request, p: Caller, body: GrantBody, idempotency_key: Idempot
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
 
 
-@router.post("/role-assignments/{assignment_id}:revoke", openapi_extra=access(Action.ACCESS_GRANT))
+@router.post(
+    "/role-assignments/{assignment_id}:revoke",
+    openapi_extra=access(Action.ACCESS_GRANT),
+    responses=described(RevokedAssignment),
+)
 def revoke(request: Request, p: Caller, assignment_id: uuid.UUID, idempotency_key: IdempotencyKey = None) -> Any:  # noqa: ARG001
     _require_global(p, Action.ACCESS_GRANT, "role-assignments")
 

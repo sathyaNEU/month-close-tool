@@ -9,14 +9,16 @@ import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/re
 import {
   api,
   batchApi,
+  governanceApi,
   importJournals,
   type BatchVerb,
+  type ConfigVerb,
   type JournalQuery,
   type PeriodVerb,
   type TaskVerb,
   type Verb,
 } from "./endpoints";
-import type { Batch, BatchStatus, Journal, JournalDraft, Person } from "./types";
+import type { Batch, BatchStatus, ConfigVersion, Journal, JournalDraft, Person } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -382,3 +384,128 @@ export const useRecurringSchedule = (entityId: string) =>
     queryKey: ["recurring-schedule", entityId],
     queryFn: ({ signal }) => api.recurringSchedule(entityId, signal),
   });
+
+// ---------------------------------------------------------------------------------------------- governance (9c)
+
+export const useConfigs = (resource: string) =>
+  useQuery({ queryKey: ["configs", resource], queryFn: ({ signal }) => governanceApi.configs(resource, signal) });
+
+export const useConfigVersions = (resource: string, configId: string) =>
+  useQuery({
+    queryKey: ["configs", resource, configId],
+    queryFn: ({ signal }) => governanceApi.versions(resource, configId, signal),
+  });
+
+export const useConfigVersion = (resource: string, configId: string, version: number | undefined) =>
+  useQuery({
+    queryKey: ["configs", resource, configId, version],
+    queryFn: ({ signal }) => governanceApi.version(resource, configId, version ?? 0, signal),
+    enabled: version !== undefined && version > 0,
+  });
+
+/** A version's moves: each answers with the version, which replaces the cached one; the lists refresh. */
+export function useConfigChanges(resource: string) {
+  const client = useQueryClient();
+  const changed = (v: ConfigVersion) => {
+    client.setQueryData(["configs", resource, v.config_id, v.version], v);
+    void client.invalidateQueries({ queryKey: ["configs", resource] });
+  };
+  const move = useMutation({
+    mutationFn: ({ version, verb, body }: { version: ConfigVersion; verb: ConfigVerb; body?: object }) =>
+      governanceApi.move(resource, version, verb, newId(), body),
+    onSuccess: changed,
+  });
+  const save = useMutation({
+    mutationFn: (save: { body: { effective_from: string; spec: unknown } } & ({ editing: ConfigVersion } | { configId: string | undefined; key: string })) =>
+      "editing" in save
+        ? governanceApi.edit(resource, save.editing, save.body)
+        : governanceApi.draft(resource, save.configId, save.body, save.key),
+    onSuccess: changed,
+  });
+  return { move, save };
+}
+
+export const useRoles = () =>
+  useQuery({ queryKey: ["roles"], queryFn: ({ signal }) => governanceApi.roles(signal), staleTime: 60 * 60_000 });
+
+export const useUsers = () => useQuery({ queryKey: ["users"], queryFn: ({ signal }) => governanceApi.users(signal) });
+
+export const useAssignments = (userId?: string) =>
+  useQuery({
+    queryKey: ["assignments", userId ?? ""],
+    queryFn: ({ signal }) => governanceApi.assignments(userId, signal),
+  });
+
+export function useAccessChanges() {
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: ["users"] });
+    void client.invalidateQueries({ queryKey: ["assignments"] });
+  };
+  const grant = useMutation({
+    mutationFn: (body: { user_id: string; role: string; scope: string }) => governanceApi.grant(body, newId()),
+    onSuccess: refresh,
+  });
+  const revoke = useMutation({
+    mutationFn: (assignmentId: string) => governanceApi.revoke(assignmentId, newId()),
+    onSuccess: refresh,
+  });
+  return { grant, revoke };
+}
+
+export const usePeopleSearch = (q: string) =>
+  useQuery({
+    queryKey: ["people-search", q],
+    queryFn: ({ signal }) => governanceApi.searchPeople(q, signal),
+    enabled: q.trim().length >= 2,
+    staleTime: 60_000,
+    placeholderData: (previous) => previous,
+  });
+
+export const useDelegations = () =>
+  useQuery({ queryKey: ["delegations"], queryFn: ({ signal }) => governanceApi.delegations(signal) });
+
+export function useDelegationChanges() {
+  const client = useQueryClient();
+  const refresh = () => void client.invalidateQueries({ queryKey: ["delegations"] });
+  const delegate = useMutation({
+    mutationFn: (body: { delegate: string; entity_ids: string[]; starts_on: string; ends_on: string }) =>
+      governanceApi.delegate(body, newId()),
+    onSuccess: refresh,
+  });
+  const revoke = useMutation({
+    mutationFn: (delegationId: string) => governanceApi.undelegate(delegationId, newId()),
+    onSuccess: refresh,
+  });
+  return { delegate, revoke };
+}
+
+export const useJournalingRuns = (entityId: string) =>
+  useQuery({
+    queryKey: ["journaling-runs", entityId],
+    queryFn: ({ signal }) => governanceApi.journalingRuns(entityId, signal),
+    refetchInterval: (query) => (query.state.data?.items.some((r) => r.status === "running") ? 5_000 : false),
+  });
+
+export const usePostingRuns = (entityId: string) =>
+  useQuery({
+    queryKey: ["posting-runs", entityId],
+    queryFn: ({ signal }) => governanceApi.postingRuns(entityId, signal),
+    refetchInterval: (query) => (query.state.data?.items.some((r) => r.status === "posting") ? 5_000 : false),
+  });
+
+export function useStartRun(entityId: string) {
+  const client = useQueryClient();
+  const journaling = useMutation({
+    mutationFn: () => governanceApi.startJournaling(entityId, newId()),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["journaling-runs", entityId] }),
+  });
+  const posting = useMutation({
+    mutationFn: () => governanceApi.startPosting(entityId, newId()),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["posting-runs", entityId] });
+      void client.invalidateQueries({ queryKey: ["journals"] });
+    },
+  });
+  return { journaling, posting };
+}

@@ -75,6 +75,42 @@ export const routes: RouteObject[] = [
             path: "ledger/lines",
             lazy: async () => ({ Component: (await import("../pages/ledger/LedgerLinesPage")).LedgerLinesPage }),
           },
+          {
+            path: "runs",
+            lazy: async () => ({ Component: (await import("../pages/admin/RunsPage")).RunsPage }),
+          },
+          {
+            path: "delegations",
+            lazy: async () => ({ Component: (await import("../pages/admin/DelegationsPage")).DelegationsPage }),
+          },
+          {
+            path: "admin/configurations",
+            lazy: async () => ({ Component: (await import("../pages/admin/ConfigurationsPage")).ConfigurationsPage }),
+          },
+          {
+            path: "admin/configurations/:resource/new",
+            lazy: async () => ({ Component: (await import("../pages/admin/ConfigEditor")).NewConfiguration }),
+          },
+          {
+            path: "admin/configurations/:resource/:configId",
+            lazy: async () => ({ Component: (await import("../pages/admin/ConfigurationPage")).ConfigurationPage }),
+          },
+          {
+            path: "admin/configurations/:resource/:configId/new",
+            lazy: async () => ({ Component: (await import("../pages/admin/ConfigEditor")).NextConfigVersion }),
+          },
+          {
+            path: "admin/configurations/:resource/:configId/edit",
+            lazy: async () => ({ Component: (await import("../pages/admin/ConfigEditor")).EditConfigVersion }),
+          },
+          {
+            path: "admin/access",
+            lazy: async () => ({ Component: (await import("../pages/admin/AccessPage")).AccessPage }),
+          },
+          {
+            path: "admin/audit",
+            lazy: async () => ({ Component: (await import("../pages/admin/AuditPage")).AuditPage }),
+          },
           { path: "*", lazy: async () => ({ Component: (await import("../pages/NotFound")).NotFound }) },
         ],
       },

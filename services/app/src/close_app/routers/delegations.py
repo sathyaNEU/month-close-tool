@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
 from close_app import audit, idempotency
-from close_app.api_models import NotificationList, described
+from close_app.api_models import Delegation, DelegationList, NotificationList, described
 from close_app.authz import GLOBAL, Action, access, holds
 from close_app.context import AppContext
 from close_app.guard import Caller, not_found
@@ -43,13 +43,21 @@ def _ctx(request: Request) -> AppContext:
     return ctx
 
 
-@router.get("/delegations", openapi_extra=access("authenticated"), name="list_delegations")
+@router.get(
+    "/delegations", openapi_extra=access("authenticated"), name="list_delegations", responses=described(DelegationList)
+)
 def list_delegations(request: Request, p: Caller) -> dict[str, Any]:
     with _ctx(request).engine.connect() as conn:
         return {"items": delegations.mine(conn, p.user_id)}
 
 
-@router.post("/delegations", status_code=201, openapi_extra=access(Action.JOURNAL_DELEGATE), name="create_delegation")
+@router.post(
+    "/delegations",
+    status_code=201,
+    openapi_extra=access(Action.JOURNAL_DELEGATE),
+    name="create_delegation",
+    responses=described(Delegation, status=201),
+)
 def create_delegation(
     request: Request,
     p: Caller,
@@ -75,6 +83,7 @@ def create_delegation(
     "/delegations/{delegation_id:uuid}:revoke",
     openapi_extra=access(Action.JOURNAL_DELEGATE),
     name="revoke_delegation",
+    responses=described(Delegation),
 )
 def revoke_delegation(
     request: Request,

@@ -232,34 +232,77 @@ class Verdict:
         return json.dumps(self.__dict__, sort_keys=True)
 
 
-def verify(conn: Connection, batch: int = 5000) -> Verdict:
-    """Check the chain up to the head as read first. An event is appended in the same transaction that moves the
-    head, so every event up to the head's last_seq is committed; events appended during the scan are left out."""
-    head = conn.execute(text("SELECT last_seq, last_hash FROM audit_chain_head WHERE id = 1")).one()
-    prev, expected, count = GENESIS, 1, 0
-    after = 0
-    while True:
-        rows = conn.execute(
-            text(
-                "SELECT seq, recorded_at, actor, action, outcome, entity_ids, target, request_id, payload, "
-                "prev_hash, hash FROM audit_events WHERE seq > :after AND seq <= :last ORDER BY seq LIMIT :n"
-            ),
-            {"after": after, "last": int(head.last_seq), "n": batch},
-        ).all()
+_HEAD: Final = text("SELECT last_seq, last_hash FROM audit_chain_head WHERE id = 1")
+_SLICE: Final = text(
+    "SELECT seq, recorded_at, actor, action, outcome, entity_ids, target, request_id, payload, prev_hash, hash "
+    "FROM audit_events WHERE seq > :after AND seq <= :last ORDER BY seq LIMIT :n"
+)
+
+
+@dataclass(frozen=True)
+class Slice:
+    """One stretch of the chain checked: from ``after`` (whose hash was ``prev`` going in) up to ``checked_to``, whose
+    hash is ``prev`` coming out. ``done`` when the head was reached; ``ok`` False at the first event that breaks it."""
+
+    head_seq: int
+    after: int
+    checked_to: int
+    prev: bytes
+    events: int
+    done: bool
+    ok: bool
+    first_bad_seq: int | None = None
+    reason: str | None = None
+
+
+def verify_slice(
+    conn: Connection, *, after: int, prev: bytes, limit: int, batch: int = 5000, head: tuple[int, bytes] | None = None
+) -> Slice:
+    """Check up to ``limit`` events after position ``after``, trusting only that ``prev`` is the hash there: every
+    record and link from there on is recomputed (Stage 9c). Bounded by the head as read first: an event is appended in
+    the same transaction that moves the head, so every event up to it is committed, and later ones are left out."""
+    if head is None:  # a whole verification passes the head it read first, so every slice ends at the same place
+        row = conn.execute(_HEAD).one()
+        head = (int(row.last_seq), bytes(row.last_hash))
+    head_seq, head_hash = head
+    last, at, count = min(head_seq, after + limit), after, 0
+
+    def broken(seq: int, reason: str) -> Slice:
+        return Slice(head_seq, after, at, prev, count, False, False, seq, reason)
+
+    while at < last:
+        rows = conn.execute(_SLICE, {"after": at, "last": last, "n": batch}).all()
         if not rows:
-            break
+            return broken(at + 1, f"position {at + 1} is missing")
         for r in rows:
-            if r.seq != expected:
-                return Verdict(False, count, int(head.last_seq), expected, f"position {expected} is missing")
+            if r.seq != at + 1:
+                return broken(at + 1, f"position {at + 1} is missing")
             if bytes(r.prev_hash) != prev:
-                return Verdict(False, count, int(head.last_seq), r.seq, "not linked to the previous event")
+                return broken(r.seq, "not linked to the previous event")
             event = Event(r.actor, r.action, r.outcome, tuple(r.entity_ids), r.target)
             if record_hash(prev, _record(r.seq, r.recorded_at, event, r.request_id, r.payload)) != bytes(r.hash):
-                return Verdict(False, count, int(head.last_seq), r.seq, "the record does not match its hash")
-            prev, expected, count, after = bytes(r.hash), expected + 1, count + 1, r.seq
-    if int(head.last_seq) != count or bytes(head.last_hash) != prev:
-        return Verdict(False, count, int(head.last_seq), count + 1, "the head does not match the last event")
-    return Verdict(True, count, int(head.last_seq))
+                return broken(r.seq, "the record does not match its hash")
+            prev, at, count = bytes(r.hash), r.seq, count + 1
+    done = at == head_seq
+    if done and head_hash != prev:
+        return broken(at + 1, "the head does not match the last event")
+    return Slice(head_seq, after, at, prev, count, done, True)
+
+
+def verify(conn: Connection, batch: int = 5000) -> Verdict:
+    """Check the whole chain up to the head as read first, one slice after another."""
+    row = conn.execute(_HEAD).one()
+    head = (int(row.last_seq), bytes(row.last_hash))
+    head_seq = head[0]
+    after, prev, count = 0, GENESIS, 0
+    while True:
+        part = verify_slice(conn, after=after, prev=prev, limit=max(head_seq - after, 1), batch=batch, head=head)
+        count += part.events
+        if not part.ok:
+            return Verdict(False, count, part.head_seq, part.first_bad_seq, part.reason)
+        if part.checked_to >= head_seq:
+            return Verdict(True, count, head_seq)
+        after, prev = part.checked_to, part.prev
 
 
 def main(argv: list[str], engine: Engine | None = None) -> int:
