@@ -44,6 +44,16 @@ from tools import build_dist  # noqa: E402
 
 RESULT_PREFIX: Final = "CLOSE_SETUP_RESULT "
 VERIFY_PREFIX: Final = "CLOSE_DEV_VERIFY "
+# Stage 13a (ADR-0028): user authorization, so the Apps proxy forwards each person's token, which the app reads their
+# groups with. These are its default scopes: they read the person's own identity, and no data or compute.
+USER_API_SCOPES: Final = ("iam.access-control:read", "iam.current-user:read")
+
+
+def user_authorization() -> dict[str, Any]:
+    """What every create and update of the app sets for user authorization (Stage 13a)."""
+    return {"user_api_scopes": list(USER_API_SCOPES), "forward_user_access_token": True}
+
+
 ENVIRONMENT_VERSION: Final = "6"  # serverless: Python 3.12.3
 MIGRATE_SCRIPT: Final = """\
 # Stage 10a migration job entry point (tools/databricks_dev.py writes it; ADR-0021).
@@ -283,11 +293,13 @@ def _ensure_app(w: Any, name: str, branch: str, database: str) -> Any:
     except NotFound:
         print(f"creating the app {name} (its compute starts; a few minutes)...", flush=True)
         return w.apps.create_and_wait(
-            App(name=name, description="month-close-tool (Stage 10a dev)", resources=[resource])
+            App(name=name, description="month-close-tool (Stage 10a dev)", resources=[resource], **user_authorization())
         )
     if not any(r.postgres is not None for r in app.resources or []):
         print(f"attaching the Lakebase database to {name}...", flush=True)
-        app = w.apps.update(name, App(name=name, description=app.description, resources=[resource]))
+        app = w.apps.update(
+            name, App(name=name, description=app.description, resources=[resource], **user_authorization())
+        )
     return app
 
 
@@ -456,9 +468,10 @@ def _run_job(w: Any, job_id: int, parameters: dict[str, str]) -> dict[str, Any]:
     return out
 
 
-def engine(app_name: str, project: str, catalog: str, *, jobs_only: bool = False) -> int:
+def engine(app_name: str, project: str, catalog: str, *, jobs_only: bool = False, keep_data: bool = False) -> int:
     """Stage 10b: the catalog, the engine's jobs on serverless, the jobs' Lakebase access and the sample snapshot (the
-    migration job again), the tables and the sample data, then the app redeployed with its jobs."""
+    migration job again), the tables and the sample data, then the app redeployed with its jobs. ``keep_data`` leaves
+    the catalog's tables and sample data as they are, for a change to the app alone (a migration and a deployment)."""
     from databricks.sdk import WorkspaceClient
     from databricks.sdk.service.apps import App, AppResource, AppResourceJob, AppResourceJobJobPermission
 
@@ -510,8 +523,12 @@ def engine(app_name: str, project: str, catalog: str, *, jobs_only: bool = False
     clock = int(time.time())
     ensure_pii_key(w, pii_scope(app_name))  # before datagen; the dev workspace's jobs run as its creator
     for key, lease, extra in (
-        ("ddl_apply", "ddl:lake", {}),
-        ("datagen", "datagen:lake", {"profile": "tiny", "seed": "11"}),
+        ()
+        if keep_data
+        else (
+            ("ddl_apply", "ddl:lake", {}),
+            ("datagen", "datagen:lake", {"profile": "tiny", "seed": "11"}),
+        )
     ):
         print(f"running {key}...", flush=True)
         outcome = _run_job(w, ids[key], run_parameters(lease, clock, **extra))
@@ -526,7 +543,9 @@ def engine(app_name: str, project: str, catalog: str, *, jobs_only: bool = False
         )
         for key in APP_JOBS
     ]
-    w.apps.update(app_name, App(name=app_name, description=app.description, resources=resources))
+    w.apps.update(
+        app_name, App(name=app_name, description=app.description, resources=resources, **user_authorization())
+    )
     return _redeploy(w, app_name, folder)
 
 
@@ -804,7 +823,9 @@ def read_path(app_name: str, project: str, catalog: str, *, keep_running: bool =
     _upload(w, staged, folder)
     kept = [r for r in app.resources or [] if r.sql_warehouse is None and r.secret is None and r.uc_securable is None]
     resources = [*kept, *read_path_resources(app_name, catalog, warehouse.id)]
-    w.apps.update(app_name, App(name=app_name, description=app.description, resources=resources))
+    w.apps.update(
+        app_name, App(name=app_name, description=app.description, resources=resources, **user_authorization())
+    )
     print(f"{app_name} reads {catalog} through the SQL warehouse {warehouse.id}; redeploying...", flush=True)
     code = _redeploy(w, app_name, folder)
     if not keep_running:
@@ -892,7 +913,9 @@ def verify(app_name: str, *, keep_running: bool = False) -> int:
     ]
     if not jobs or jobs[0].job_id is None:
         raise SystemExit(f"no {app_name}-migrate job: deploy first")
-    checks = _run_migration(w, jobs[0].job_id)["checks"]
+    migration = _run_migration(w, jobs[0].job_id)
+    checks = migration["checks"]
+    checks |= identity_checks(w, w.apps.get(app_name))
     started = _compute(w.apps.get(app_name)) != "ACTIVE"
     if started:
         print(f"starting {app_name} for the check (it is stopped again afterwards)...", flush=True)
@@ -908,9 +931,31 @@ def verify(app_name: str, *, keep_running: bool = False) -> int:
             w.apps.stop_and_wait(app_name)
             print(f"{app_name} stopped again", flush=True)
     ok = all(checks.values()) and state == "RUNNING" and deployed == "SUCCEEDED" and resources == ["postgres"]
-    report = {"ok": ok, "checks": checks, "app": state, "deployment": deployed, "database_resources": resources}
+    report = {"ok": ok, "checks": checks, "app": state, "deployment": deployed, "database_resources": resources,
+              "memberships_read": migration.get("memberships_read")}  # fmt: skip
     sys.stdout.write(VERIFY_PREFIX + json.dumps(report, sort_keys=True) + "\n")
     return 0 if ok else 1
+
+
+def identity_checks(w: Any, app: Any) -> dict[str, bool]:
+    """Stage 13a: the app forwards each person's token with user authorization's default scopes, and the workspace's
+    identity endpoint, read as the person running this, answers with their groups as the app reads them. Whether a
+    signed-in person's groups were read through the app is the migration job's ``memberships_read``: that needs
+    someone to sign in through a browser."""
+    from close_app.groups import ME_PATH, GroupsUnavailableError, identity_from
+
+    scopes = set(app.effective_user_api_scopes or app.user_api_scopes or [])
+    try:
+        found = identity_from(w.api_client.do("GET", ME_PATH), ME_PATH)
+        me = w.current_user.me().user_name or ""
+        answered = found.user_name.casefold() == me.casefold() and bool(found.groups)
+    except GroupsUnavailableError:
+        answered = False
+    return {
+        "user authorization forwards each person's token, with its default scopes": set(USER_API_SCOPES) <= scopes
+        and app.forward_user_access_token is not False,
+        "the identity endpoint gives a person's groups as the app reads them": answered,
+    }
 
 
 def start_or_stop(app_name: str, command: str) -> int:
@@ -934,6 +979,11 @@ def main(argv: Sequence[str]) -> int:
     )
     parser.add_argument("--catalog", default="close_dev", help="engine, verify-engine, read-path: the catalog")
     parser.add_argument("--jobs-only", action="store_true", help="engine: update the engine's code and jobs only")
+    parser.add_argument(
+        "--keep-data",
+        action="store_true",
+        help="engine: keep the catalog's tables and sample data (no ddl_apply, datagen)",
+    )
     parser.add_argument("--app", default="close-dev")
     parser.add_argument("--project", default="close-dev", help="the Lakebase Autoscaling project")
     parser.add_argument("--keep-running", action="store_true", help="verify, read-path: leave the app running")
@@ -941,7 +991,7 @@ def main(argv: Sequence[str]) -> int:
     if args.command == "deploy":
         return deploy(args.app, args.project)
     if args.command == "engine":
-        return engine(args.app, args.project, args.catalog, jobs_only=args.jobs_only)
+        return engine(args.app, args.project, args.catalog, jobs_only=args.jobs_only, keep_data=args.keep_data)
     if args.command == "verify-engine":
         return verify_engine(args.app, args.catalog)
     if args.command == "read-path":

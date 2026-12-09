@@ -28,6 +28,7 @@ import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
 import { PeoplePicker } from "../../components/PeoplePicker";
 import { Pager, useDebounced, usePager } from "../../components/Pager";
+import { GroupGrants } from "./GroupGrants";
 import { formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 
@@ -136,6 +137,7 @@ function Access({ mayGrant }: { mayGrant: boolean }) {
         )}
       </TableContainer>
       <Pager pager={pager} nextCursor={assignments.data?.next_cursor} busy={assignments.isPlaceholderData} />
+      <GroupGrants mayGrant={mayGrant} />
       {granting && (
         <Grant
           onClose={() => {

@@ -25,6 +25,7 @@ from test_route_inventory import READS_BY_POST, operations
 
 from close_app.close import supporting
 from close_app.context import AppContext
+from close_app.groups import Identity, Memberships
 from close_app.journals import tasks as journal_tasks
 from close_contracts.default_sources import BY_ID as SOURCES
 from close_contracts.templates import BY_ID as TEMPLATES
@@ -79,7 +80,12 @@ class Replayer:
         writes: int = 1,
         csv: str | None = None,
     ) -> Any:
-        headers = {"X-Forwarded-User": user, "X-Forwarded-Email": f"{user}@x", "Idempotency-Key": f"k-{uuid.uuid4()}"}
+        headers = {
+            "X-Forwarded-User": user,
+            "X-Forwarded-Email": f"{user}@x",
+            "X-Forwarded-Access-Token": f"token-for-{user}",  # read only once the test gives the app groups (13a)
+            "Idempotency-Key": f"k-{uuid.uuid4()}",
+        }
         if if_match:
             headers["If-Match"] = if_match
         if csv is not None:
@@ -97,6 +103,14 @@ class Replayer:
         assert _events(self.engine) == events, f"{url}: the replay had an effect"
         self.seen.add(("POST", template))
         return first.json()
+
+
+class _OwnGroup:
+    """Stage 13a: the identity endpoint as this test plays it: each person is in one group, named after them."""
+
+    def identity(self, token: str) -> Identity:
+        user = token.removeprefix("token-for-")
+        return Identity(f"{user}@x", frozenset({f"g:{user}"}))
 
 
 DS, MS = "/api/v1/data-sources", "/api/v1/match-sets"
@@ -477,6 +491,14 @@ def test_every_post_replays_byte_identically_without_a_second_effect(
     )
     aid = granted["assignment_id"]
     r.post("/api/v1/role-assignments/{assignment_id}:revoke", f"/api/v1/role-assignments/{aid}:revoke", ADMIN)
+    # Stage 13a: the app reads people's groups from here on; a group is granted a role, which the review below keeps.
+    ctx.memberships = Memberships(engine, _OwnGroup())
+    group_grant = r.post(
+        "/api/v1/group-role-assignments",
+        "/api/v1/group-role-assignments",
+        ADMIN,
+        {"group": "Replay Auditors", "role": "auditor", "scope": "US01"},
+    )
     # Stage 11a: an access review over US01, every item kept (the admin's own by another controller), then closed.
     review = r.post(
         "/api/v1/access-reviews", "/api/v1/access-reviews", ADMIN, {"scopes": ["US01"], "due_on": "2027-01-31"}
@@ -490,7 +512,19 @@ def test_every_post_replays_byte_identically_without_a_second_effect(
             decider,
             {"decision": "keep"},
         )
+    assert [g["group"] for g in review["group_items"]] == ["Replay Auditors"]
+    r.post(
+        "/api/v1/access-reviews/{review_id}/group-items/{assignment_id}:decide",
+        f"{reviewed}/group-items/{group_grant['assignment_id']}:decide",
+        ADMIN,
+        {"decision": "keep"},
+    )
     r.post("/api/v1/access-reviews/{review_id}:close", f"{reviewed}:close", ADMIN)
+    r.post(
+        "/api/v1/group-role-assignments/{assignment_id}:revoke",
+        f"/api/v1/group-role-assignments/{group_grant['assignment_id']}:revoke",
+        ADMIN,
+    )
     run = r.post("/api/v1/smoke/runs", "/api/v1/smoke/runs", RUNNER, {"rows": 5})
     r.post("/api/v1/smoke/runs/{run_id}:cancel", f"/api/v1/smoke/runs/{run['run_id']}:cancel", RUNNER)
     # Stage 11d: an erasure; a reveal or a search is a read, never replayed (READS_BY_POST).

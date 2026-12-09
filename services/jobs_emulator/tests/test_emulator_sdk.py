@@ -241,3 +241,17 @@ def test_a_rejected_token_is_replaced_on_the_next_call(emulator: str) -> None:
     httpx.post(f"{emulator}/__emulator/revoke-tokens").raise_for_status()
     assert backend.observe(ext).status == JobStatus.UNKNOWN  # 401: the client is dropped
     assert backend.observe(ext).status != JobStatus.UNKNOWN  # a new client, a new token
+
+
+def test_the_identity_endpoint_gives_a_dev_users_groups_for_their_token(emulator: str) -> None:
+    """Stage 13a: the app's group source against the emulator's identity endpoint, with the tokens the dev proxy
+    forwards: a dev user's email and groups; any other token is refused."""
+    from close_app.groups import DatabricksGroups, GroupsUnavailableError
+
+    source = DatabricksGroups(emulator)
+    alice = source.identity("dev-token-alice")
+    assert (alice.user_name, alice.groups) == ("alice@example.com", frozenset({"Finance US"}))
+    assert source.identity("dev-token-erp").groups == frozenset()
+    for refused in ("dev-token-mallory", "not-a-dev-token"):
+        with pytest.raises(GroupsUnavailableError):
+            source.identity(refused)

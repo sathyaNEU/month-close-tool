@@ -29,13 +29,15 @@ MAX_FOUND: Final = 20
 _PEOPLE: Final = text(
     "SELECT p.user_id, p.email, p.display_name FROM people p WHERE p.user_id = ANY (:ids) AND (:everyone "
     "OR p.user_id = :me OR EXISTS (SELECT 1 FROM role_assignments r WHERE r.user_id = p.user_id "
-    "AND r.scope = ANY (:scopes))) ORDER BY p.user_id"
+    "AND r.scope = ANY (:scopes)) OR EXISTS (SELECT 1 FROM effective_roles e WHERE e.user_id = p.user_id "
+    "AND e.scope = ANY (:scopes))) ORDER BY p.user_id"
 )
 _FOUND: Final = text(  # the same visibility as _PEOPLE
     "SELECT p.user_id, p.email, p.display_name FROM people p WHERE (lower(p.display_name) LIKE :q ESCAPE '\\' "
     "OR lower(p.email) LIKE :q ESCAPE '\\' OR lower(p.user_id) LIKE :q ESCAPE '\\') AND (:everyone "
     "OR p.user_id = :me OR EXISTS (SELECT 1 FROM role_assignments r WHERE r.user_id = p.user_id "
-    "AND r.scope = ANY (:scopes))) ORDER BY lower(p.display_name), p.user_id LIMIT :n"
+    "AND r.scope = ANY (:scopes)) OR EXISTS (SELECT 1 FROM effective_roles e WHERE e.user_id = p.user_id "
+    "AND e.scope = ANY (:scopes))) ORDER BY lower(p.display_name), p.user_id LIMIT :n"
 )
 
 

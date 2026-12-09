@@ -401,7 +401,10 @@ def _review_page(
         conn, review_id, p, undecided_only=undecided, limit=limit, after=after
     )
     shown, next_cursor = paging.page(items, limit, fp, lambda i: {"s": i["scope"], "u": i["user_id"], "r": i["role"]})
-    return access_reviews.review_json(review, shown, p, open_items, next_cursor)
+    groups = access_reviews.group_items(conn, review_id, p)
+    if undecided:
+        groups = [g for g in groups if g["decision"] is None]
+    return access_reviews.review_json(review, shown, p, open_items, next_cursor=next_cursor, groups=groups)
 
 
 @router.post(
@@ -426,6 +429,33 @@ def decide_access_review_item(
         return 200, _review_page(tx, p, review_id), f"access_review:{review_id}"
 
     payload = {"review_id": str(review_id), "assignment_id": str(assignment_id), **body.model_dump(mode="json")}
+    return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
+
+
+@router.post(
+    "/access-reviews/{review_id}/group-items/{assignment_id}:decide",
+    openapi_extra=access(Action.ACCESS_REVIEW),
+    name="decide_access_review_group_item",
+    responses=described(AccessReview),
+)
+def decide_access_review_group_item(
+    request: Request,
+    p: Caller,
+    *,
+    review_id: uuid.UUID,
+    assignment_id: uuid.UUID,
+    body: DecideBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Stage 13a: keep a group's grant, or mark it for revocation with a reason."""
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        access_reviews.decide_group(
+            tx, review_id, assignment_id, body.decision, body.reason, p=p, request_id=request_id_var.get()
+        )
+        return 200, _review_page(tx, p, review_id), f"access_review:{review_id}"
+
+    payload = {"review_id": str(review_id), "group_item": str(assignment_id), **body.model_dump(mode="json")}
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
 
 

@@ -32,6 +32,10 @@ from journalkit import h as journal_headers
 from sqlalchemy import Engine, text
 from test_route_inventory import operations
 
+from close_app.context import AppContext, build_context
+from close_app.groups import Identity
+from close_app.main import create_app
+from close_app.settings import Settings
 from close_contracts.default_sources import BY_ID as SOURCES
 from close_contracts.templates import BY_ID as TEMPLATES
 
@@ -271,6 +275,13 @@ ACCESS_REVIEW_ROWS: list[tuple[str, str, Rule, Any]] = [  # the world's review c
     ("GET", AR + "/{review_id}", anywhere(OVERSEERS), None),
     ("POST", AR + "/{review_id}/items/{assignment_id}:decide", in_us01(CONTROLLERS | ADMINS), {"decision": "keep"}),
     ("POST", AR + "/{review_id}:close", global_(ADMINS), None),  # 409 while items are undecided
+    # Stage 13a: a group's grant under review; the allowed hear their groups aren't known (409: no token here)
+    (
+        "POST",
+        AR + "/{review_id}/group-items/{assignment_id}:decide",
+        in_us01(CONTROLLERS | ADMINS),
+        {"decision": "keep"},
+    ),
 ]
 RECONCILIATION_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8c: assigned to someone outside the matrix
     ("GET", RC, in_us01(READERS), None),
@@ -330,6 +341,9 @@ MATRIX: list[tuple[str, str, Rule, Any]] = [
     ("GET", "/api/v1/role-assignments", global_(OVERSEERS), None),
     ("POST", "/api/v1/role-assignments", global_(ADMINS), "grant"),
     ("POST", "/api/v1/role-assignments/{assignment_id}:revoke", global_(ADMINS), None),
+    ("GET", "/api/v1/group-role-assignments", global_(OVERSEERS), None),  # Stage 13a
+    ("POST", "/api/v1/group-role-assignments", global_(ADMINS), "group-grant"),  # 409 without the granter's groups
+    ("POST", "/api/v1/group-role-assignments/{assignment_id}:revoke", global_(ADMINS), None),
     ("POST", "/api/v1/smoke/runs", anywhere(RUNNERS), {"rows": 10}),
     ("POST", "/api/v1/smoke/runs/{run_id}:cancel", anywhere(RUNNERS), None),
     ("GET", "/api/v1/whoami", anywhere(EVERYONE), None),
@@ -383,6 +397,8 @@ def _body(kind: Any) -> Any:
         return DELEGATION
     if kind == "grant":
         return {"user_id": "matrix-target", "role": "auditor", "scope": "US01"}
+    if kind == "group-grant":
+        return {"group": "Matrix Group", "role": "auditor", "scope": "US01"}
     return kind
 
 
@@ -407,6 +423,19 @@ def _fresh_assignment(engine: Engine) -> str:
                 "VALUES (:id, :u, 'auditor', 'EU01', 'matrix')"
             ),
             {"id": assignment_id, "u": f"revoke-{assignment_id}"},
+        )
+    return str(assignment_id)
+
+
+def _fresh_group_assignment(engine: Engine) -> str:
+    assignment_id = uuid.uuid4()
+    with engine.begin() as tx:
+        tx.execute(
+            text(
+                "INSERT INTO group_role_assignments (assignment_id, group_name, role, scope, granted_by) "
+                "VALUES (:id, :g, 'auditor', 'EU01', 'matrix')"
+            ),
+            {"id": assignment_id, "g": f"revoke-{assignment_id}"},
         )
     return str(assignment_id)
 
@@ -573,20 +602,41 @@ def world(client: TestClient, engine: Engine) -> dict[str, str]:
     assert run.status_code == 202
     world = {"run_id": run.json()["run_id"], **_journal_world(client, engine)}
     assign(engine, "matrix-admin", "platform_admin", "GLOBAL")  # Stage 11a: a review of US01's access
+    with engine.begin() as tx:  # Stage 13a: and a group's grant in it
+        tx.execute(
+            text(
+                "INSERT INTO group_role_assignments (assignment_id, group_name, role, scope, granted_by) "
+                "VALUES (gen_random_uuid(), 'Matrix Reviewed', 'auditor', 'US01', 'matrix')"
+            )
+        )
     key = {"Idempotency-Key": f"setup-{uuid.uuid4()}"}
     opened = client.post(AR, json={"scopes": ["US01"], "due_on": "2026-12-31"}, headers=_headers("matrix-admin", **key))
     assert opened.status_code == 201, opened.text
     item = next(i for i in opened.json()["items"] if i["user_id"] == PREPARER)  # not a matrix user: no self-review
-    return {**world, "review_id": opened.json()["review_id"], "review_item": item["assignment_id"]}
+    (group_item,) = opened.json()["group_items"]
+    return {
+        **world,
+        "review_id": opened.json()["review_id"],
+        "review_item": item["assignment_id"],
+        "review_group_item": group_item["assignment_id"],
+    }
 
 
-def _call(client: TestClient, engine: Engine, world: dict[str, str], user: str, entry: tuple[Any, ...]) -> Any:
+def _call(
+    client: TestClient, engine: Engine, world: dict[str, str], user: str, entry: tuple[Any, ...], *, token: bool = False
+) -> Any:
     method, path, _, body = entry
     headers = _headers(user, **{"Idempotency-Key": f"m-{uuid.uuid4()}"})
+    if token:  # Stage 13a: user authorization's token, so the caller's groups are read
+        headers["X-Forwarded-Access-Token"] = f"tok-{user.replace('@', '-at-')}"
     resource = path.split("/")[3]
     kind, config_id = GLOBAL_RESOURCES.get(resource) or ENTITY_RESOURCES.get(resource, ("match_set", MS_ID))
     values = {**world, "config_id": config_id, "version": "1"}
-    if "{assignment_id}" in path:
+    if "{assignment_id}" in path and "/group-items/" in path:
+        values["assignment_id"] = world["review_group_item"]
+    elif "{assignment_id}" in path and path.startswith("/api/v1/group-role-assignments"):
+        values["assignment_id"] = _fresh_group_assignment(engine)
+    elif "{assignment_id}" in path:
         values["assignment_id"] = world["review_item"] if path.startswith(AR) else _fresh_assignment(engine)
     if "{version}" in path and method != "GET":
         headers["If-Match"] = _etag(engine, kind, config_id)
@@ -647,4 +697,45 @@ def test_authorization_matrix(client: TestClient, engine: Engine, world: dict[st
                     kind = "unexpected allow" if allowed else "unexpected deny"
                     unexpected.append(f"{kind}: {user} {entry[0]} {entry[1]} -> {status}")
     assert checks == len(ROLES) * len(SCOPES) * len(MATRIX)
+    assert unexpected == [], "\n".join(unexpected)
+
+
+class _GroupOfOne:
+    """Stage 13a: the identity endpoint as the group variant plays it: each matrix user is the one member of a group
+    named after them, which holds their role."""
+
+    def identity(self, token: str) -> Identity:
+        user = token.removeprefix("tok-").replace("-at-", "@")
+        return Identity(f"{user}@example.com", frozenset({f"g:{user}"}))
+
+
+def test_authorization_matrix_through_groups(
+    engine: Engine, ctx: AppContext, settings: Settings, world: dict[str, str]
+) -> None:
+    """The same matrix with every role held through a group, not granted to the person (Stage 13a): the same
+    allows, the same denials. The context is the fixtures' own, with the identity endpoint added."""
+    ctx = build_context(
+        settings, engine=engine, compute=ctx.compute, query=ctx.query, rates=ctx.rates, calendars=ctx.calendars,
+        history=ctx.history, vault=ctx.vault, groups=_GroupOfOne(),
+    )  # fmt: skip
+    unexpected: list[str] = []
+    with TestClient(create_app(context=ctx)) as client:
+        for role in ROLES:
+            for scope in SCOPES:
+                user = f"{role}@{scope}"
+                with engine.begin() as tx:
+                    tx.execute(
+                        text(
+                            "INSERT INTO group_role_assignments (assignment_id, group_name, role, scope, granted_by) "
+                            "VALUES (gen_random_uuid(), :g, :r, :s, 'matrix')"
+                        ),
+                        {"g": f"g:{user}", "r": role, "s": scope},
+                    )
+                for entry in MATRIX:
+                    status = _call(client, engine, world, user, entry, token=True)
+                    assert status < 500, (user, entry[:2], status)
+                    allowed = status not in {401, 403, 404}
+                    if allowed != entry[2](role, scope):
+                        kind = "unexpected allow" if allowed else "unexpected deny"
+                        unexpected.append(f"{kind}: {user} {entry[0]} {entry[1]} -> {status}")
     assert unexpected == [], "\n".join(unexpected)

@@ -37,9 +37,7 @@ _MINE: Final = text(
     "OR created_at < CAST(:ct AS timestamptz) OR (created_at = CAST(:ct AS timestamptz) AND delegation_id > "
     "CAST(:ci AS uuid))) ORDER BY created_at DESC, delegation_id LIMIT :n"
 )
-_SEES: Final = text(
-    "SELECT DISTINCT scope FROM role_assignments WHERE user_id = :u AND revoked_at IS NULL AND scope = ANY (:e)"
-)
+_SEES: Final = text("SELECT DISTINCT scope FROM effective_roles WHERE user_id = :u AND scope = ANY (:e)")
 _REVOKE: Final = text(
     "UPDATE delegations SET revoked_by = :by, revoked_at = clock_timestamp() WHERE delegation_id = :id"
 )

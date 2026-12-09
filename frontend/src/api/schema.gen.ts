@@ -57,6 +57,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/access-reviews/{review_id}/group-items/{assignment_id}:decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Access Review Group Item
+         * @description Stage 13a: keep a group's grant, or mark it for revocation with a reason.
+         */
+        post: operations["decide_access_review_group_item_api_v1_access_reviews__review_id__group_items__assignment_id__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/access-reviews/{review_id}/items/{assignment_id}:decide": {
         parameters: {
             query?: never;
@@ -1887,6 +1907,45 @@ export interface paths {
         get: operations["trial_balance_api_v1_gl_trial_balance_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/group-role-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Group Assignments
+         * @description Active group grants by group, role and scope, a page at a time; ``q`` finds a part of a group's name, a role or
+         *     a scope. Each says how many of the group's members the app has read within the day.
+         */
+        get: operations["list_group_assignments_api_v1_group_role_assignments_get"];
+        put?: never;
+        /** Grant Group */
+        post: operations["grant_group_api_v1_group_role_assignments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/group-role-assignments/{assignment_id}:revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke Group */
+        post: operations["revoke_group_api_v1_group_role_assignments__assignment_id__revoke_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3988,6 +4047,16 @@ export interface components {
             closed_by: string | null;
             /** Due On */
             due_on: string;
+            /**
+             * Group Item Count
+             * @default 0
+             */
+            group_item_count: number;
+            /**
+             * Group Items
+             * @default []
+             */
+            group_items: components["schemas"]["AccessReviewGroupItem"][];
             /** Item Count */
             item_count: number;
             /** Items */
@@ -4010,6 +4079,37 @@ export interface components {
             status: string;
             /** Undecided */
             undecided: number;
+        };
+        /** AccessReviewGroupItem */
+        AccessReviewGroupItem: {
+            /** Assignment Id */
+            assignment_id: string;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decided By */
+            decided_by: string | null;
+            /** Decision */
+            decision: string | null;
+            /** Granted At */
+            granted_at: string;
+            /** Granted By */
+            granted_by: string;
+            /** Group */
+            group: string;
+            /** May Decide */
+            may_decide: boolean;
+            /** Members Known */
+            members_known: number;
+            /** Reason */
+            reason: string | null;
+            /** Review Id */
+            review_id: string;
+            /** Role */
+            role: string;
+            /** Row Version */
+            row_version: number;
+            /** Scope */
+            scope: string;
         };
         /** AccessReviewItem */
         AccessReviewItem: {
@@ -4053,6 +4153,11 @@ export interface components {
             closed_by: string | null;
             /** Due On */
             due_on: string;
+            /**
+             * Group Item Count
+             * @default 0
+             */
+            group_item_count: number;
             /** Item Count */
             item_count: number;
             /** Opened At */
@@ -5111,6 +5216,41 @@ export interface components {
             scope: string;
             /** User Id */
             user_id: string;
+        };
+        /**
+         * GroupAssignment
+         * @description A role granted to a group, in a scope: its members hold it while their groups are known to the app.
+         */
+        GroupAssignment: {
+            /** Assignment Id */
+            assignment_id: string;
+            /** Granted At */
+            granted_at: string;
+            /** Granted By */
+            granted_by: string;
+            /** Group */
+            group: string;
+            /** Members Known */
+            members_known: number;
+            /** Role */
+            role: string;
+            /** Scope */
+            scope: string;
+        };
+        /** GroupAssignmentList */
+        GroupAssignmentList: {
+            /** Items */
+            items: components["schemas"]["GroupAssignment"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /** GroupGrantBody */
+        GroupGrantBody: {
+            /** Group */
+            group: string;
+            role: components["schemas"]["Role"];
+            /** Scope */
+            scope: string;
         };
         /** History */
         History: {
@@ -6699,6 +6839,25 @@ export interface components {
             /** User Id */
             user_id: string;
         };
+        /** RevokedGroupAssignment */
+        RevokedGroupAssignment: {
+            /** Assignment Id */
+            assignment_id: string;
+            /** Granted At */
+            granted_at: string;
+            /** Granted By */
+            granted_by: string;
+            /** Group */
+            group: string;
+            /** Members Known */
+            members_known: number;
+            /** Revoked By */
+            revoked_by: string;
+            /** Role */
+            role: string;
+            /** Scope */
+            scope: string;
+        };
         /**
          * Role
          * @enum {string}
@@ -6973,6 +7132,24 @@ export interface components {
             email: string;
             /** Entities */
             entities: string[];
+            /**
+             * Groups
+             * @default []
+             */
+            groups: string[];
+            /**
+             * Groups Known
+             * @default false
+             */
+            groups_known: boolean;
+            /**
+             * Own Roles
+             * @default []
+             */
+            own_roles: [
+                string,
+                string
+            ][];
             /** Permissions */
             permissions: {
                 [key: string]: string[];
@@ -6986,6 +7163,15 @@ export interface components {
             ][];
             /** User Id */
             user_id: string;
+            /**
+             * Via Groups
+             * @default []
+             */
+            via_groups: [
+                string,
+                string,
+                string
+            ][];
         };
     };
     responses: never;
@@ -7099,6 +7285,44 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessReview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_access_review_group_item_api_v1_access_reviews__review_id__group_items__assignment_id__decide_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                assignment_id: string;
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideBody"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -11956,6 +12180,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_group_assignments_api_v1_group_role_assignments_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupAssignmentList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    grant_group_api_v1_group_role_assignments_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupGrantBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupAssignment"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_group_api_v1_group_role_assignments__assignment_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokedGroupAssignment"];
                 };
             };
             /** @description Validation Error */

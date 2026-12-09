@@ -23,7 +23,7 @@ The month-end close platform as built at Stage 11b ([ADR-0025](../adr/0025-the-t
 | | Boundary | What crosses it |
 |---|---|---|
 | B1 | browser to front door | a person's session |
-| B2 | front door to app | the identity the front door asserts (`X-Forwarded-User`, `X-Forwarded-Email`) |
+| B2 | front door to app | the identity the front door asserts (`X-Forwarded-User`, `X-Forwarded-Email`), and with user authorization the person's token (Stage 13a) |
 | B3 | app to the system of record | the app's database role and its credential |
 | B4 | app to the jobs | a job's start, with its run's parameters and fencing token |
 | B5 | jobs to the lake | the engine's commits |
@@ -31,6 +31,7 @@ The month-end close platform as built at Stage 11b ([ADR-0025](../adr/0025-the-t
 | B7 | ERP to app | trial balances and posting confirmations |
 | B8 | installer to workspace | an admin's token, and what an install creates and grants |
 | B9 | CI and the build to their sources | packages, images and jars from registries |
+| B10 | app to the workspace's identity endpoint (13a) | a person's forwarded token, and their groups in answer |
 
 ## Assets
 
@@ -39,7 +40,7 @@ The month-end close platform as built at Stage 11b ([ADR-0025](../adr/0025-the-t
 | A1 | the ledger: subledger lines, GL rollups, posted journal lines | the books |
 | A2 | journals, their approvals and history | the maker-checker evidence an audit tests |
 | A3 | the audit chain | proof of who did what, and that nothing was removed |
-| A4 | role assignments and delegations | who may do what |
+| A4 | role assignments, group grants, people's cached groups (13a) and delegations | who may do what |
 | A5 | configurations and their maker-checker trail | the rules the books are made by |
 | A6 | credentials: Lakebase tokens, the cursor key, the lake's keys (local), an admin's token, the service principals | each opens one of the others |
 | A7 | personal data: tokens in the landing tables, their values in the vault (Stage 11d) | privacy law |
@@ -98,6 +99,10 @@ Each threat's tests are named as `suite::test` (a gate's JUnit report and a test
 | T45 | B4 | Information disclosure | The personal-data key leaks, and with it any value's token can be found by trying candidates | The key is only the jobs': locally in their own env file, on Databricks in a secret scope of its own that the jobs' principal reads and the app can't (the installer's verify checks both); it is never a job parameter, a log line or a result, and the app never needs it | `unit::test_the_personal_data_key_is_made_once_in_its_own_scope_for_the_jobs_to_read`, `unit::test_verify_holds_the_key_to_the_jobs_and_away_from_the_app`, `unit::test_only_the_jobs_get_the_personal_data_key` | held |
 | T46 | B5 | Information disclosure | An erased person's value survives the erasure: in time travel, a file a delete only marked, the log's statistics, or a restore | The vault keeps no deletion vectors (a delete rewrites the files), no statistics on values, and seven days of history; each erase run vacuums what is older; the restore drill clones only the engine's tables, never the vault | `spark::test_an_erasure_deletes_a_persons_values_everywhere_and_leaves_their_tokens_in_the_books`, `spark::test_the_value_leaves_storage_at_the_vacuum_and_the_log_never_held_it`, `app::test_an_officer_erases_tokens_through_the_erase_job_one_erasure_at_a_time` | held |
 | T47 | B3 | Information disclosure | Personal data written into the audit log, which nobody can change or erase: a searched value, or a person's details typed as a reason | The audit names tokens only, never a value or a search's text; a reveal, a search or an erasure names its case as a reference (letters, digits and a few separators), and the screens say it is no place for a person's details | `app::test_a_search_finds_tokens_by_part_of_a_value_and_its_record_never_holds_the_text`, `app::test_a_request_must_name_its_case_and_well_formed_tokens` | held |
+| T48 | B2 | Spoofing, Elevation of privilege | A token that isn't the signed-in person's gives someone else's groups and their roles: a header a client sends, or another person's token | The Apps proxy (devproxy locally) strips every forwarded header a client sends and sets its own; the app takes exactly one well-formed token, and uses the groups the identity endpoint gives only when that identity is the proxy's person (their email), keeping nothing otherwise (Stage 13a, ADR-0028) | `app::test_groups_are_read_again_after_their_time_and_a_failed_read_stands_only_so_long`, `e2e::test_forged_headers_never_beat_the_proxy_identity`, `e2e::test_a_persons_groups_are_read_with_their_token` | held |
+| T49 | B10 | Elevation of privilege, Denial of service | Someone keeps a group's roles after leaving the group, or when the identity endpoint stops answering; or a slow endpoint holds every request | A person's groups are read again after 10 minutes; when they can't be, the last read stands at most a day (the database's view counts no older one), then the person holds only their own grants, as without a token; a read waits at most its timeout; revoking a group's grant takes effect at the next request | `app::test_groups_are_read_again_after_their_time_and_a_failed_read_stands_only_so_long`, `app::test_without_a_token_a_person_holds_only_their_own_grants`, `app::test_a_groups_grant_gives_its_members_the_role_in_its_scope_and_revoking_takes_it`, `app::test_group_windows_stay_within_what_the_database_counts` | held |
+| T50 | B2 | Elevation of privilege | Separation of duties is bypassed through a group: approving one's own journal with a role held through a group, granting a role to one's own group, or deciding a review of one | Separation of duties counts a role however it is held; nobody grants a role to a group they are in or decides its review item, and a granter or reviewer whose groups aren't known is refused; every role check that reads who holds a role reads people's own and their groups' grants together | `app::test_separation_of_duties_counts_roles_held_through_groups`, `app::test_nobody_grants_a_role_to_their_own_group_or_without_known_groups`, `app::test_reminders_find_people_who_hold_a_role_through_a_group`, `app::test_authorization_matrix_through_groups` | held |
+| T51 | B2 | Elevation of privilege, Repudiation | A group's grant goes unreviewed or unrecorded, while its members change in the identity provider | Group grants are made and revoked by a platform administrator, audited, and reviewed in access reviews beside people's own, with the members the app knows of; closing a review revokes what it marked. Who is in a group is the identity provider's to review: the app can't list a group's members with a person's token | `app::test_an_access_review_keeps_or_revokes_group_grants`, `e2e::test_a_groups_grant_reaches_its_member_until_it_is_revoked`, `browser::an administrator grants a role to a group, a member acts with it, and the grant is revoked` | held |
 
 ## Out of scope
 

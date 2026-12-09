@@ -54,6 +54,8 @@
 			header_up X-Forwarded-User {dev_user_id}
 			header_up X-Forwarded-Email {dev_email}
 			header_up X-Forwarded-Preferred-Username {cookie.close_dev_user}
+			# Stage 13a: user authorization's token, a stand-in the jobs emulator's identity endpoint knows
+			header_up X-Forwarded-Access-Token dev-token-{cookie.close_dev_user}
 			header_up X-Real-Ip {remote_host}
 			header_up X-Request-Id {http.request.uuid}
 		}

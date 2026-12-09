@@ -37,7 +37,8 @@ TABLES = (
     "attachments, notifications, posting_runs, journal_conversions, config_snapshots, journaling_runs, ledger_pins, "
     "erp_trial_balances, erp_trial_balance_lines, close_checklists, close_tasks, close_task_events, "
     "flux_explanations, flux_reviews, people, reconciliations, reconciliation_items, reconciliation_events, "
-    "supporting_runs, supporting_balances, access_reviews, access_review_items, pii_erasures"
+    "supporting_runs, supporting_balances, access_reviews, access_review_items, pii_erasures, "
+    "group_role_assignments, group_memberships, access_review_group_items"
 )
 
 

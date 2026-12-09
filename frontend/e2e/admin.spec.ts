@@ -55,7 +55,7 @@ test("an administrator grants a role to a colleague found by name, and revokes i
   await page.goto("/admin/access");
   await expect(page.getByRole("heading", { level: 1, name: "Roles and access" })).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole("button", { name: "Grant a role" }).click();
+  await page.getByRole("button", { name: "Grant a role", exact: true }).click(); // not "… to a group" (13a)
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox", { name: "To", exact: true }).fill("bob");
   await page.getByRole("option", { name: /bob/ }).first().click();
@@ -68,6 +68,60 @@ test("an administrator grants a role to a colleague found by name, and revokes i
   await granted.getByRole("button", { name: /Revoke/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
   await expect(granted).toHaveCount(0);
+});
+
+test("an administrator grants a role to a group, a member acts with it, and the grant is revoked", async ({
+  page,
+  request,
+}) => {
+  // Stage 13a: carol holds nothing of her own, and is in Close Reviewers (the jobs emulator's identity endpoint).
+  // A run cut short can leave the group's grant behind: take it away first, so the grant below is the only one.
+  await apiAs(request, "dave");
+  const left = (await (await request.get("/api/v1/group-role-assignments?q=Close%20Reviewers")).json()) as {
+    items: { assignment_id: string; group: string; role: string }[];
+  };
+  for (const g of left.items.filter((g) => g.group === "Close Reviewers" && g.role === "config_author")) {
+    const revoked = await request.post(`/api/v1/group-role-assignments/${g.assignment_id}:revoke`, {
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+    });
+    expect(revoked.status(), await revoked.text()).toBe(200);
+  }
+
+  await signIn(page, "dave");
+  await page.goto("/admin/access");
+  await expect(page.getByRole("heading", { level: 2, name: "Roles granted to groups" })).toBeVisible();
+  await page.getByRole("button", { name: "Grant a role to a group" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Group", { exact: true }).fill("Close Reviewers");
+  await dialog.getByLabel("Role").selectOption("config_author"); // reads and drafts configurations, not journals
+  await dialog.getByRole("combobox", { name: "Where" }).fill("GLOBAL");
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Grant a role" }).click();
+  await expect(dialog).toBeHidden();
+  const granted = page
+    .getByRole("row")
+    .filter({ hasText: "Close Reviewers" })
+    .filter({ hasText: "config_author" });
+  await expect(granted).toHaveCount(1);
+
+  await signIn(page, "carol"); // her groups are read with her sign-in's token
+  await page.goto("/");
+  const access = page.getByRole("table", { name: "Your access" });
+  await expect(access.getByRole("row").filter({ hasText: "config_author" })).toContainText("Through Close Reviewers");
+  await expectAccessible(page);
+  await page.goto("/admin/configurations?kind=journal-templates");
+  await expect(page.getByRole("heading", { level: 1, name: "Configurations" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "New configuration" })).toBeVisible(); // acting with the role
+
+  await signIn(page, "dave");
+  await page.goto("/admin/access");
+  await granted.getByRole("button", { name: /Revoke/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
+  await expect(granted).toHaveCount(0);
+
+  await signIn(page, "carol");
+  await page.goto("/");
+  await expect(page.getByText("You hold no role yet.", { exact: false })).toBeVisible(); // gone at her next request
 });
 
 test("an administrator opens an access review, and US01's controller keeps a colleague's role, never their own", async ({

@@ -92,6 +92,13 @@ CHECKS: Final[Mapping[str, tuple[str, object]]] = {
         "OR has_table_privilege(:r, 'close.audit_events', 'DELETE')",
         False,
     ),
+    "app role can't delete group grants or write who holds a role": (  # Stage 13a (migration 0019)
+        "SELECT has_table_privilege(:r, 'close.group_role_assignments', 'DELETE') "
+        "OR has_table_privilege(:r, 'close.group_role_assignments', 'TRUNCATE') "
+        "OR has_table_privilege(:r, 'close.effective_roles', 'INSERT') "
+        "OR has_table_privilege(:r, 'close.effective_roles', 'UPDATE')",
+        False,
+    ),
     "close_migrator owns every table in close": (
         "SELECT count(*) = 0 FROM pg_tables WHERE schemaname = 'close' AND tableowner <> 'close_migrator'",
         True,
@@ -280,7 +287,9 @@ def main(argv: Sequence[str]) -> int:
         check_run["journaling_check"] = settle_journaling_check(
             engine, workspace, uuid.UUID(hex=args.settle_journaling_check), args.job_run
         )
-    report = {"checks": results, "ok": all(results.values()), **check_run}
+    with engine.connect() as conn:  # Stage 13a: people whose groups the app has read with their own tokens
+        read = conn.execute(text("SELECT count(*) FROM close.group_memberships")).scalar_one()
+    report = {"checks": results, "ok": all(results.values()), "memberships_read": int(read), **check_run}
     sys.stdout.write(RESULT_PREFIX + json.dumps(report, sort_keys=True) + "\n")
     sys.stdout.flush()
     return 0 if all(results.values()) else 1

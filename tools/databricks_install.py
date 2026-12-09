@@ -620,7 +620,10 @@ def _update_app(w: Any, names: Names, *, app: Any, ids: dict[str, int], warehous
         *dev.read_path_resources(names.scope, names.catalog, warehouse_id),
     ]
     compute = app_compute(app, sizing, ComputeSize)
-    w.apps.update(names.app, App(name=names.app, description=app.description, resources=resources, **compute))
+    w.apps.update(
+        names.app,
+        App(name=names.app, description=app.description, resources=resources, **compute, **dev.user_authorization()),
+    )
 
 
 def app_compute(app: Any, sizing: Sizing, sizes: Any) -> dict[str, Any]:

@@ -4,6 +4,7 @@ import type {
   AccessReview,
   AccessReviewSummary,
   Found,
+  GroupAssignment,
   PiiErasure,
   Revealed,
   Assignment,
@@ -328,6 +329,26 @@ export const governanceApi = {
     data(request<AccessReview>(`/api/v1/access-reviews/${reviewId}`, { query: { ...query }, signal })),
   openReview: (body: { scopes: string[]; due_on: string }, key: string) =>
     data(request<AccessReview>("/api/v1/access-reviews", { method: "POST", body, idempotencyKey: key })),
+  // Stage 13a: roles granted to groups, and their items in a review.
+  groupAssignments: (query: { q?: string | undefined; cursor?: string | undefined }, signal?: AbortSignal) =>
+    data(request<Page<GroupAssignment>>("/api/v1/group-role-assignments", { query: { ...query }, signal })),
+  grantGroup: (body: { group: string; role: string; scope: string }, key: string) =>
+    data(request<GroupAssignment>("/api/v1/group-role-assignments", { method: "POST", body, idempotencyKey: key })),
+  revokeGroup: (assignmentId: string, key: string) =>
+    data(
+      request<GroupAssignment>(`/api/v1/group-role-assignments/${assignmentId}:revoke`, {
+        method: "POST",
+        idempotencyKey: key,
+      }),
+    ),
+  decideGroupItem: (reviewId: string, assignmentId: string, body: { decision: string; reason?: string }, key: string) =>
+    data(
+      request<AccessReview>(`/api/v1/access-reviews/${reviewId}/group-items/${assignmentId}:decide`, {
+        method: "POST",
+        body,
+        idempotencyKey: key,
+      }),
+    ),
   decideReview: (reviewId: string, assignmentId: string, body: { decision: string; reason?: string }, key: string) =>
     data(
       request<AccessReview>(`/api/v1/access-reviews/${reviewId}/items/${assignmentId}:decide`, {

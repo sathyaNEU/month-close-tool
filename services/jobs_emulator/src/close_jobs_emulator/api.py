@@ -228,9 +228,37 @@ def create_app(state: EmulatorState) -> FastAPI:
     return app
 
 
+# Stage 13a: the dev users' identities as the workspace's identity endpoint gives them, for the token the dev proxy
+# forwards for each (``dev-token-<user>``): their email and their groups. Sample people (rule 14).
+DEV_PEOPLE: dict[str, tuple[str, tuple[str, ...]]] = {
+    "alice": ("alice@example.com", ("Finance US",)),
+    "bob": ("bob@example.com", ("Finance EU",)),
+    "carol": ("carol@example.com", ("Close Reviewers",)),
+    "dave": ("dave@example.com", ("Platform Admins",)),
+    "erin": ("erin@example.com", ("Approvers US",)),
+    "erp": ("erp@example.com", ()),
+}
+DEV_TOKEN_PREFIX = "dev-token-"  # noqa: S105 (a prefix the dev proxy's stand-in tokens start with, not a secret)
+
+
 def _identity_routes(state: EmulatorState) -> APIRouter:
-    """Health, the SDK's host-metadata probe and the OIDC endpoints for M2M OAuth."""
+    """Health, the SDK's host-metadata probe, the OIDC endpoints for M2M OAuth, and (Stage 13a) the current user's
+    identity with their groups, for a dev user's forwarded token."""
     router = APIRouter()
+
+    @router.get("/api/2.0/preview/scim/v2/Me")
+    def me(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        token = (authorization or "").removeprefix("Bearer ").strip()
+        user = token.removeprefix(DEV_TOKEN_PREFIX) if token.startswith(DEV_TOKEN_PREFIX) else ""
+        if user not in DEV_PEOPLE:
+            raise ApiError(401, "UNAUTHENTICATED", "not a dev user's token")
+        email, groups = DEV_PEOPLE[user]
+        return {
+            "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+            "id": str(1000 + sorted(DEV_PEOPLE).index(user)),
+            "userName": email,
+            "groups": [{"display": g, "value": f"g-{g.lower().replace(' ', '-')}"} for g in groups],
+        }
 
     @router.get("/healthz")
     def healthz() -> dict[str, str]:

@@ -43,7 +43,7 @@ _LATEST: Final = text(
 _OTHERS_ACTIVE: Final = text(
     "SELECT config_id FROM config_versions WHERE kind = :k AND status = 'active' AND config_id <> :c"
 )
-_ROLES: Final = text("SELECT role FROM role_assignments WHERE user_id = :u AND scope = :e AND revoked_at IS NULL")
+_ROLES: Final = text("SELECT role FROM effective_roles WHERE user_id = :u AND scope = :e")  # Stage 13a: groups too
 
 
 def _invalid(issues: list[dict[str, str]]) -> Problem:

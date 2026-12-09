@@ -147,10 +147,7 @@ def save_checks(tx: Connection, model: BaseModel) -> None:
 
 def _holds_preparer(tx: Connection, user_id: str, entity_id: str) -> bool:
     found = tx.execute(
-        text(
-            "SELECT 1 FROM role_assignments WHERE user_id = :u AND role = 'journal_preparer' AND scope = :e "
-            "AND revoked_at IS NULL"
-        ),
+        text("SELECT 1 FROM effective_roles WHERE user_id = :u AND role = 'journal_preparer' AND scope = :e"),
         {"u": user_id, "e": entity_id},
     ).first()
     return found is not None

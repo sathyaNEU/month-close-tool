@@ -44,7 +44,38 @@ _DECIDE: Final = text(
     "UPDATE access_review_items SET decision = :d, reason = :why, decided_by = :by, decided_at = clock_timestamp(), "
     "row_version = row_version + 1 WHERE review_id = :id AND assignment_id = :a RETURNING *"
 )
-_UNDECIDED: Final = text("SELECT count(*) FROM access_review_items WHERE review_id = :id AND decision IS NULL")
+_UNDECIDED: Final = text(
+    "SELECT (SELECT count(*) FROM access_review_items WHERE review_id = :id AND decision IS NULL) "
+    "+ (SELECT count(*) FROM access_review_group_items WHERE review_id = :id AND decision IS NULL)"
+)
+# Stage 13a: the grants to groups in the review's scopes, an item each (a group's grants are few, so they come whole)
+_GROUP_ITEMS_FROM_GRANTS: Final = text(
+    "INSERT INTO access_review_group_items (review_id, assignment_id, group_name, role, scope, granted_by, granted_at) "
+    "SELECT :id, assignment_id, group_name, role, scope, granted_by, granted_at FROM group_role_assignments "
+    "WHERE revoked_at IS NULL AND scope = ANY (:scopes)"
+)
+_GROUP_COUNT: Final = text("UPDATE access_reviews SET group_items = :n WHERE review_id = :id")
+_GROUP_ITEMS: Final = text(
+    "SELECT i.*, (SELECT count(*) FROM group_memberships m WHERE m.groups @> ARRAY[i.group_name] "
+    "AND m.read_at > clock_timestamp() - interval '24 hours') AS members_known "
+    "FROM access_review_group_items i WHERE i.review_id = :id ORDER BY i.scope, i.group_name, i.role"
+)
+_GROUP_ITEM_LOCKED: Final = text(
+    "SELECT * FROM access_review_group_items WHERE review_id = :id AND assignment_id = :a FOR UPDATE"
+)
+_GROUP_DECIDE: Final = text(
+    "UPDATE access_review_group_items SET decision = :d, reason = :why, decided_by = :by, "
+    "decided_at = clock_timestamp(), row_version = row_version + 1 WHERE review_id = :id AND assignment_id = :a "
+    "RETURNING *"
+)
+_GROUP_TO_REVOKE: Final = text(
+    "SELECT * FROM access_review_group_items WHERE review_id = :id AND decision = 'revoke' "
+    "ORDER BY scope, group_name, role"
+)
+_GROUP_REVOKE: Final = text(
+    "UPDATE group_role_assignments SET revoked_by = :by, revoked_at = clock_timestamp() "
+    "WHERE assignment_id = :a AND revoked_at IS NULL RETURNING assignment_id"
+)
 _TO_REVOKE: Final = text(
     "SELECT * FROM access_review_items WHERE review_id = :id AND decision = 'revoke' ORDER BY scope, user_id, role"
 )
@@ -79,6 +110,8 @@ def open_review(
     tx.execute(_INSERT, {"id": review_id, "scopes": ordered, "due": due_on, "by": p.user_id})
     items = tx.execute(_ITEMS_FROM_ASSIGNMENTS, {"id": review_id, "scopes": ordered}).rowcount
     tx.execute(_COUNT, {"id": review_id, "n": items})
+    group_items = tx.execute(_GROUP_ITEMS_FROM_GRANTS, {"id": review_id, "scopes": ordered}).rowcount
+    tx.execute(_GROUP_COUNT, {"id": review_id, "n": group_items})
     audit.append(
         tx,
         audit.Event(
@@ -86,7 +119,7 @@ def open_review(
             "access_review.open",
             entity_ids=_entities(ordered),
             target=f"access_review:{review_id}",
-            payload={"scopes": ordered, "due_on": due_on.isoformat(), "items": items},
+            payload={"scopes": ordered, "due_on": due_on.isoformat(), "items": items, "group_items": group_items},
         ),
         request_id,
     )
@@ -98,6 +131,22 @@ def may_decide(p: Principal, item: RowMapping) -> bool:
     return item["user_id"] != p.user_id and holds(p.assignments, Action.ACCESS_REVIEW, str(item["scope"]))
 
 
+def may_decide_group(p: Principal, item: RowMapping) -> bool:
+    """Stage 13a: access.review in the item's scope, the caller's own groups known, and not one of them: a member
+    deciding their group's grant would be deciding their own access."""
+    return (
+        p.groups_known
+        and item["group_name"] not in p.groups
+        and holds(p.assignments, Action.ACCESS_REVIEW, str(item["scope"]))
+    )
+
+
+def group_items(tx: Connection, review_id: uuid.UUID, p: Principal) -> list[RowMapping]:
+    """The review's group items the caller sees (the same scopes as a person's items), with their known members."""
+    scopes = visible_scopes(p)
+    return [i for i in tx.execute(_GROUP_ITEMS, {"id": review_id}).mappings() if scopes is None or i["scope"] in scopes]
+
+
 def _plain(value: Any) -> Any:
     if isinstance(value, uuid.UUID):
         return str(value)
@@ -105,8 +154,9 @@ def _plain(value: Any) -> Any:
 
 
 def summary_json(review: RowMapping) -> dict[str, Any]:
-    out = {k: _plain(v) for k, v in review.items() if k != "items"}
-    return out | {"scopes": list(review["scopes"]), "item_count": review["items"]}
+    out = {k: _plain(v) for k, v in review.items() if k not in ("items", "group_items")}
+    counts = {"item_count": review["items"], "group_item_count": review["group_items"]}  # Stage 13a: group grants
+    return out | {"scopes": list(review["scopes"])} | counts
 
 
 def visible(p: Principal, item: RowMapping) -> bool:
@@ -126,17 +176,34 @@ def visible_scopes(p: Principal) -> list[str] | None:
 
 
 def review_json(
-    review: RowMapping, items: Sequence[RowMapping], p: Principal, undecided: int, next_cursor: str | None = None
+    review: RowMapping,
+    items: Sequence[RowMapping],
+    p: Principal,
+    undecided: int,
+    *,
+    next_cursor: str | None = None,
+    groups: Sequence[RowMapping] = (),
 ) -> dict[str, Any]:
-    """A review with a page of the items the caller sees; ``undecided`` counts all of the review's items."""
+    """A review with a page of the items the caller sees, and its group items; ``undecided`` counts all of the
+    review's items, a person's and a group's."""
+    is_open = review["status"] == "open"
     return summary_json(review) | {
         "undecided": undecided,
         "items": [
-            {**{k: _plain(v) for k, v in i.items()}, "may_decide": review["status"] == "open" and may_decide(p, i)}
+            {**{k: _plain(v) for k, v in i.items()}, "may_decide": is_open and may_decide(p, i)}
             for i in items
             if visible(p, i)
         ],
         "next_cursor": next_cursor,
+        "group_items": [
+            {
+                **{k: _plain(v) for k, v in i.items() if k not in ("group_name", "members_known")},
+                "group": i["group_name"],
+                "members_known": int(i["members_known"]),
+                "may_decide": is_open and may_decide_group(p, i),
+            }
+            for i in groups
+        ],
     }
 
 
@@ -218,6 +285,60 @@ def decide(
     return row
 
 
+def decide_group(
+    tx: Connection,
+    review_id: uuid.UUID,
+    assignment_id: uuid.UUID,
+    decision: str,
+    reason: str | None,
+    *,
+    p: Principal,
+    request_id: str | None,
+) -> RowMapping:
+    """Stage 13a: keep a group's grant, or mark it for revocation with a reason, while the review is open."""
+    review = tx.execute(_REVIEW_LOCKED, {"id": review_id}).mappings().first()
+    if review is None:
+        raise Problem(404, "No such access review", str(review_id))
+    item = tx.execute(_GROUP_ITEM_LOCKED, {"id": review_id, "a": assignment_id}).mappings().first()
+    if item is None:
+        raise Problem(404, "No such group item in the review", str(assignment_id))
+    target = f"access:group:{item['group_name']}:{item['role']}:{item['scope']}"
+    if not holds(p.assignments, Action.ACCESS_REVIEW, str(item["scope"])):
+        raise Denied(p.user_id, Action.ACCESS_REVIEW.value, target=target)
+    if not p.groups_known:
+        raise Problem(
+            409,
+            "Your groups aren't known",
+            "a group's grant can be decided only by someone whose own groups the app has read (user authorization)",
+            kind="conflict",
+        )
+    if item["group_name"] in p.groups:
+        raise Denied(
+            p.user_id, Action.ACCESS_REVIEW.value, target=target, sod="nobody reviews their own group's access"
+        )
+    if review["status"] != "open":
+        raise Problem(409, "The access review is closed", str(review_id), kind="conflict")
+    why = (reason or "").strip() or None
+    if decision == "revoke" and why is None:
+        raise Problem(422, "A revocation needs a reason", "say why the access should go")
+    if why is not None and len(why) > MAX_REASON:
+        raise Problem(422, "The reason is too long", f"at most {MAX_REASON} characters")
+    params = {"id": review_id, "a": assignment_id, "d": decision, "why": why, "by": p.user_id}
+    row = tx.execute(_GROUP_DECIDE, params).mappings().one()
+    audit.append(
+        tx,
+        audit.Event(
+            p.user_id,
+            f"access_review.{decision}",
+            entity_ids=_entities([str(item["scope"])]),
+            target=target,
+            payload={"review_id": str(review_id), "reason": why},
+        ),
+        request_id,
+    )
+    return row
+
+
 def close_review(tx: Connection, review_id: uuid.UUID, *, p: Principal, request_id: str | None) -> RowMapping:
     """Close a fully decided review, revoking what its reviewers marked, each as decided."""
     _require_admin(p, f"access_review:{review_id}")
@@ -247,6 +368,21 @@ def close_review(tx: Connection, review_id: uuid.UUID, *, p: Principal, request_
             ),
             request_id,
         )
+    for item in tx.execute(_GROUP_TO_REVOKE, {"id": review_id}).mappings().all():  # Stage 13a
+        if tx.execute(_GROUP_REVOKE, {"a": item["assignment_id"], "by": item["decided_by"]}).first() is None:
+            continue  # revoked since the review opened
+        revoked += 1
+        audit.append(
+            tx,
+            audit.Event(
+                str(item["decided_by"]),
+                "access.revoke_group",
+                entity_ids=_entities([str(item["scope"])]),
+                target=f"access:group:{item['group_name']}:{item['role']}:{item['scope']}",
+                payload={"review_id": str(review_id), "reason": item["reason"]},
+            ),
+            request_id,
+        )
     closed = tx.execute(_CLOSE, {"id": review_id, "by": p.user_id, "n": revoked}).mappings().one()
     audit.append(
         tx,
@@ -255,7 +391,7 @@ def close_review(tx: Connection, review_id: uuid.UUID, *, p: Principal, request_
             "access_review.close",
             entity_ids=_entities(list(review["scopes"])),
             target=f"access_review:{review_id}",
-            payload={"items": review["items"], "revoked": revoked},
+            payload={"items": review["items"], "group_items": review["group_items"], "revoked": revoked},
         ),
         request_id,
     )

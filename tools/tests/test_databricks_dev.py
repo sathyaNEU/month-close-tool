@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 import yaml
 
@@ -17,6 +18,7 @@ from tools.databricks_dev import (
     RESULT_PREFIX,
     WAREHOUSE_RESOURCE,
     engine_jobs,
+    identity_checks,
     job_dependencies,
     job_result,
     migrate_parameters,
@@ -26,6 +28,7 @@ from tools.databricks_dev import (
     serverless_job,
     setup_result,
     table_resource,
+    user_authorization,
 )
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "services" / "app" / "app.databricks.yaml"
@@ -182,3 +185,55 @@ def test_the_app_may_use_its_warehouse_read_its_key_and_select_the_tables_it_ser
     assert "close_dev.ref.fx_rates" in {t.securable_full_name for t in tables}
     assert table_resource(READ_TABLES[0]).startswith("table-")
     assert len(by_name) == len(resources)  # every resource name is its own
+
+
+class _Api:
+    def __init__(self, answer: object) -> None:
+        self.answer = answer
+        self.asked: list[tuple[str, str]] = []
+
+    def do(self, method: str, path: str) -> object:
+        self.asked.append((method, path))
+        return self.answer
+
+
+class _Workspace:
+    """The two calls the identity checks make: the identity endpoint's raw answer, and who is running this."""
+
+    def __init__(self, answer: object, me: str = "dev@example.com") -> None:
+        self.api_client = _Api(answer)
+        self.current_user = SimpleNamespace(me=lambda: SimpleNamespace(user_name=me))
+
+
+def _app(scopes: list[str] | None, forward: bool | None = True) -> SimpleNamespace:
+    return SimpleNamespace(effective_user_api_scopes=scopes, user_api_scopes=None, forward_user_access_token=forward)
+
+
+def test_every_create_and_update_of_the_app_turns_on_user_authorization_with_its_default_scopes() -> None:
+    """Stage 13a: the proxy forwards each person's token, which reads their own identity and nothing else."""
+    assert user_authorization() == {
+        "user_api_scopes": ["iam.access-control:read", "iam.current-user:read"],
+        "forward_user_access_token": True,
+    }
+    source = Path("tools/databricks_dev.py").read_text(encoding="utf-8")
+    calls = source.count("w.apps.update(") + source.count("w.apps.create_and_wait(")
+    assert calls == source.count("**user_authorization()") == 4
+    assert "**dev.user_authorization()" in Path("tools/databricks_install.py").read_text(encoding="utf-8")
+
+
+def test_verify_checks_the_token_is_forwarded_and_the_identity_endpoint_gives_groups() -> None:
+    me = {"userName": "Dev@Example.com", "groups": [{"display": "admins"}, {"display": "Finance US"}]}
+    scopes = ["iam.access-control:read", "iam.current-user:read"]
+    w = _Workspace(me)
+    assert identity_checks(w, _app(scopes)) == {
+        "user authorization forwards each person's token, with its default scopes": True,
+        "the identity endpoint gives a person's groups as the app reads them": True,
+    }
+    assert w.api_client.asked == [("GET", "/api/2.0/preview/scim/v2/Me")]
+    off = identity_checks(_Workspace(me), _app(scopes, forward=False))
+    assert off["user authorization forwards each person's token, with its default scopes"] is False
+    narrow = identity_checks(_Workspace(me), _app(["iam.current-user:read"]))
+    assert narrow["user authorization forwards each person's token, with its default scopes"] is False
+    for answer, who in (({"groups": []}, "dev@example.com"), (me, "someone@example.com"), ({**me, "groups": []}, "")):
+        found = identity_checks(_Workspace(answer, who), _app(scopes))
+        assert found["the identity endpoint gives a person's groups as the app reads them"] is False

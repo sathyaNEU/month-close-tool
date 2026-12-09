@@ -30,6 +30,7 @@ TABLES = {
     "access_reviews",  # Stage 11a
     "access_review_items",
     "pii_erasures",  # Stage 11d
+    "group_role_assignments", "group_memberships", "access_review_group_items",  # Stage 13a
 }  # fmt: skip
 
 

@@ -558,6 +558,28 @@ export function useAccessChanges() {
   return { grant, revoke };
 }
 
+/** Stage 13a: roles granted to groups, found on the server by a part of a group's name, a role or a scope. */
+export const useGroupAssignments = (query: { q?: string; cursor?: string } = {}) =>
+  useQuery({
+    queryKey: ["group-assignments", query.q ?? "", query.cursor ?? ""],
+    queryFn: ({ signal }) => governanceApi.groupAssignments(query, signal),
+    placeholderData: (previous) => previous, // keep the last page on screen while the next one loads
+  });
+
+export function useGroupChanges() {
+  const client = useQueryClient();
+  const refresh = () => void client.invalidateQueries({ queryKey: ["group-assignments"] });
+  const grant = useMutation({
+    mutationFn: (body: { group: string; role: string; scope: string }) => governanceApi.grantGroup(body, newId()),
+    onSuccess: refresh,
+  });
+  const revoke = useMutation({
+    mutationFn: (assignmentId: string) => governanceApi.revokeGroup(assignmentId, newId()),
+    onSuccess: refresh,
+  });
+  return { grant, revoke };
+}
+
 export const useAccessReviews = () =>
   useQuery({ queryKey: ["access-reviews"], queryFn: ({ signal }) => governanceApi.accessReviews(signal) });
 
@@ -591,11 +613,22 @@ export function useAccessReviewChanges() {
       ),
     onSuccess: refresh,
   });
+  // Stage 13a: a group's grant under review
+  const decideGroup = useMutation({
+    mutationFn: (v: { reviewId: string; assignmentId: string; decision: string; reason?: string }) =>
+      governanceApi.decideGroupItem(
+        v.reviewId,
+        v.assignmentId,
+        { decision: v.decision, ...(v.reason === undefined ? {} : { reason: v.reason }) },
+        newId(),
+      ),
+    onSuccess: refresh,
+  });
   const close = useMutation({
     mutationFn: (reviewId: string) => governanceApi.closeReview(reviewId, newId()),
     onSuccess: refresh,
   });
-  return { open, decide, close };
+  return { open, decide, decideGroup, close };
 }
 
 /** Stage 11d: reveal and search hold their answers only while the page shows them (gcTime 0): never in a cache. */

@@ -20,6 +20,7 @@ from close_app.routers import (
     configs,
     delegations,
     governance,
+    groups,
     health,
     journals,
     ledger,
@@ -64,6 +65,7 @@ def create_app(settings: Settings | None = None, *, context: AppContext | None =
     app.include_router(smoke.router)
     app.include_router(configs.router)
     app.include_router(governance.router)
+    app.include_router(groups.router)  # Stage 13a
     app.include_router(journals.router)
     app.include_router(periods.router)
     app.include_router(delegations.router)

@@ -23,7 +23,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 
 import { useAccessReview, useAccessReviewChanges, useAccessReviews } from "../../api/queries";
-import type { AccessReview, AccessReviewItem } from "../../api/types";
+import type { AccessReview, AccessReviewGroupItem, AccessReviewItem } from "../../api/types";
 import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
 import { Pager, usePager, type PagerState } from "../../components/Pager";
@@ -209,6 +209,7 @@ export function AccessReviewPage() {
       />
       <Items review={r} />
       <ReviewPager pager={pager} review={review.data} busy={review.isPlaceholderData} />
+      <GroupItems review={r} />
     </>
   );
 }
@@ -339,6 +340,138 @@ function Revoke({ review, item, onDone }: { review: AccessReview; item: AccessRe
         }}
       />
       {decide.error !== null && <ProblemNotice error={decide.error} lowContrast />}
+    </Modal>
+  );
+}
+
+/** Stage 13a: the review's roles granted to groups: kept or revoked as a person's are, by a reviewer of the scope who
+ * isn't in the group. */
+export function GroupItems({ review }: { review: AccessReview }) {
+  const { decideGroup } = useAccessReviewChanges();
+  const [revoking, setRevoking] = useState<AccessReviewGroupItem | null>(null);
+  if (review.group_items.length === 0) return null;
+  return (
+    <section className="journal-section" aria-labelledby="review-group-items">
+      <h2 id="review-group-items" className="section-title">
+        {t("reviews.groupItems")}
+      </h2>
+      <p className="muted">{t("reviews.groupItems.intro")}</p>
+      <TableContainer>
+        <Table size="md" aria-label={t("reviews.groupItems")}>
+          <TableHead>
+            <TableRow>
+              <TableHeader>{t("groups.col.group")}</TableHeader>
+              <TableHeader>{t("access.col.role")}</TableHeader>
+              <TableHeader>{t("access.col.scope")}</TableHeader>
+              <TableHeader className="cell-number">{t("groups.col.members")}</TableHeader>
+              <TableHeader>{t("reviews.col.decision")}</TableHeader>
+              <TableHeader>{t("reviews.col.actions")}</TableHeader>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {review.group_items.map((item) => (
+              <TableRow key={item.assignment_id}>
+                <TableCell>{item.group}</TableCell>
+                <TableCell>{item.role}</TableCell>
+                <TableCell>{item.scope}</TableCell>
+                <TableCell className="cell-number">{item.members_known}</TableCell>
+                <TableCell>
+                  {item.decision === null ? (
+                    <Tag type="warm-gray">{t("reviews.undecided")}</Tag>
+                  ) : (
+                    <>
+                      <Tag type={item.decision === "keep" ? "green" : "red"}>
+                        {item.decision === "keep" ? t("reviews.decision.keep") : t("reviews.decision.revoke")}
+                      </Tag>
+                      <span className="secondary-text">
+                        {" "}
+                        <PersonName id={item.decided_by} />
+                        {item.reason !== null && `: ${item.reason}`}
+                      </span>
+                    </>
+                  )}
+                </TableCell>
+                <TableCell>
+                  {item.may_decide && (
+                    <div className="row-actions">
+                      <Button
+                        kind="tertiary"
+                        size="sm"
+                        disabled={decideGroup.isPending}
+                        onClick={() => {
+                          decideGroup.mutate({
+                            reviewId: review.review_id,
+                            assignmentId: item.assignment_id,
+                            decision: "keep",
+                          });
+                        }}
+                      >
+                        {t("reviews.keep")}
+                        <span className="cds--visually-hidden"> {`${item.group} ${item.role} ${item.scope}`}</span>
+                      </Button>
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        disabled={decideGroup.isPending}
+                        onClick={() => {
+                          setRevoking(item);
+                        }}
+                      >
+                        {t("reviews.revoke")}
+                        <span className="cds--visually-hidden"> {`${item.group} ${item.role} ${item.scope}`}</span>
+                      </Button>
+                    </div>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      {decideGroup.error !== null && <ProblemNotice error={decideGroup.error} lowContrast />}
+      {revoking !== null && (
+        <RevokeGroup
+          review={review}
+          item={revoking}
+          onDone={() => {
+            setRevoking(null);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function RevokeGroup({ review, item, onDone }: { review: AccessReview; item: AccessReviewGroupItem; onDone: () => void }) {
+  const { decideGroup } = useAccessReviewChanges();
+  const [reason, setReason] = useState("");
+  return (
+    <Modal
+      open
+      danger
+      modalHeading={t("reviews.revokeTitle", { role: item.role, scope: item.scope })}
+      primaryButtonText={t("reviews.revoke")}
+      secondaryButtonText={t("journal.confirm.back")}
+      primaryButtonDisabled={reason.trim() === "" || decideGroup.isPending}
+      onRequestClose={onDone}
+      onRequestSubmit={() => {
+        decideGroup.mutate(
+          { reviewId: review.review_id, assignmentId: item.assignment_id, decision: "revoke", reason: reason.trim() },
+          { onSuccess: onDone },
+        );
+      }}
+    >
+      <p>{item.group}</p>
+      <TextArea
+        id="revoke-group-reason"
+        labelText={t("reviews.reason")}
+        helperText={t("reviews.reasonHelp")}
+        value={reason}
+        onChange={(e) => {
+          setReason(e.target.value);
+        }}
+      />
+      {decideGroup.error !== null && <ProblemNotice error={decideGroup.error} lowContrast />}
     </Modal>
   );
 }

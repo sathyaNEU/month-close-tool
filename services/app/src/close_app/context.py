@@ -18,6 +18,7 @@ from sqlalchemy import Engine, text
 from close_app import housekeeping, idempotency, pii
 from close_app.close import checklists as close_checklists
 from close_app.close import supporting as close_supporting
+from close_app.groups import DatabricksGroups, GroupSource, Memberships
 from close_app.journals import posting as journal_posting
 from close_app.journals import tasks as journal_tasks
 from close_app.ledger import journaling as ledger_journaling
@@ -47,7 +48,7 @@ from close_platform.query.writers import DataFrameHistory, HistoryReader
 from close_platform.runs import Attempt, Run
 from close_platform.scheduler import PeriodicTask, Scheduler
 
-SCHEMA_HEAD = "0018"  # must equal the Alembic head; asserted by tests/test_migrations.py
+SCHEMA_HEAD = "0019"  # must equal the Alembic head; asserted by tests/test_migrations.py
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 CREDENTIAL_REFRESH_S: Final = 60  # each instance checks its Lakebase token this often; it renews 10 min before expiry
 
@@ -160,6 +161,7 @@ class AppContext:
     calendars: CalendarLookup | None = None  # Stage 8b: the narrow business-calendar lookup, over the same pool
     history: HistoryReader | None = None  # Stage 11a: the engine's tables' commit history, for the writer check
     vault: VaultLookup | None = None  # Stage 11d: the narrow vault lookup, for pii.read only
+    memberships: Memberships | None = None  # Stage 13a: people's groups, read with their own tokens
     readiness: list[tuple[str, ReadinessCheck]] = field(default_factory=list)
     credentials: PgCredentialProvider | None = None  # renewed on every instance, whatever the scheduler does
     _stop: threading.Event = field(default_factory=threading.Event)
@@ -318,6 +320,15 @@ def warehouse_read_path(settings: Settings) -> ReadPath:
     return engine, rates, calendars, WarehouseHistory(warehouse, resolver), vault, check
 
 
+def _workspace_groups(settings: Settings) -> GroupSource | None:
+    """Stage 13a: the workspace's identity endpoint for the current user, on the host the app's Databricks client
+    uses (the Jobs API emulator locally); None without one, so people hold only their own grants."""
+    host = os.environ.get("DATABRICKS_HOST", "").strip()
+    if not host or not settings.groups_enabled:
+        return None
+    return DatabricksGroups(host if "://" in host else f"https://{host}", timeout_s=settings.groups_timeout_s)
+
+
 def build_context(
     settings: Settings,
     *,
@@ -328,6 +339,7 @@ def build_context(
     calendars: CalendarLookup | None = None,
     history: HistoryReader | None = None,
     vault: VaultLookup | None = None,
+    groups: GroupSource | None = None,
 ) -> AppContext:
     credentials = None
     if engine is None:
@@ -380,6 +392,9 @@ def build_context(
         calendars,
         history=history,
         vault=vault,
+        memberships=Memberships(
+            engine, groups or _workspace_groups(settings), ttl_s=settings.groups_ttl_s, stale_s=settings.groups_stale_s
+        ),
         credentials=credentials,
     )
 

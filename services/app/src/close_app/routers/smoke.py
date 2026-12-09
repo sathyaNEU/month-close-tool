@@ -56,6 +56,10 @@ def whoami(principal: Caller) -> dict[str, Any]:
             scope: sorted(a.value for a in Action if holds(principal.assignments, a, scope)) for scope in scopes
         },
         "request_id": request_id_var.get(),
+        "groups": sorted(principal.groups),
+        "groups_known": principal.groups_known,
+        "via_groups": [list(v) for v in principal.via],
+        "own_roles": sorted([role, scope] for role, scope in principal.own),
     }
 
 

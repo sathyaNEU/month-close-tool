@@ -4016,6 +4016,138 @@ def _gate_12a() -> Gate:
 
 GATES["12a"] = _gate_12a()
 
+# ---------------------------------------------------------------------------------------------- Stage 13a
+_IDENTITY_CHECKS: Final = (
+    "user authorization forwards each person's token, with its default scopes",
+    "the identity endpoint gives a person's groups as the app reads them",
+    "app role can't delete group grants or write who holds a role",
+    "schema at 0019",
+)
+
+
+def _dev_identity(r: dict[str, StepResult]) -> tuple[bool, str]:
+    """Gate 13a, item 6: what the dev workspace proves without a person signing in through a browser, and how many
+    people's groups the app has read there with their own tokens (none until someone signs in: the owner's)."""
+    step = r[_DEV_WORKSPACE]
+    lines = [ln for ln in step.output.splitlines() if ln.startswith("CLOSE_DEV_VERIFY ")]
+    if not lines:
+        return False, "no CLOSE_DEV_VERIFY line (is DATABRICKS_HOST set, and the app deployed?)"
+    data = json.loads(lines[-1].split(" ", 1)[1])
+    checks = data.get("checks", {})
+    missing = [name for name in _IDENTITY_CHECKS if not checks.get(name)]
+    read = data.get("memberships_read")
+    seen = "none yet: a person signs in through a browser for that" if not read else f"{read} (read through the app)"
+    detail = (
+        f"{len(_IDENTITY_CHECKS) - len(missing)}/{len(_IDENTITY_CHECKS)} identity checks passed"
+        f"{f' (failed: {missing})' if missing else ''}; people whose groups close-dev has read with their own "
+        f"tokens: {seen}"
+    )
+    return step.ok and not missing, detail
+
+
+def _adr_13a(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0028-roles-granted-to-groups.md"
+    model = (REPO / "docs/security/threat-model.md").read_text(encoding="utf-8")
+    recorded = adr.exists() and "Status: proposed with Stage 13a" in adr.read_text(encoding="utf-8")
+    threats = all(f"| T{n} |" in model for n in range(48, 52))
+    return recorded and threats, (
+        f"ADR-0028 {'records' if recorded else 'does not record'} 13a's decisions; the threat model "
+        f"{'has' if threats else 'lacks'} T48 to T51"
+    )
+
+
+_13A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A group's grant gives its members the role in its scope, and revoking it takes the role away at their next "
+        "request; the authorization matrix holds with every role held through a group, and on the stack",
+        lambda _: _combine(
+            _tests(
+                "app",
+                "test_a_groups_grant_gives_its_members_the_role_in_its_scope_and_revoking_takes_it",
+                "test_authorization_matrix_through_groups",
+                at_least=2,
+            ),
+            _tests("e2e", "test_a_groups_grant_reaches_its_member_until_it_is_revoked"),
+        ),
+    ),
+    (
+        "Separation of duties counts roles held through groups: nobody approves their own journal with a group's "
+        "role, grants a role to a group they are in, or grants one while their own groups are unknown",
+        lambda _: _combine(
+            _tests(
+                "app",
+                "test_separation_of_duties_counts_roles_held_through_groups",
+                "test_nobody_grants_a_role_to_their_own_group_or_without_known_groups",
+                at_least=2,
+            ),
+            _tests("e2e", "test_nobody_grants_a_role_to_their_own_group"),
+        ),
+    ),
+    (
+        "The cache fails closed: a person's groups are read again after their time, a failed read stands only so "
+        "long (never past the database's day), a token naming someone else gives none, and without a token a person "
+        "holds only their own grants; the stack reads them with the proxy's token from the emulator",
+        lambda _: _combine(
+            _tests(
+                "app",
+                "test_groups_are_read_again_after_their_time_and_a_failed_read_stands_only_so_long",
+                "test_without_a_token_a_person_holds_only_their_own_grants",
+                "test_group_windows_stay_within_what_the_database_counts",
+                at_least=7,
+            ),
+            _tests("e2e", "test_a_persons_groups_are_read_with_their_token"),
+            _tests("emulator", "test_the_identity_endpoint_gives_a_dev_users_groups_for_their_token"),
+        ),
+    ),
+    (
+        "Reminders and approvers find people who hold a role through a group",
+        lambda _: _tests("app", "test_reminders_find_people_who_hold_a_role_through_a_group"),
+    ),
+    (
+        "Access reviews keep or revoke group grants, with the members the app knows of, and closing a review revokes "
+        "what it marked; the new writes replay exactly",
+        lambda _: _combine(
+            _tests("app", "test_an_access_review_keeps_or_revokes_group_grants"),
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+        ),
+    ),
+    (
+        "On the dev workspace: close-dev forwards each person's token with user authorization's default scopes, the "
+        "identity endpoint gives a person's groups as the app reads them, and Lakebase is at 0019 with the group "
+        "grants' rules. A person's groups read through the app need a browser sign-in (the owner's): the detail "
+        "counts them",
+        _dev_identity,
+    ),
+    (
+        "In the browser suite: a group granted a role, a member acting with it, the grant revoked; Home shows where "
+        "each of a person's roles comes from",
+        lambda r: _combine(
+            _browser_tests(
+                "an administrator grants a role to a group, a member acts with it, and the grant is revoked"
+            ),
+            _browsers(r, {"chromium": 39, "firefox": 12, "webkit": 12}),
+            _vitest(r, at_least=47),
+        ),
+    ),
+    ("ADR-0028 records 13a's decisions, and the threat model covers groups (T48 to T51)", _adr_13a),
+]
+
+
+def _gate_13a() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (12a): {name}", check)
+        for name, check in GATES["12a"].criteria
+    ]
+    return Gate(
+        number="13a",
+        title="Stage 13a: roles granted to groups",
+        steps=_12a_steps("13a"),
+        criteria=[*_13A_CRITERIA, *regression],
+    )
+
+
+GATES["13a"] = _gate_13a()
+
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""

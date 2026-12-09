@@ -6,6 +6,9 @@ well-behaved proxy would never send: missing, empty, duplicated or comma-joined 
 The principal is keyed on ``X-Forwarded-User`` (stable id); email and name are for display only.
 Access is deny-by-default: a principal holds only the role assignments granted to it (``role_assignments``),
 and sees only the entities it holds a role in (``close_app.authz``).
+
+Stage 13a (ADR-0028): a principal also holds the roles granted to its groups (``group_role_assignments``), the
+groups read with its own forwarded token (``close_app.groups``). Without the token, only its own grants.
 """
 
 from __future__ import annotations
@@ -21,12 +24,14 @@ from sqlalchemy import Engine, text
 
 from close_app.authz import GLOBAL, Assignment
 from close_app.errors import Problem
+from close_app.groups import TOKEN_HEADER
 from close_app.logs import request_id_var
 
 USER_HEADER: Final = "x-forwarded-user"
 EMAIL_HEADER: Final = "x-forwarded-email"
 NAME_HEADER: Final = "x-forwarded-preferred-username"
 VALUE_RE: Final = re.compile(r"^[^\s,;][^,;]{0,254}$")
+TOKEN_RE: Final = re.compile(r"^[A-Za-z0-9._~+/=-]{8,8192}$")  # an OAuth access token: no space, no separator
 
 
 @dataclass(frozen=True)
@@ -35,7 +40,11 @@ class Principal:
     email: str
     display_name: str
     entities: frozenset[str]  # the entities whose data the principal may see
-    assignments: frozenset[Assignment] = frozenset()  # (role, scope)
+    assignments: frozenset[Assignment] = frozenset()  # (role, scope), its own and its groups'
+    groups: frozenset[str] = frozenset()  # Stage 13a: the groups it holds roles through
+    groups_known: bool = False  # whether its groups were read (with its token): empty may then mean none
+    via: tuple[tuple[str, str, str], ...] = ()  # (role, scope, group) for each role held through a group
+    own: frozenset[Assignment] = frozenset()  # (role, scope) granted to it directly, whatever its groups hold
 
 
 def _single(request: Request, name: str, *, required: bool) -> str | None:
@@ -84,8 +93,12 @@ def principal_from_request(request: Request, engine: Engine) -> Principal:
     name = _single(request, NAME_HEADER, required=False)
     if user_id is None or email is None:  # unreachable: both are required above
         raise Problem(401, "Not authenticated")
-    assignments = _assignments(engine, user_id)
-    settings = getattr(getattr(request.app.state, "ctx", None), "settings", None)
+    ctx = getattr(request.app.state, "ctx", None)
+    memberships = getattr(ctx, "memberships", None)
+    read = memberships.of(user_id, email, _token(request)) if memberships is not None else None
+    groups = read or frozenset()
+    assignments, via, own = _assignments(engine, user_id, groups)
+    settings = getattr(ctx, "settings", None)
     admin_email = getattr(settings, "bootstrap_admin_email", None)
     granted = (
         admin_email is not None
@@ -93,10 +106,19 @@ def principal_from_request(request: Request, engine: Engine) -> Principal:
         and bootstrap_admin(engine, user_id, email, admin_email, request_id_var.get())
     )
     if granted:
-        assignments = _assignments(engine, user_id)
+        assignments, via, own = _assignments(engine, user_id, groups)
     entities = frozenset(scope for _, scope in assignments if scope != GLOBAL)
     remember(engine, user_id, email, name or email)
-    return Principal(user_id, email, name or email, entities, assignments)
+    return Principal(user_id, email, name or email, entities, assignments, groups, read is not None, via, own)
+
+
+def _token(request: Request) -> str | None:
+    """The person's own token, forwarded with user authorization (Stage 13a); None without it, or when it isn't one
+    well-formed value (a proxy sends one or none)."""
+    values = request.headers.getlist(TOKEN_HEADER)
+    if len(values) != 1 or not TOKEN_RE.fullmatch(values[0].strip()):
+        return None
+    return values[0].strip()
 
 
 # The people directory (Stage 9a): the latest email and display name the proxy sent for each user id, so the UI can
@@ -124,9 +146,21 @@ def forget_written(engine: Engine) -> None:
     _written.pop(engine, None)
 
 
-def _assignments(engine: Engine, user_id: str) -> frozenset[Assignment]:
+_ASSIGNMENTS: Final = text(
+    "SELECT role, scope, NULL AS via FROM role_assignments WHERE user_id = :u AND revoked_at IS NULL "
+    "UNION ALL SELECT role, scope, group_name FROM group_role_assignments "
+    "WHERE revoked_at IS NULL AND group_name = ANY (CAST(:g AS text[]))"
+)
+
+
+def _assignments(
+    engine: Engine, user_id: str, groups: frozenset[str] = frozenset()
+) -> tuple[frozenset[Assignment], tuple[tuple[str, str, str], ...], frozenset[Assignment]]:
+    """The principal's roles, its own and its groups' (one statement), which came through which group, and which
+    were granted to it directly."""
     with engine.connect() as conn:
-        rows = conn.execute(
-            text("SELECT role, scope FROM role_assignments WHERE user_id = :u AND revoked_at IS NULL"), {"u": user_id}
-        ).all()
-    return frozenset((str(r.role), str(r.scope)) for r in rows)
+        rows = conn.execute(_ASSIGNMENTS, {"u": user_id, "g": sorted(groups)}).all()
+    held = frozenset((str(r.role), str(r.scope)) for r in rows)
+    via = tuple(sorted((str(r.role), str(r.scope), str(r.via)) for r in rows if r.via is not None))
+    own = frozenset((str(r.role), str(r.scope)) for r in rows if r.via is None)
+    return held, via, own

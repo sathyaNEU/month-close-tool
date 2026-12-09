@@ -14,7 +14,7 @@ import {
 import { Link, useNavigate } from "react-router";
 
 import { isApiError } from "../api/problem";
-import type { CloseTask } from "../api/types";
+import type { CloseTask, WhoAmI } from "../api/types";
 import { useChecklist, useJournalCount, useNotifications, usePeriods } from "../api/queries";
 import { currentPeriod, useWorkspace } from "../app/workspace";
 import { Loading, PageHeader, PeriodTag, ProblemNotice } from "../components/common";
@@ -44,9 +44,15 @@ export function Home() {
           <Column sm={4} md={8} lg={16}>
             <Reminders />
           </Column>
+          <Column sm={4} md={8} lg={16}>
+            <YourAccess />
+          </Column>
         </Grid>
       ) : (
-        <Reminders />
+        <>
+          <Reminders />
+          <YourAccess />
+        </>
       )}
     </>
   );
@@ -218,6 +224,63 @@ function Reminders() {
             </li>
           ))}
         </ul>
+      )}
+    </Tile>
+  );
+}
+
+/** Stage 13a: where each of a person's roles comes from: granted to them, through groups they are in, or both. */
+export function accessSources(
+  me: Pick<WhoAmI, "roles" | "own_roles" | "via_groups">,
+): { role: string; scope: string; own: boolean; groups: string[] }[] {
+  const own = new Set(me.own_roles.map(([role, scope]) => `${role} ${scope}`));
+  const through = new Map<string, string[]>();
+  for (const [role, scope, group] of me.via_groups) {
+    const key = `${role} ${scope}`;
+    through.set(key, [...(through.get(key) ?? []), group]);
+  }
+  return me.roles.map(([role, scope]) => {
+    const key = `${role} ${scope}`;
+    return { role, scope, own: own.has(key), groups: [...(through.get(key) ?? [])].sort() };
+  });
+}
+
+/** Stage 13a: the person's roles, and where each comes from. */
+function YourAccess() {
+  const { me } = useWorkspace();
+  const rows = accessSources(me);
+  return (
+    <Tile className="home-panel">
+      <h2 className="section-title">{t("home.access")}</h2>
+      {!me.groups_known && <p className="muted">{t("home.access.groupsUnknown")}</p>}
+      {rows.length === 0 ? (
+        <p className="muted">{t("home.access.none")}</p>
+      ) : (
+        <StructuredListWrapper isCondensed aria-label={t("home.access")}>
+          <StructuredListHead>
+            <StructuredListRow head>
+              <StructuredListCell head>{t("access.col.role")}</StructuredListCell>
+              <StructuredListCell head>{t("access.col.scope")}</StructuredListCell>
+              <StructuredListCell head>{t("home.access.from")}</StructuredListCell>
+            </StructuredListRow>
+          </StructuredListHead>
+          <StructuredListBody>
+            {rows.map(({ role, scope, own, groups }) => (
+              <StructuredListRow key={`${role} ${scope}`}>
+                <StructuredListCell>
+                  <code className="column-name">{role}</code>
+                </StructuredListCell>
+                <StructuredListCell>{scope}</StructuredListCell>
+                <StructuredListCell>
+                  {[
+                    ...(own ? [t("home.access.yours")] : []),
+                    ...groups.map((group) => t("home.access.through", { group })),
+                  ].join("; ")}
+                </StructuredListCell>
+              </StructuredListRow>
+            ))}
+          </StructuredListBody>
+        </StructuredListWrapper>
       )}
     </Tile>
   );

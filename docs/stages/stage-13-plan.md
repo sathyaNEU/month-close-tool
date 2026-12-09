@@ -60,6 +60,13 @@ Every Stage 12a criterion runs as regression, and:
 6. **On the dev workspace:** a signed-in person's groups were read with their token, and a group grant gave them its role (your one sign-in).
 7. **In the browser suite:** a group granted a role, a member acting with it, the grant revoked.
 
+## 13a as built
+
+- **As decided** ([stage-13a-summary.md](stage-13a-summary.md), [ADR-0028](../adr/0028-roles-granted-to-groups.md)), with two additions:
+  - Home shows each person's roles and where each comes from;
+  - every create and update of the app turns on user authorization with its default scopes, and `verify` checks it.
+- **Gate 13a's item 6 is split.** The gate checks what the dev workspace proves without a browser sign-in: the token is forwarded with the default scopes, and the identity endpoint gives a person's groups as the app reads them. It counts the people whose groups the app has read there. Your one sign-in completes it.
+
 ## Needs your decision
 
 1. **13b:** T42, how integrations sign in (a service principal through the Apps proxy, or the app's own client credentials).

@@ -1,5 +1,28 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-09, Stage 13a built; one shared run for twelve gates)
+
+- **Built since the last checkpoint:**
+  - `close-dev` runs 11d's and 12a's code: Lakebase at 0018, the personal-data key's scope, tokenized sample data, the read path checked. The app and the SQL warehouse are stopped.
+  - **13a, roles granted to groups** ([stage-13a-summary.md](stage-13a-summary.md), [ADR-0028](../adr/0028-roles-granted-to-groups.md)):
+    - a person's groups are read with their own forwarded token, and cached, failing closed;
+    - who holds a role counts people's own grants and their groups';
+    - separation of duties and access reviews cover group grants;
+    - Home shows where each role comes from.
+- **The shared run** covers every gate not yet run: `make gates GATES="9c 8c1 8c2 10b 10c 10d 11a 11b 11c 11d 12a 13a"`.
+  - Gate 13a holds every other gate's steps, so one run on one commit writes all twelve reports.
+  - `close-dev` is brought to the same commit first (migration 0019, user authorization).
+  - The earlier attempt, on 45f2752, stopped at the stack's bring-up: after a container restart, the kernel enforced the Caddy binary's file capability, which the dev proxy now keeps (`cap_add: [NET_BIND_SERVICE]`, as on GitHub's runners).
+- **Waiting for you:**
+  - **one browser sign-in to `close-dev`**, to prove that a signed-in person's groups are read with their token (13a's summary says how);
+  - 13b's T42, and group names or ids;
+  - `X-Forwarded-User`'s format, a second clean workspace, a Marketplace provider profile and the app's security review, workload identity federation for CI/CD;
+  - 11d's personal columns and the PII roles, 12a's production sizing and the reminders' retention;
+  - 12b and 12c's inputs.
+- **Next:**
+  1. the shared run, and its twelve reports;
+  2. 13c (leavers), while 13b waits for T42.
+
 ## Progress checkpoint (2026-12-09, Stage 11 and 12a built; the shared gate run stopped on a full disk)
 
 - **Built since the last checkpoint, each with its summary:**

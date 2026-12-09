@@ -34,6 +34,10 @@ class WhoAmI(_Described):
     roles: list[tuple[str, str]]  # (role, scope)
     permissions: dict[str, list[str]]  # scope -> the actions held there (the server still checks every request)
     request_id: str | None
+    groups: list[str] = []  # Stage 13a: the groups the caller holds roles through
+    groups_known: bool = False  # whether those were read (with user authorization's token)
+    via_groups: list[tuple[str, str, str]] = []  # (role, scope, group) for each role held through a group
+    own_roles: list[tuple[str, str]] = []  # (role, scope) granted to the caller directly
 
 
 class Person(_Described):
@@ -893,6 +897,27 @@ class RevokedAssignment(Assignment):
     revoked_by: str
 
 
+class GroupAssignment(_Described):  # Stage 13a
+    """A role granted to a group, in a scope: its members hold it while their groups are known to the app."""
+
+    assignment_id: str
+    group: str
+    role: str
+    scope: str
+    granted_by: str
+    granted_at: str
+    members_known: int  # the members the app has read within the day (others hold it too once they sign in)
+
+
+class GroupAssignmentList(_Described):
+    items: list[GroupAssignment]
+    next_cursor: str | None = None
+
+
+class RevokedGroupAssignment(GroupAssignment):
+    revoked_by: str
+
+
 class AssignmentList(_Described):
     items: list[Assignment]
     next_cursor: str | None = None  # Stage 12a: send it back as ``cursor`` for the next page; None on the last
@@ -908,6 +933,7 @@ class AccessReviewSummary(_Described):  # Stage 11a
     closed_by: str | None
     closed_at: str | None
     item_count: int
+    group_item_count: int = 0  # Stage 13a: grants to groups under review
     revoked: int | None
     row_version: int
 
@@ -928,10 +954,28 @@ class AccessReviewItem(_Described):
     may_decide: bool
 
 
+class AccessReviewGroupItem(_Described):  # Stage 13a
+    review_id: str
+    assignment_id: str
+    group: str
+    role: str
+    scope: str
+    granted_by: str
+    granted_at: str
+    decision: str | None
+    reason: str | None
+    decided_by: str | None
+    decided_at: str | None
+    row_version: int
+    members_known: int  # the group's members the app has read within the day
+    may_decide: bool
+
+
 class AccessReview(AccessReviewSummary):
     undecided: int
     items: list[AccessReviewItem]  # Stage 12a: a page of the items the caller sees, in scope, user and role order
     next_cursor: str | None = None
+    group_items: list[AccessReviewGroupItem] = []  # Stage 13a: the grants to groups the caller sees, whole
 
 
 class AccessReviewList(_Described):

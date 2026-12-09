@@ -4,12 +4,18 @@
 from __future__ import annotations
 
 import socket
+from typing import Final
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from close_contracts.enums import Env
 from close_platform.db.credentials import running_in_databricks_app
+
+# Stage 13a: who holds a role through a group, as the database answers it (the effective_roles view, migration 0019),
+# counts a membership read within the last 24 hours, so a person's groups never stand longer than that in the app.
+GROUPS_STANDING_MAX_S: Final = 86_400.0
+GROUPS_TIMEOUT_MAX_S: Final = 30.0  # a request waits at most this long for a person's groups
 
 
 class Settings(BaseSettings):
@@ -60,6 +66,12 @@ class Settings(BaseSettings):
     db_pool_wait_s: float = 2.0
     query_slot_wait_s: float = 2.0
     worker_threads: int = 40  # the request handlers' thread pool (AnyIO's default is 40)
+    # Stage 13a (ADR-0028): people's groups, read with their own forwarded tokens: fresh for this long, standing this
+    # long when they can't be read again, and how long a read may take.
+    groups_enabled: bool = True
+    groups_ttl_s: float = 600.0
+    groups_stale_s: float = 86_400.0  # at most GROUPS_STANDING_MAX_S
+    groups_timeout_s: float = 2.0
 
     @model_validator(mode="after")
     def _local_only_on_a_workstation(self) -> Settings:
@@ -71,4 +83,11 @@ class Settings(BaseSettings):
             self.cursor_secret is None or len(self.cursor_secret.get_secret_value()) < 32
         ):
             raise ValueError("CLOSE_CURSOR_SECRET (32+ characters) is required with a read path")
+        if not 0 < self.groups_ttl_s <= self.groups_stale_s <= GROUPS_STANDING_MAX_S:
+            raise ValueError(
+                "CLOSE_GROUPS_TTL_S must be positive and at most CLOSE_GROUPS_STALE_S, which is at most "
+                f"{GROUPS_STANDING_MAX_S:.0f} (the window the effective_roles view counts a membership in)"
+            )
+        if not 0 < self.groups_timeout_s <= GROUPS_TIMEOUT_MAX_S:
+            raise ValueError(f"CLOSE_GROUPS_TIMEOUT_S must be positive and at most {GROUPS_TIMEOUT_MAX_S:.0f}")
         return self

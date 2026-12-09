@@ -112,7 +112,7 @@ _DELEGATORS: Final = text(
     "SELECT delegator FROM delegations WHERE delegate = :u AND :e = ANY (entity_ids) AND starts_on <= :d "
     "AND ends_on >= :d AND revoked_at IS NULL ORDER BY created_at, delegation_id"
 )
-_ASSIGNMENTS: Final = text("SELECT role, scope FROM role_assignments WHERE user_id = :u AND revoked_at IS NULL")
+_ASSIGNMENTS: Final = text("SELECT role, scope FROM effective_roles WHERE user_id = :u")  # Stage 13a: groups too
 
 
 def conflict(title: str, detail: str) -> Problem:
