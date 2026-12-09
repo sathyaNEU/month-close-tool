@@ -232,3 +232,16 @@ def test_a_copy_without_the_head_or_with_other_counts_fails_the_drill(tmp_path: 
     other = {"ok": True, "chain_ok": True, "head_found": True, "counts": {**COUNTS, "journals": 2}}
     outcome = run(tmp_path, client(Postgres(), Jobs(copy=other), Workspace()), Warehouse())
     assert (outcome["ok"], outcome["lakebase"]["counts_match"]) == (False, False)
+
+
+def test_the_drill_runs_as_a_script() -> None:
+    """The gate runs ``python tools/databricks_drill.py run``: as a script, so the repository's ``tools`` package must
+    be importable without the test runner's path."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    tool = Path(__file__).resolve().parents[1] / "databricks_drill.py"
+    done = subprocess.run([sys.executable, str(tool), "--help"], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert "run" in done.stdout
