@@ -66,3 +66,17 @@ export type AuditEventList = Schemas["AuditEventList"];
 export type ChainVerification = Schemas["ChainVerification"];
 export type JournalingRun = Schemas["JournalingRun"];
 export type PostingRun = Schemas["PostingRun"];
+// Stage 8c: account reconciliations.
+export type Reconciliation = Schemas["Reconciliation"];
+export type ReconciliationRow = Schemas["ReconciliationRow"];
+export type ReconciliationPage = Schemas["ReconciliationPage"];
+export type ReconciliationSummary = Schemas["ReconciliationSummary"];
+export type ReconciliationDetail = Schemas["ReconciliationDetail"];
+export type ReconItem = Schemas["ReconItem"];
+export type ReconEvent = Schemas["ReconEvent"];
+export type ReconAction = Reconciliation["allowed_actions"][number];
+export type ReconStatus = Reconciliation["status"];
+export type ReconRisk = Reconciliation["risk"];
+export type GeneratedReconciliations = Schemas["GeneratedReconciliations"];
+export type RefreshedReconciliations = Schemas["RefreshedReconciliations"];
+export type ItemAdded = Schemas["ItemAdded"];

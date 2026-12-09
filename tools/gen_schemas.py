@@ -37,6 +37,7 @@ from close_contracts.config.journaling import (
     EventType,
 )
 from close_contracts.config.match_set import MatchSet
+from close_contracts.config.reconciliation import ReconProfiles
 from close_contracts.default_sources import DEFAULT_SOURCES, IDENTITY_KEYS
 from close_contracts.dsl.ast import Expr
 from close_contracts.journals import JournalDraft
@@ -67,6 +68,7 @@ def schemas() -> dict[str, dict[str, Any]]:
         "journal_draft": JournalDraft,
         "close_checklist": CloseChecklist,  # Stage 8b
         "flux_rules": FluxRules,
+        "reconciliation_profiles": ReconProfiles,  # Stage 8c
     }
     out = {name: model.model_json_schema(mode="validation") for name, model in models.items()}
     out["dsl_expression"] = TypeAdapter(Expr).json_schema(mode="validation")

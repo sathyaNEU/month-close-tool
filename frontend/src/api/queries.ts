@@ -14,7 +14,10 @@ import {
   type BatchVerb,
   type ConfigVerb,
   type JournalQuery,
+  type NewReconItem,
   type PeriodVerb,
+  type ReconciliationQuery,
+  type ReconVerb,
   type TaskVerb,
   type Verb,
 } from "./endpoints";
@@ -254,6 +257,72 @@ export const useTask = (entityId: string, period: string, taskId: string | undef
     queryFn: ({ signal }) => api.task(entityId, period, taskId ?? "", signal),
     enabled: Boolean(taskId),
   });
+
+// ---------------------------------------------------------------------------------------------- reconciliations (8c)
+
+export const reconKeys = {
+  all: (entityId: string, period: string) => ["reconciliations", entityId, period] as const,
+  page: (query: ReconciliationQuery) => ["reconciliations", query.entity_id, query.period, "page", query] as const,
+  summary: (entityId: string, period: string) => ["reconciliations", entityId, period, "summary"] as const,
+  one: (entityId: string, period: string, profileId: string) =>
+    ["reconciliations", entityId, period, "one", profileId] as const,
+};
+
+export const useReconciliations = (query: ReconciliationQuery | undefined) =>
+  useQuery({
+    queryKey: reconKeys.page(query ?? { entity_id: "", period: "" }),
+    queryFn: ({ signal }) => api.reconciliations(query ?? { entity_id: "", period: "" }, signal),
+    enabled: query !== undefined,
+  });
+
+export const useReconciliationSummary = (entityId: string | undefined, period: string | undefined) =>
+  useQuery({
+    queryKey: reconKeys.summary(entityId ?? "", period ?? ""),
+    queryFn: ({ signal }) => api.reconciliationSummary(entityId ?? "", period ?? "", signal),
+    enabled: Boolean(entityId) && Boolean(period),
+  });
+
+export const useReconciliation = (entityId: string, period: string, profileId: string) =>
+  useQuery({
+    queryKey: reconKeys.one(entityId, period, profileId),
+    queryFn: ({ signal }) => api.reconciliation(entityId, period, profileId, signal),
+  });
+
+/** Every change to an entity's period's reconciliations refreshes them all: a move changes the counts and lists. */
+export function useReconciliationChanges(entityId: string, period: string) {
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: reconKeys.all(entityId, period) });
+  };
+  const generate = useMutation({
+    mutationFn: () => api.generateReconciliations(entityId, period, newId()),
+    onSuccess: refresh,
+  });
+  const refreshAll = useMutation({
+    mutationFn: () => api.refreshReconciliations(entityId, period, newId()),
+    onSuccess: refresh,
+  });
+  const move = useMutation({
+    mutationFn: ({ profileId, verb, body }: { profileId: string; verb: ReconVerb; body?: object }) =>
+      api.moveReconciliation(entityId, period, profileId, verb, newId(), body),
+    onSuccess: refresh,
+  });
+  const addItem = useMutation({
+    mutationFn: ({ profileId, item }: { profileId: string; item: NewReconItem }) =>
+      api.addReconItem(entityId, period, profileId, item, newId()),
+    onSuccess: refresh,
+  });
+  const moveItem = useMutation({
+    mutationFn: ({ profileId, itemId, verb, body }: {
+      profileId: string;
+      itemId: string;
+      verb: "remove" | "link";
+      body?: object;
+    }) => api.moveReconItem(entityId, period, profileId, itemId, verb, newId(), body),
+    onSuccess: refresh,
+  });
+  return { generate, refreshAll, move, addItem, moveItem };
+}
 
 export const useFlux = (entityId: string | undefined, period: string | undefined) =>
   useQuery({

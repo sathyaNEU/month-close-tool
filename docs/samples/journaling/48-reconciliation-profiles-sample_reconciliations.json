@@ -1,0 +1,121 @@
+{
+  "_sample": "SAMPLE configuration for testing, not your company's accounting (docs/domain/sample-journal-rules.md)",
+  "body": {
+    "effective_from": "2026-06-01",
+    "spec": {
+      "name": "Account reconciliations (sample)",
+      "profiles": [
+        {
+          "account": "1010",
+          "approver": "1005",
+          "auto_certify": null,
+          "entities": [
+            "US01"
+          ],
+          "frequency": "monthly",
+          "instructions": "Tie the GL to the bank statement's closing balance; list outstanding items.",
+          "name": "Operating cash to the bank statement",
+          "preparer": "1001",
+          "profile_id": "cash_operating",
+          "reviewer": "1004",
+          "risk": "high",
+          "supporting": "entered",
+          "tolerance_minor": {}
+        },
+        {
+          "account": "1110",
+          "approver": "1005",
+          "auto_certify": null,
+          "entities": [
+            "US01"
+          ],
+          "frequency": "monthly",
+          "instructions": "Captures not yet settled by the providers; settled but unmatched items are timing items.",
+          "name": "PSP clearing to the providers' open balances",
+          "preparer": "1001",
+          "profile_id": "psp_clearing",
+          "reviewer": "1004",
+          "risk": "high",
+          "supporting": "entered",
+          "tolerance_minor": {}
+        },
+        {
+          "account": "2210",
+          "approver": null,
+          "auto_certify": null,
+          "entities": [
+            "US01"
+          ],
+          "frequency": "monthly",
+          "instructions": "Issued, less redeemed, expired and breakage, equals the liability (template 8).",
+          "name": "Stored value liability roll-forward",
+          "preparer": "1001",
+          "profile_id": "stored_value",
+          "reviewer": "1004",
+          "risk": "medium",
+          "supporting": "entered",
+          "tolerance_minor": {
+            "USD": 100
+          }
+        },
+        {
+          "account": "2010",
+          "approver": null,
+          "auto_certify": null,
+          "entities": [
+            "US01"
+          ],
+          "frequency": "monthly",
+          "instructions": "The payables the subledger holds open at the period's end (template 12).",
+          "name": "Seller payables to the payout subledger",
+          "preparer": "1001",
+          "profile_id": "seller_payables",
+          "reviewer": "1004",
+          "risk": "medium",
+          "supporting": "entered",
+          "tolerance_minor": {
+            "USD": 100
+          }
+        },
+        {
+          "account": "9999",
+          "approver": null,
+          "auto_certify": "zero_balance",
+          "entities": [
+            "US01"
+          ],
+          "frequency": "monthly",
+          "instructions": "",
+          "name": "Suspense cleared",
+          "preparer": "1001",
+          "profile_id": "suspense",
+          "reviewer": "1004",
+          "risk": "low",
+          "supporting": "entered",
+          "tolerance_minor": {}
+        },
+        {
+          "account": "2310",
+          "approver": null,
+          "auto_certify": "within_tolerance_of_last",
+          "entities": [
+            "US01"
+          ],
+          "frequency": "quarterly",
+          "instructions": "",
+          "name": "Chargeback reserve",
+          "preparer": "1001",
+          "profile_id": "chargeback_reserve",
+          "reviewer": "1004",
+          "risk": "low",
+          "supporting": "entered",
+          "tolerance_minor": {
+            "USD": 10000
+          }
+        }
+      ],
+      "profiles_id": "sample_reconciliations"
+    }
+  },
+  "resource": "reconciliation-profiles"
+}

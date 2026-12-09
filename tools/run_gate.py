@@ -2886,6 +2886,125 @@ def _gate_9c() -> Gate:
 
 GATES["9c"] = _gate_9c()
 
+# ---------------------------------------------------------------- Stage 8c-1: account reconciliations
+
+
+def _adrs_8c1(_: dict[str, StepResult]) -> tuple[bool, str]:
+    names = [f"{n:04d}-" for n in range(1, 24)]
+    present = [n for n in names if list((REPO / "docs/adr").glob(f"{n}*.md"))]
+    return len(present) == len(names), f"{len(present)}/{len(names)} ADRs present (0001-0023, incl. reconciliations)"
+
+
+_8C1_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "Profiles: duplicate ids, an account reconciled twice in an entity, a preparer who reviews or approves, high "
+        "risk without an approver or with a rule, an unknown account or entity, and a person without the close's "
+        "role are each refused",
+        lambda _: _combine(
+            _tests(
+                "unit",
+                "test_a_profile_refuses_what_could_not_be_certified",
+                "test_profiles_are_unique_and_an_account_is_reconciled_once_per_entity",
+                at_least=2,
+            ),
+            _tests("app", "test_profiles_need_accounts_in_the_chart_entities_in_the_set_and_people_with_the_roles"),
+        ),
+    ),
+    (
+        "Generation: monthly and quarterly profiles make the right reconciliations, frozen against later versions "
+        "(generating again adds only what a new version made due), and items carry from the previous certified "
+        "reconciliation with the days they arose, but not adjustments whose journal has posted",
+        lambda _: _tests(
+            "app",
+            "test_generating_makes_the_due_reconciliations_frozen_against_later_versions",
+            "test_items_carry_from_the_previous_certified_reconciliation_with_the_days_they_arose",
+            at_least=2,
+        ),
+    ),
+    (
+        "Balances and items: the unexplained difference is exact in minor units, items age from the day they arose, "
+        "and a GL balance read before the ledger last changed is refused at a sign-off and at the close",
+        lambda _: _combine(
+            _tests(
+                "unit",
+                "test_the_unexplained_difference_and_the_tolerance_are_exact",
+                "test_an_item_ages_from_the_day_it_arose",
+                at_least=2,
+            ),
+            _tests("app", "test_the_unexplained_difference_is_exact_and_items_age_from_the_day_they_arose"),
+        ),
+    ),
+    (
+        "Certification: only the assignee acts, nobody reviews or approves their own preparation, high risk needs "
+        "its approver, a send-back reopens, and reopens and reassignments are kept in the history and audited",
+        lambda _: _tests("app", "test_certification_follows_its_people"),
+    ),
+    (
+        "Auto-certification: each rule certifies when it holds (a zero balance, no activity at the last certified "
+        "balance, within the tolerance of it), never for high risk, with its evidence; one that doesn't hold says "
+        "why, and a person who reopens one turns its rule off",
+        lambda _: _combine(
+            _tests("unit", "test_each_auto_certification_rule"),
+            _tests(
+                "app",
+                "test_each_auto_certification_rule_certifies_when_it_holds_and_never_for_high_risk",
+                "test_a_rule_that_doesnt_hold_leaves_the_reconciliation_open_with_its_reason",
+                at_least=2,
+            ),
+        ),
+    ),
+    (
+        "The close: a period with reconciliations closes only when every one is certified on a current GL balance "
+        "(an unchanged balance read again keeps its certification, a moved one goes back to open), and "
+        "reconciliations_certified passes only when every due one is generated and certified",
+        lambda _: _tests(
+            "app",
+            "test_the_close_waits_for_every_reconciliation_certified_and_current",
+            "test_the_close_task_checks_every_due_reconciliation_is_generated_and_certified",
+            at_least=2,
+        ),
+    ),
+    (
+        "Governance: the authorization matrix, the route inventory and idempotency cover every new operation, "
+        "migration 0011 runs up, down and up and its downgrade refuses while a reconciliation exists",
+        lambda _: _tests(
+            "app",
+            "test_authorization_matrix",
+            "test_the_matrix_covers_every_operation",
+            "test_every_post_replays_byte_identically_without_a_second_effect",
+            "test_every_operation_declares_its_access",
+            "test_up_down_up_is_clean_and_keeps_the_privilege_rules",
+            "test_the_downgrade_refuses_while_a_reconciliation_exists",
+            at_least=6,
+        ),
+    ),
+    ("The UI's unit tests, 8c-1's too", lambda r: _vitest(r, at_least=39)),
+    (
+        "The browser suite on the stack, 8c-1's flows too: the period's reconciliations by status and risk, "
+        "generated and refreshed by the controller, and a high-risk one from its preparer through review to "
+        "approval; in Chromium with axe on each page, and the smoke flows in Firefox and WebKit too",
+        lambda r: _browsers(r, {"chromium": 33, "firefox": 12, "webkit": 12}),
+    ),
+    ("ADRs written (0001-0023)", _adrs_8c1),
+]
+
+
+def _gate_8c1() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (9c): {name}", check)
+        for name, check in GATES["9c"].criteria
+        if "ADRs written" not in name
+    ]
+    return Gate(
+        number="8c1",
+        title="Stage 8c-1: account reconciliations (profiles, generation, balances, items, certification, the close)",
+        steps=_9a_steps("8c1"),
+        criteria=[*_8C1_CRITERIA, *regression],
+    )
+
+
+GATES["8c1"] = _gate_8c1()
+
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""

@@ -64,7 +64,8 @@
         "approval_matrix",
         "recurring_journal",
         "close_checklist",
-        "flux_rules"
+        "flux_rules",
+        "reconciliation_profiles"
       ],
       "title": "ConfigKind",
       "type": "string"

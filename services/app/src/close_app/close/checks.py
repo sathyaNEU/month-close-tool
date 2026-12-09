@@ -8,6 +8,8 @@ Each takes Postgres time first, before it reads anything, and returns whether it
 - ``erp_ties``: the latest accepted ERP extract for the period ties to the GL, every account (the GL and Postgres);
 - ``flux_reviewed``: the period's latest flux review is still current (the GL and Postgres). It counts the
   period's flux explanations before reading, so the close can tell whether more were added since.
+- ``reconciliations_certified`` (Stage 8c): every reconciliation due is generated and certified on a GL balance read
+  after the ledger last changed (Postgres, which holds each read's time).
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from typing import Any, Final
 from sqlalchemy import text
 
 from close_app import workflow_configs
-from close_app.close import flux, gate
+from close_app.close import flux, gate, reconciliations
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.identity import Principal
@@ -39,6 +41,9 @@ def run(
         chart = workflow_configs.context(conn, ("active",)).chart
         waiting = [int(n) for (n,) in conn.execute(_WAITING, {"e": entity_id, "p": period})]
         explained = int(conn.execute(gate.EXPLANATIONS, {"e": entity_id, "p": period}).scalar_one())  # before reading
+        if check == "reconciliations_certified":
+            passed, evidence = reconciliations.check(conn, entity_id, period)
+            return passed, evidence, started
     if check == "journals_settled":
         return not waiting, {"waiting": waiting[:50]}, started
     if check == "suspense_clear":

@@ -66,6 +66,18 @@ export const routes: RouteObject[] = [
             lazy: async () => ({ Component: (await import("../pages/close/ChecklistPage")).ChecklistPage }),
           },
           { path: "flux", lazy: async () => ({ Component: (await import("../pages/close/FluxPage")).FluxPage }) },
+          {
+            path: "reconciliations",
+            lazy: async () => ({
+              Component: (await import("../pages/close/ReconciliationsPage")).ReconciliationsPage,
+            }),
+          },
+          {
+            path: "reconciliations/:entityId/:period/:profileId",
+            lazy: async () => ({
+              Component: (await import("../pages/close/ReconciliationPage")).ReconciliationPage,
+            }),
+          },
           { path: "ledger", lazy: async () => ({ Component: (await import("../pages/ledger/LedgerPage")).LedgerPage }) },
           {
             path: "tie-outs",

@@ -1,6 +1,7 @@
 """The period close's configuration in the maker-checker API (Stage 8b, ADR-0020).
 
-- **Kinds.** The close checklist and the flux rules are global configurations, one of each active at a time.
+- **Kinds.** The close checklist, the flux rules and (Stage 8c) the reconciliation profiles are global
+  configurations, one of each active at a time.
 - **On save.** A checklist's entities must be in the latest entity set, and the flux rules' overrides must name
   accounts in the latest chart.
 - **On activation:**
@@ -24,13 +25,15 @@ from close_app.authz import POLICY, Action, Role
 from close_app.errors import Problem
 from close_contracts.config.close import CloseChecklist, FluxRules
 from close_contracts.config.envelope import ConfigKind
-from close_contracts.config.journal_workflow import EntitySet
+from close_contracts.config.journal_workflow import Entity, EntitySet
 from close_contracts.config.journaling import ChartOfAccounts
+from close_contracts.config.reconciliation import ReconProfiles
 from close_contracts.dsl import Issue
 
 KINDS: Final[dict[ConfigKind, tuple[type[BaseModel], str]]] = {
     ConfigKind.CLOSE_CHECKLIST: (CloseChecklist, "checklist_id"),
     ConfigKind.FLUX_RULES: (FluxRules, "rules_id"),
+    ConfigKind.RECONCILIATION_PROFILES: (ReconProfiles, "profiles_id"),  # Stage 8c
 }
 SINGLETONS: Final = frozenset(KINDS)
 LIVE: Final = ("draft", "submitted", "approved", "active")
@@ -127,12 +130,48 @@ def _flux_issues(model: FluxRules, entities: EntitySet | None, chart: ChartOfAcc
     return issues
 
 
+def _recon_issues(
+    tx: Connection, model: ReconProfiles, entities: EntitySet | None, chart: ChartOfAccounts | None, *, roles: bool
+) -> list[Issue]:
+    """Stage 8c: each profile's entities in the entity set, its account in the chart, and, at activation, its people
+    holding the close's roles in each entity it applies to (the approver reviews, so needs ``close.review``)."""
+    if entities is None:
+        return [Issue("no_entities", "/", "no entity set exists")]
+    known = {e.entity_id for e in entities.entities}
+    issues: list[Issue] = []
+    for n, profile in enumerate(model.profiles):
+        where = f"/profiles/{n}"
+        unknown = sorted(set(profile.entities) - known)
+        if unknown:
+            issues.append(Issue("unknown_entity", f"{where}/entities", f"not in the entity set: {', '.join(unknown)}"))
+        if chart is not None and chart.account(profile.account) is None:
+            issues.append(
+                Issue("unknown_account", f"{where}/account", f"account {profile.account} is not in the chart")
+            )
+        if not roles:
+            continue
+        people = [
+            ("preparer", profile.preparer, Action.CLOSE_PREPARE),
+            ("reviewer", profile.reviewer, Action.CLOSE_REVIEW),
+        ]
+        if profile.approver is not None:
+            people.append(("approver", profile.approver, Action.CLOSE_REVIEW))
+        for entity_id in sorted(set(profile.entities) & known if profile.entities else known):
+            for field, user, action in people:
+                if not holds(tx, user, action, entity_id):
+                    message = f"{user} can't {'prepare' if field == 'preparer' else 'review'} the close in {entity_id}"
+                    issues.append(Issue(f"{field}_lacks_role", f"{where}/{field}", message))
+    return issues
+
+
 def save_checks(tx: Connection, model: BaseModel) -> None:
     """A new version's references must exist in some live version."""
     if isinstance(model, CloseChecklist):
         problems = _checklist_issues(tx, model, _entities(tx, LIVE), roles=False)
     elif isinstance(model, FluxRules):
         problems = [i for i in _flux_issues(model, None, _chart(tx, LIVE)) if i.code != "no_entities"]
+    elif isinstance(model, ReconProfiles):
+        problems = _recon_issues(tx, model, _entities(tx, LIVE), _chart(tx, LIVE), roles=False)
     else:
         return
     if problems:
@@ -154,6 +193,8 @@ def activation_checks(tx: Connection, row: RowMapping) -> None:
         problems = _checklist_issues(tx, model, entities, roles=True)
     elif isinstance(model, FluxRules):
         problems = _flux_issues(model, entities, _chart(tx, ("active",)))
+    elif isinstance(model, ReconProfiles):
+        problems = _recon_issues(tx, model, entities, _chart(tx, ("active",)), roles=True)
     else:
         raise TypeError(f"not a close configuration: {type(model).__name__}")
     if problems:
@@ -180,3 +221,22 @@ def active_flux_rules(tx: Connection) -> tuple[FluxRules, str, int] | None:
     if row is None:
         return None
     return FluxRules.model_validate(row.spec), str(row.config_id), int(row.version)
+
+
+def active_entity(tx: Connection, entity_id: str) -> Entity | None:
+    """The entity in the active entity set, with its functional currency (Stage 8c)."""
+    entities = _entities(tx, ("active",))
+    return entities.entity(entity_id) if entities is not None else None
+
+
+def active_recon_profiles(tx: Connection) -> tuple[ReconProfiles, str, int] | None:
+    """The active reconciliation profiles, their id and version (Stage 8c)."""
+    row = tx.execute(
+        text(
+            "SELECT config_id, version, spec FROM config_versions "
+            "WHERE kind = 'reconciliation_profiles' AND status = 'active'"
+        )
+    ).first()
+    if row is None:
+        return None
+    return ReconProfiles.model_validate(row.spec), str(row.config_id), int(row.version)

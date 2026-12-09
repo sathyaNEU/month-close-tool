@@ -11,7 +11,8 @@
                 "suspense_clear",
                 "gl_balanced",
                 "erp_ties",
-                "flux_reviewed"
+                "flux_reviewed",
+                "reconciliations_certified"
               ],
               "type": "string"
             },

@@ -1,7 +1,9 @@
-"""What a hard close waits for (Stage 8b, ADR-0020), read inside the close's own transaction.
+"""What a hard close waits for (Stage 8b, ADR-0020; reconciliations from 8c, ADR-0023), read inside the close's own
+transaction.
 
-A period without a generated checklist closes as before (Stage 7a). One with a checklist closes only from
-``soft_closed``, and only when every task is done and no check that read the GL is out of date.
+A period without a generated checklist or reconciliations closes as before (Stage 7a). One with a checklist closes
+only from ``soft_closed``, and only when every task is done and no check that read the GL is out of date. One with
+reconciliations closes only when every one is certified and read its GL balance after the ledger last changed.
 
 - **The ledger's last change** for an entity is the latest of these Postgres times, each stamped after the GL data
   it stands for was committed, so a check that started earlier is always found out of date:
@@ -45,10 +47,38 @@ LATEST_EXTRACT: Final = text(  # as the tie-out picks it (ledger.erp)
     "ORDER BY version DESC LIMIT 1"
 )
 EXPLANATIONS: Final = text("SELECT count(*) FROM flux_explanations WHERE entity_id = :e AND period = :p")
+_RECONCILIATIONS: Final = text(
+    "SELECT profile_id, status, gl_read_at FROM reconciliations WHERE entity_id = :e AND period = :p "
+    "ORDER BY profile_id"
+)
+_ANY_RECONCILIATION: Final = text("SELECT 1 FROM reconciliations WHERE entity_id = :e AND period = :p LIMIT 1")
 
 
 def has_checklist(tx: Connection, entity_id: str, period: str) -> bool:
     return tx.execute(_CHECKLIST, {"e": entity_id, "p": period}).first() is not None
+
+
+def has_reconciliations(tx: Connection, entity_id: str, period: str) -> bool:
+    return tx.execute(_ANY_RECONCILIATION, {"e": entity_id, "p": period}).first() is not None
+
+
+def read_current(read_at: datetime | None, ledger_changed: datetime | None) -> bool:
+    """Whether a GL read that started at ``read_at`` saw the ledger as it is now."""
+    return read_at is not None and (ledger_changed is None or read_at >= ledger_changed)
+
+
+def reconciliation_reasons(rows: list[RowMapping], ledger_changed: datetime | None) -> list[str]:
+    """Why the period's reconciliations keep it open: one not certified, or certified on a GL balance read before
+    the ledger last changed."""
+    reasons: list[str] = []
+    for r in rows:
+        if r["status"] != "certified":
+            reasons.append(f"reconciliation {r['profile_id']} is {r['status']}")
+        elif not read_current(r["gl_read_at"], ledger_changed):
+            reasons.append(
+                f"reconciliation {r['profile_id']} read its GL balance before the ledger last changed: refresh it"
+            )
+    return reasons
 
 
 def stale(
@@ -70,7 +100,7 @@ def stale(
 
 
 def blockers(tx: Connection, entity_id: str, period: str) -> list[str]:
-    """Every reason the period's checklist keeps it open; empty when the close may go ahead."""
+    """Every reason the period's checklist and reconciliations keep it open; empty when the close may go ahead."""
     tasks = list(tx.execute(_TASKS, {"e": entity_id, "p": period}).mappings())
     changed = tx.execute(LEDGER_CHANGED, {"e": entity_id}).scalar()
     extract = tx.execute(LATEST_EXTRACT, {"e": entity_id, "p": period}).scalar()
@@ -81,4 +111,5 @@ def blockers(tx: Connection, entity_id: str, period: str) -> list[str]:
         why = stale(t, changed, latest, explanations) if t["status"] == "done" else None
         if why:
             reasons.append(f"{t['task_id']} {why}: check it again")
-    return reasons
+    found = list(tx.execute(_RECONCILIATIONS, {"e": entity_id, "p": period}).mappings())
+    return reasons + reconciliation_reasons(found, changed)

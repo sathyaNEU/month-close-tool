@@ -103,6 +103,7 @@ GLOBAL_RESOURCES: dict[str, tuple[str, str]] = {
     "journal-templates": ("journal_template", "sample_standard_journal"),
     "close-checklists": ("close_checklist", "sample_month_end_close"),  # Stage 8b
     "flux-rules": ("flux_rules", "sample_flux_rules"),
+    "reconciliation-profiles": ("reconciliation_profiles", "sample_reconciliations"),  # Stage 8c
 }
 ENTITY_RESOURCES: dict[str, tuple[str, str]] = {
     "match-sets": ("match_set", "t1_orders_stripe"),
@@ -153,10 +154,14 @@ JID, BID, PID = J + "/{journal_id}", B + "/{batch_id}", P + "/{entity_id}/{perio
 R = "/api/v1/posting/runs"
 JR = "/api/v1/journaling/runs"  # Stage 8a
 T = "/api/v1/close/tasks/{entity_id}/{period}/{task_id}"  # Stage 8b
+RC = "/api/v1/reconciliations"  # Stage 8c
+RCO = RC + "/{entity_id}/{period}/{profile_id}"
 LISTED = {J: "journal_id", B: "batch_id", P: "period", R: "run_id", JR: "run_id"}  # filtered: allowed means listed
 QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need their entity and period
     "/api/v1/close/checklists": "entity_id=US01&period=2026-09",
     "/api/v1/flux": "entity_id=US01&period=2026-09",
+    RC: "entity_id=US01&period=2026-09",
+    RC + "/summary": "entity_id=US01&period=2026-09",
     "/api/v1/gl/balances": "entity_id=US01&period=2026-09",
     "/api/v1/gl/roll-forward": "entity_id=US01&from=2026-08&to=2026-09",
     "/api/v1/gl/erp-tie-out": "entity_id=US01&period=2026-09",
@@ -235,6 +240,7 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
 ]
 
 FLUX_LINE = {"entity_id": "US01", "period": "2026-09", "account": "1110", "explanation": "matrix"}
+RECONCILING_ITEM = {"kind": "list_component", "description": "matrix", "amount_minor": 1, "arose_on": "2026-09-01"}
 CLOSE_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8b: on an automatic task, so assignees never matter
     ("GET", "/api/v1/close/checklists", in_us01(READERS), None),
     ("POST", "/api/v1/close/checklists", in_us01(CONTROLLERS), {"entity_id": "US01", "period": "2026-09"}),
@@ -249,6 +255,24 @@ CLOSE_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8b: on an automatic ta
     ("POST", "/api/v1/flux/explanations", in_us01(CLOSE_PREPARERS), FLUX_LINE),
     ("POST", "/api/v1/flux/reviews", in_us01(CLOSE_REVIEWERS), {"entity_id": "US01", "period": "2026-09"}),
 ]
+RECONCILIATION_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8c: assigned to someone outside the matrix
+    ("GET", RC, in_us01(READERS), None),
+    ("GET", RC + "/summary", in_us01(READERS), None),
+    ("POST", RC, in_us01(CONTROLLERS), {"entity_id": "US01", "period": "2026-09"}),
+    ("POST", RC + ":refresh", in_us01(CONTROLLERS), {"entity_id": "US01", "period": "2026-09"}),
+    ("GET", RCO, in_us01(READERS), None),
+    ("POST", RCO + ":refresh", in_us01(CLOSE_PREPARERS), None),
+    ("POST", RCO + ":support", in_us01(CLOSE_PREPARERS), {"supporting_minor": 0, "note": "matrix"}),
+    ("POST", RCO + "/items", in_us01(CLOSE_PREPARERS), RECONCILING_ITEM),
+    ("POST", RCO + "/items/{item_id}:remove", in_us01(CLOSE_PREPARERS), None),
+    ("POST", RCO + "/items/{item_id}:link", in_us01(CLOSE_PREPARERS), {"journal_id": str(uuid.UUID(int=1))}),
+    ("POST", RCO + ":prepare", in_us01(CLOSE_PREPARERS), None),
+    ("POST", RCO + ":review", in_us01(CLOSE_REVIEWERS), None),
+    ("POST", RCO + ":approve", in_us01(CLOSE_REVIEWERS), None),
+    ("POST", RCO + ":send-back", in_us01(CLOSE_REVIEWERS), {"reason": "matrix"}),
+    ("POST", RCO + ":reopen", in_us01(CONTROLLERS), {"reason": "matrix"}),
+    ("POST", RCO + ":reassign", in_us01(CONTROLLERS), {"reviewer": "matrix-reviewer"}),
+]
 
 MATRIX: list[tuple[str, str, Rule, Any]] = [
     *(row for resource in GLOBAL_RESOURCES for row in _global_rows(resource)),
@@ -256,6 +280,7 @@ MATRIX: list[tuple[str, str, Rule, Any]] = [
     *JOURNAL_ROWS,
     *POSTING_ROWS,
     *CLOSE_ROWS,
+    *RECONCILIATION_ROWS,
     ("GET", MS, in_us01(EVERYONE), None),
     ("POST", MS, in_us01(AUTHORS), "ms"),
     ("GET", MS + "/{config_id}/versions", in_us01(EVERYONE), None),
@@ -293,7 +318,7 @@ def _ms_spec() -> dict[str, Any]:
 
 _IDS = (
     "recurring_id", "type_id", "definition_id", "mapping_id", "chart_id", "dimension_set_id", "entity_set_id",
-    "matrix_id", "template_id", "checklist_id", "rules_id",
+    "matrix_id", "template_id", "checklist_id", "rules_id", "profiles_id",
 )  # fmt: skip
 SAMPLE_BODIES = {
     (res, next((body["spec"][k] for k in _IDS if k in body["spec"]), "accounting_policy")): body
@@ -441,7 +466,8 @@ def _ledger_world(engine: Engine) -> dict[str, str]:
 
 
 def _close_world(engine: Engine) -> dict[str, str]:
-    """Stage 8b: US01's September checklist with one automatic task, written directly."""
+    """Stage 8b: US01's September checklist with one automatic task, written directly; and (8c) a reconciliation."""
+    item_id = uuid.uuid4()
     with engine.begin() as tx:
         tx.execute(
             text(
@@ -456,7 +482,24 @@ def _close_world(engine: Engine) -> dict[str, str]:
                 "'journals_settled', 'open')"
             )
         )
-    return {"task_id": "matrix_check"}
+        tx.execute(  # Stage 8c: a reconciliation with an item, prepared by someone outside the matrix
+            text(
+                "INSERT INTO reconciliations (entity_id, period, profile_id, profiles_id, profiles_version, name, "
+                "account, risk, frequency, preparer, reviewer, supporting_source, currency, tolerance_minor, status, "
+                "generated_by) VALUES ('US01', '2026-09', 'matrix_rec', 'matrix', 1, 'Matrix', '1110', 'medium', "
+                "'monthly', :prep, :rev, 'entered', 'USD', 0, 'open', 'matrix')"
+            ),
+            {"prep": PREPARER, "rev": APPROVER_1},
+        )
+        tx.execute(
+            text(
+                "INSERT INTO reconciliation_items (item_id, entity_id, period, profile_id, kind, description, "
+                "amount_minor, arose_on, created_by) VALUES (:id, 'US01', '2026-09', 'matrix_rec', 'list_component', "
+                "'matrix', 1, '2026-09-01', 'matrix')"
+            ),
+            {"id": item_id},
+        )
+    return {"task_id": "matrix_check", "profile_id": "matrix_rec", "item_id": str(item_id)}
 
 
 @pytest.fixture

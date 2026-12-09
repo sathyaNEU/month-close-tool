@@ -155,3 +155,42 @@ Every 8a criterion runs as regression, under `caffeinate`, and:
 8. **Governance.** The authorization matrix, route inventory and idempotency cover every new operation. Migration 0008 runs up, down and up. The audit chain verifies.
 9. **Through the stack.** For US01 July, the controller opens the period and generates the checklist from the sample. The preparers and reviewers work the manual tasks, and the automatic checks pass: journals settled, suspense clear, GL balanced, ERP ties and flux reviewed. The flux lines are explained and reviewed. The period is soft-closed, then closed.
 10. **Contracts and ADR.** The snapshots show 0 drift after the deliberate regeneration, and ADR-0020 is written.
+
+## 8c decisions
+
+Stage 9 delivered the UI first, as you chose on 2026-12-09; 8c returns to the close, on sample inputs. These decisions were approved automatically, as you asked for plans. 8c comes in two parts, each with its own gate:
+- **8c-1, reconciliations** (`make gate-8c1`): profiles, generation, balances, reconciling items, certification, auto-certification and the close gate, with their screens;
+- **8c-2, supporting balances** (`make gate-8c2`): a job that computes the subledger side of templates 8 and 12 from the lake, which 8c-1's reconciliations then read.
+
+1. **A reconciliation profile is configuration** the accounting team authors and approves: a new `reconciliation_profiles` kind, one active at a time, like the close checklist.
+   - **Each profile:** an id, the account it reconciles, optionally the entities it is limited to, a risk rating (low, medium or high), a frequency (monthly, or quarterly in each quarter's last month), a preparer and a reviewer, an approver as well for high risk, where the supporting balance comes from (entered by the preparer, or a supporting-balances source from 8c-2), a tolerance for an unexplained difference (an amount per functional currency, zero by default), and optionally an auto-certification rule.
+   - **Checked when saved:** unique ids, an account in the active chart, and a preparer, reviewer and approver who are three different people. On activation, the entities must be in the entity set, and each person must hold a role in each entity that lets them prepare or review the close.
+2. **Generating a period's reconciliations.** The controller generates them from the active profiles for an entity and period, one per profile due in that period. Each is a frozen copy of its profile, as close tasks are, so a later version never changes a close in progress.
+3. **Balances.** A reconciliation compares the account's closing balance in the Databricks GL with its supporting balance.
+   - **The GL balance** is read through the read path, outside a transaction, when the preparer refreshes it. The read's Postgres time is recorded, as for 8b's checks, so the close can tell a balance read before the ledger last changed.
+   - **The supporting balance** is entered by the preparer, with its source and a document, or read from 8c-2's supporting balances.
+   - **The unexplained difference** is the GL balance, less the supporting balance, less the reconciling items.
+4. **Reconciling items** explain the difference, BlackLine's three classes: a timing item (it clears by itself, with an expected clearing date), a required adjustment (it needs a journal, which the item links to once one exists) and a list component (part of the balance, listed). Each has a signed amount, a description, a reference and the date it arose, so its age at the period's end is known (0-30, 31-60, 61-90 and over 90 days). Items carried from the previous period's certified reconciliation keep their original date.
+5. **Certification, with separation of duties.**
+   - **Who acts.** The preparer prepares and certifies, once the unexplained difference is within the tolerance. The reviewer reviews, and for high risk the approver approves after them. Nobody reviews or approves their own preparation, and the approver is neither the preparer nor the reviewer. A reviewer or approver can send it back with a reason. The controller can reopen a certified one with a reason, or reassign it.
+   - **History.** Every move is audited and kept in an insert-only history, as for close tasks.
+6. **Auto-certification**, for low and medium risk only, when the profile asks for it. The system certifies a reconciliation when its rule holds on refreshed balances, records the rule and its evidence, and a person can still reopen it.
+   - **The rules:** a zero balance on both sides; no activity in the period, with the previous period certified at the same balance; or a balance within the tolerance of the previous certified one.
+7. **The close gate.** A new automatic check, `reconciliations_certified`: every reconciliation generated for the entity and period is certified, and none read its GL balance before the ledger's last change. A period without reconciliations closes as before.
+8. **Who.** Reconciliations are part of the close, so they use its actions: `close.prepare` to prepare, `close.review` to review and approve, and `period.manage` to generate, reopen and reassign. Reads need `journal.read`.
+9. **Coverage.**
+   - **Migration 0011** adds the kind and the reconciliation, item and history tables. It runs up, down and up, and the downgrade refuses while a reconciliation exists.
+   - **Governance.** New operations join the authorization matrix, the route inventory and idempotency; their answers are described for the UI.
+   - **Samples.** Sample profiles are published with the other samples, and the snapshots are regenerated on purpose.
+   - **Screens.** The period's reconciliations, by status and risk, with each one's balances, items and their ages, certification and history.
+
+## Gate 8c-1
+
+Every 9c criterion runs as regression, and:
+1. **Profiles.** Duplicate ids, an unknown account, a preparer who reviews or approves, and a person without the role are each refused.
+2. **Generation.** Monthly and quarterly profiles produce the right reconciliations, frozen against later versions.
+3. **Balances and items.** The unexplained difference is exact, items carry and age from their original date, and a balance read before a ledger change is refused at the close.
+4. **Certification.** Only the assignee acts, nobody reviews or approves their own preparation, high risk needs the approver, a send-back reopens, and reopens and reassignments are audited.
+5. **Auto-certification.** Each rule certifies when it holds and never for high risk, with its evidence recorded.
+6. **The close gate.** `reconciliations_certified` passes only when every reconciliation is certified and current.
+7. **Governance and the UI.** The matrix, route inventory and idempotency cover every new operation, the answers are as described, migration 0011 runs up, down and up, the audit chain verifies, and the browser suite works a reconciliation from generation to approval.

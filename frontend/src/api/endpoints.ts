@@ -15,6 +15,8 @@ import type {
   Delegation,
   ErpExtract,
   ErpTieOut,
+  GeneratedReconciliations,
+  ItemAdded,
   CloseTask,
   CloseTaskDetail,
   Flux,
@@ -32,7 +34,12 @@ import type {
   Person,
   PostingRun,
   PostingTieOut,
+  Reconciliation,
+  ReconciliationDetail,
+  ReconciliationPage,
+  ReconciliationSummary,
   RecurringSchedule,
+  RefreshedReconciliations,
   RoleInfo,
   UserRoles,
   RollForward,
@@ -56,6 +63,7 @@ export interface JournalQuery {
 export type Verb = "submit" | "approve" | "reject" | "recall" | "cancel";
 
 const J = "/api/v1/journals";
+const RC = "/api/v1/reconciliations"; // Stage 8c
 
 async function data<T>(answer: Promise<Answer<T>>): Promise<T> {
   return (await answer).data;
@@ -106,6 +114,50 @@ export const api = {
   moveTask: (entityId: string, period: string, taskId: string, verb: TaskVerb, key: string, body?: object) =>
     data(
       request<CloseTask>(`/api/v1/close/tasks/${entityId}/${period}/${taskId}:${verb}`, {
+        method: "POST",
+        idempotencyKey: key,
+        ...(body === undefined ? {} : { body }),
+      }),
+    ),
+  // Stage 8c: account reconciliations.
+  reconciliations: (query: ReconciliationQuery, signal?: AbortSignal) =>
+    data(request<ReconciliationPage>(RC, { query: { ...query }, signal })),
+  reconciliationSummary: (entityId: string, period: string, signal?: AbortSignal) =>
+    data(request<ReconciliationSummary>(`${RC}/summary`, { query: { entity_id: entityId, period }, signal })),
+  reconciliation: (entityId: string, period: string, profileId: string, signal?: AbortSignal) =>
+    data(request<ReconciliationDetail>(`${RC}/${entityId}/${period}/${profileId}`, { signal })),
+  generateReconciliations: (entityId: string, period: string, key: string) =>
+    data(
+      request<GeneratedReconciliations>(RC, { method: "POST", body: { entity_id: entityId, period }, idempotencyKey: key }),
+    ),
+  refreshReconciliations: (entityId: string, period: string, key: string) =>
+    data(
+      request<RefreshedReconciliations>(`${RC}:refresh`, {
+        method: "POST",
+        body: { entity_id: entityId, period },
+        idempotencyKey: key,
+      }),
+    ),
+  moveReconciliation: (entityId: string, period: string, profileId: string, verb: ReconVerb, key: string, body?: object) =>
+    data(
+      request<Reconciliation>(`${RC}/${entityId}/${period}/${profileId}:${verb}`, {
+        method: "POST",
+        idempotencyKey: key,
+        ...(body === undefined ? {} : { body }),
+      }),
+    ),
+  addReconItem: (entityId: string, period: string, profileId: string, item: NewReconItem, key: string) =>
+    data(
+      request<ItemAdded>(`${RC}/${entityId}/${period}/${profileId}/items`, {
+        method: "POST",
+        body: item,
+        idempotencyKey: key,
+      }),
+    ),
+  moveReconItem: (entityId: string, period: string, profileId: string, itemId: string, verb: "remove" | "link",
+    key: string, body?: object) =>
+    data(
+      request<Reconciliation>(`${RC}/${entityId}/${period}/${profileId}/items/${itemId}:${verb}`, {
         method: "POST",
         idempotencyKey: key,
         ...(body === undefined ? {} : { body }),
@@ -293,3 +345,22 @@ export const attachmentUrl = (journalId: string, attachmentId: string): string =
 
 export type PeriodVerb = "soft-close" | "close" | "lock" | "reopen";
 export type TaskVerb = "prepare" | "check" | "review" | "send-back" | "reopen" | "reassign";
+export type ReconVerb = "refresh" | "support" | "prepare" | "review" | "approve" | "send-back" | "reopen" | "reassign";
+export interface ReconciliationQuery {
+  entity_id: string;
+  period: string;
+  status?: string;
+  risk?: string;
+  waiting?: "me";
+  cursor?: string;
+  limit?: number;
+}
+export interface NewReconItem {
+  kind: "timing" | "adjustment" | "list_component";
+  description: string;
+  reference?: string;
+  amount_minor: bigint;
+  arose_on: string;
+  expected_clear_on?: string;
+  journal_id?: string;
+}

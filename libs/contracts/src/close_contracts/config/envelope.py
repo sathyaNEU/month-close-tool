@@ -44,6 +44,7 @@ class ConfigKind(StrEnum):
     RECURRING_JOURNAL = "recurring_journal"
     CLOSE_CHECKLIST = "close_checklist"  # Stage 8b: the period close (ADR-0020)
     FLUX_RULES = "flux_rules"
+    RECONCILIATION_PROFILES = "reconciliation_profiles"  # Stage 8c: account reconciliations (ADR-0023)
 
 
 _NEEDS_APPROVER: Final = frozenset({ConfigStatus.APPROVED, ConfigStatus.ACTIVE, ConfigStatus.RETIRED})

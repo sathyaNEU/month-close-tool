@@ -136,6 +136,7 @@ function Frame() {
                       <NavMenuItem to="/periods">{t("nav.periods")}</NavMenuItem>
                       <NavMenuItem to="/close">{t("nav.checklist")}</NavMenuItem>
                       <NavMenuItem to="/flux">{t("nav.flux")}</NavMenuItem>
+                      <NavMenuItem to="/reconciliations">{t("nav.reconciliations")}</NavMenuItem>
                       <NavMenuItem to="/ledger">{t("nav.ledger")}</NavMenuItem>
                       {exports && <NavMenuItem to="/tie-outs">{t("nav.tieouts")}</NavMenuItem>}
                       <NavMenuItem to="/runs">{t("nav.runs")}</NavMenuItem>

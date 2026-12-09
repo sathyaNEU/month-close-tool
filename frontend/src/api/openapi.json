@@ -157,6 +157,25 @@
         "title": "AccountRange",
         "type": "object"
       },
+      "AgeTotal": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "amount_minor"
+        ],
+        "title": "AgeTotal",
+        "type": "object"
+      },
       "AllowedAccounts": {
         "additionalProperties": false,
         "description": "The accounts a template's journals may use. Nothing listed means every postable account.",
@@ -3063,6 +3082,48 @@
         "title": "FluxRules",
         "type": "object"
       },
+      "GeneratedReconciliations": {
+        "additionalProperties": false,
+        "properties": {
+          "carried_items": {
+            "title": "Carried Items",
+            "type": "integer"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "generated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Generated",
+            "type": "array"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "profiles_id": {
+            "title": "Profiles Id",
+            "type": "string"
+          },
+          "profiles_version": {
+            "title": "Profiles Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "profiles_id",
+          "profiles_version",
+          "generated",
+          "carried_items"
+        ],
+        "title": "GeneratedReconciliations",
+        "type": "object"
+      },
       "GrantBody": {
         "additionalProperties": false,
         "properties": {
@@ -3285,6 +3346,461 @@
           "etag"
         ],
         "title": "ImportedJournal",
+        "type": "object"
+      },
+      "ItemAdded": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "activity_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Minor"
+          },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "refresh",
+                "edit",
+                "prepare",
+                "review",
+                "approve",
+                "send_back",
+                "reopen",
+                "reassign"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "approver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver"
+          },
+          "auto_evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Evidence"
+          },
+          "auto_rule": {
+            "anyOf": [
+              {
+                "enum": [
+                  "zero_balance",
+                  "no_activity",
+                  "within_tolerance_of_last"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Rule"
+          },
+          "certified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certified At"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "frequency": {
+            "enum": [
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Frequency",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "generated_by": {
+            "title": "Generated By",
+            "type": "string"
+          },
+          "gl_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Lines"
+          },
+          "gl_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Minor"
+          },
+          "gl_read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Read At"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "items_minor": {
+            "title": "Items Minor",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "prepared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared By"
+          },
+          "preparer": {
+            "title": "Preparer",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "profiles_id": {
+            "title": "Profiles Id",
+            "type": "string"
+          },
+          "profiles_version": {
+            "title": "Profiles Version",
+            "type": "integer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "reviewer": {
+            "title": "Reviewer",
+            "type": "string"
+          },
+          "risk": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Risk",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "reviewed",
+              "certified"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "supporting_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Minor"
+          },
+          "supporting_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Note"
+          },
+          "supporting_source": {
+            "title": "Supporting Source",
+            "type": "string"
+          },
+          "tolerance_minor": {
+            "title": "Tolerance Minor",
+            "type": "integer"
+          },
+          "unexplained_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unexplained Minor"
+          },
+          "within_tolerance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Tolerance"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "profile_id",
+          "profiles_id",
+          "profiles_version",
+          "name",
+          "account",
+          "risk",
+          "frequency",
+          "preparer",
+          "reviewer",
+          "approver",
+          "supporting_source",
+          "currency",
+          "tolerance_minor",
+          "auto_rule",
+          "instructions",
+          "status",
+          "gl_minor",
+          "activity_minor",
+          "gl_lines",
+          "gl_read_at",
+          "supporting_minor",
+          "supporting_note",
+          "prepared_by",
+          "prepared_at",
+          "reviewed_by",
+          "reviewed_at",
+          "approved_by",
+          "approved_at",
+          "certified_at",
+          "auto_evidence",
+          "generated_by",
+          "generated_at",
+          "row_version",
+          "items_minor",
+          "item_count",
+          "unexplained_minor",
+          "within_tolerance",
+          "current",
+          "allowed_actions",
+          "item_id"
+        ],
+        "title": "ItemAdded",
+        "type": "object"
+      },
+      "ItemBody": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_minor": {
+            "description": "Signed; never zero.",
+            "maximum": 1e+18,
+            "minimum": -1e+18,
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "arose_on": {
+            "format": "date",
+            "title": "Arose On",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "expected_clear_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Clear On"
+          },
+          "journal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Id"
+          },
+          "kind": {
+            "enum": [
+              "timing",
+              "adjustment",
+              "list_component"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reference": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "description",
+          "amount_minor",
+          "arose_on"
+        ],
+        "title": "ItemBody",
         "type": "object"
       },
       "Journal": {
@@ -5196,6 +5712,21 @@
         "title": "LedgerLines",
         "type": "object"
       },
+      "LinkBody": {
+        "additionalProperties": false,
+        "properties": {
+          "journal_id": {
+            "format": "uuid",
+            "title": "Journal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "journal_id"
+        ],
+        "title": "LinkBody",
+        "type": "object"
+      },
       "MemberBody": {
         "additionalProperties": false,
         "properties": {
@@ -5837,6 +6368,86 @@
         "title": "PostingTieOutLine",
         "type": "object"
       },
+      "PreviousReconciliation": {
+        "additionalProperties": false,
+        "properties": {
+          "certified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certified At"
+          },
+          "gl_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Minor"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "reviewed",
+              "certified"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "supporting_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Minor"
+          }
+        },
+        "required": [
+          "period",
+          "gl_minor",
+          "supporting_minor",
+          "certified_at",
+          "status"
+        ],
+        "title": "PreviousReconciliation",
+        "type": "object"
+      },
+      "ProfilesRef": {
+        "additionalProperties": false,
+        "properties": {
+          "profiles_id": {
+            "title": "Profiles Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profiles_id",
+          "version"
+        ],
+        "title": "ProfilesRef",
+        "type": "object"
+      },
       "ReasonBody": {
         "additionalProperties": false,
         "properties": {
@@ -5882,6 +6493,1538 @@
           }
         },
         "title": "ReassignBody",
+        "type": "object"
+      },
+      "ReconEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "generate",
+              "refresh",
+              "support",
+              "add_item",
+              "remove_item",
+              "link_item",
+              "prepare",
+              "review",
+              "approve",
+              "auto_certify",
+              "send_back",
+              "reopen",
+              "reassign"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "action",
+          "actor",
+          "at",
+          "note",
+          "detail"
+        ],
+        "title": "ReconEvent",
+        "type": "object"
+      },
+      "ReconItem": {
+        "additionalProperties": false,
+        "properties": {
+          "age_bucket": {
+            "enum": [
+              "0-30",
+              "31-60",
+              "61-90",
+              "over-90"
+            ],
+            "title": "Age Bucket",
+            "type": "string"
+          },
+          "age_days": {
+            "title": "Age Days",
+            "type": "integer"
+          },
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "arose_on": {
+            "title": "Arose On",
+            "type": "string"
+          },
+          "carried_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried From"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "expected_clear_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Clear On"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "journal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Id"
+          },
+          "kind": {
+            "enum": [
+              "timing",
+              "adjustment",
+              "list_component"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          },
+          "removed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed By"
+          }
+        },
+        "required": [
+          "item_id",
+          "kind",
+          "description",
+          "reference",
+          "amount_minor",
+          "arose_on",
+          "expected_clear_on",
+          "journal_id",
+          "carried_from",
+          "created_by",
+          "created_at",
+          "removed_by",
+          "removed_at",
+          "age_days",
+          "age_bucket",
+          "removed"
+        ],
+        "title": "ReconItem",
+        "type": "object"
+      },
+      "ReconReassignBody": {
+        "additionalProperties": false,
+        "properties": {
+          "approver": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9._@-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver"
+          },
+          "preparer": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9._@-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preparer"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9._@-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          }
+        },
+        "title": "ReconReassignBody",
+        "type": "object"
+      },
+      "Reconciliation": {
+        "additionalProperties": false,
+        "description": "A reconciliation (Stage 8c): a frozen copy of its profile, the balances last recorded and its sign-offs.\n``unexplained_minor`` is the GL balance less the supporting balance less the listed items, once both balances\nare in; ``current`` says whether the GL balance was read after the ledger last changed.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "activity_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Minor"
+          },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "refresh",
+                "edit",
+                "prepare",
+                "review",
+                "approve",
+                "send_back",
+                "reopen",
+                "reassign"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "approver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver"
+          },
+          "auto_evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Evidence"
+          },
+          "auto_rule": {
+            "anyOf": [
+              {
+                "enum": [
+                  "zero_balance",
+                  "no_activity",
+                  "within_tolerance_of_last"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Rule"
+          },
+          "certified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certified At"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "frequency": {
+            "enum": [
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Frequency",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "generated_by": {
+            "title": "Generated By",
+            "type": "string"
+          },
+          "gl_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Lines"
+          },
+          "gl_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Minor"
+          },
+          "gl_read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Read At"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "items_minor": {
+            "title": "Items Minor",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "prepared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared By"
+          },
+          "preparer": {
+            "title": "Preparer",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "profiles_id": {
+            "title": "Profiles Id",
+            "type": "string"
+          },
+          "profiles_version": {
+            "title": "Profiles Version",
+            "type": "integer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "reviewer": {
+            "title": "Reviewer",
+            "type": "string"
+          },
+          "risk": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Risk",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "reviewed",
+              "certified"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "supporting_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Minor"
+          },
+          "supporting_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Note"
+          },
+          "supporting_source": {
+            "title": "Supporting Source",
+            "type": "string"
+          },
+          "tolerance_minor": {
+            "title": "Tolerance Minor",
+            "type": "integer"
+          },
+          "unexplained_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unexplained Minor"
+          },
+          "within_tolerance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Tolerance"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "profile_id",
+          "profiles_id",
+          "profiles_version",
+          "name",
+          "account",
+          "risk",
+          "frequency",
+          "preparer",
+          "reviewer",
+          "approver",
+          "supporting_source",
+          "currency",
+          "tolerance_minor",
+          "auto_rule",
+          "instructions",
+          "status",
+          "gl_minor",
+          "activity_minor",
+          "gl_lines",
+          "gl_read_at",
+          "supporting_minor",
+          "supporting_note",
+          "prepared_by",
+          "prepared_at",
+          "reviewed_by",
+          "reviewed_at",
+          "approved_by",
+          "approved_at",
+          "certified_at",
+          "auto_evidence",
+          "generated_by",
+          "generated_at",
+          "row_version",
+          "items_minor",
+          "item_count",
+          "unexplained_minor",
+          "within_tolerance",
+          "current",
+          "allowed_actions"
+        ],
+        "title": "Reconciliation",
+        "type": "object"
+      },
+      "ReconciliationDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "activity_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Minor"
+          },
+          "ages": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AgeTotal"
+            },
+            "title": "Ages",
+            "type": "object"
+          },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "refresh",
+                "edit",
+                "prepare",
+                "review",
+                "approve",
+                "send_back",
+                "reopen",
+                "reassign"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "approver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver"
+          },
+          "auto_evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Evidence"
+          },
+          "auto_rule": {
+            "anyOf": [
+              {
+                "enum": [
+                  "zero_balance",
+                  "no_activity",
+                  "within_tolerance_of_last"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Rule"
+          },
+          "certified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certified At"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "frequency": {
+            "enum": [
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Frequency",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "generated_by": {
+            "title": "Generated By",
+            "type": "string"
+          },
+          "gl_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Lines"
+          },
+          "gl_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Minor"
+          },
+          "gl_read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Read At"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ReconEvent"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReconItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "items_minor": {
+            "title": "Items Minor",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "period_end": {
+            "title": "Period End",
+            "type": "string"
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "prepared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared By"
+          },
+          "preparer": {
+            "title": "Preparer",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreviousReconciliation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "profiles_id": {
+            "title": "Profiles Id",
+            "type": "string"
+          },
+          "profiles_version": {
+            "title": "Profiles Version",
+            "type": "integer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "reviewer": {
+            "title": "Reviewer",
+            "type": "string"
+          },
+          "risk": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Risk",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "reviewed",
+              "certified"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "supporting_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Minor"
+          },
+          "supporting_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Note"
+          },
+          "supporting_source": {
+            "title": "Supporting Source",
+            "type": "string"
+          },
+          "tolerance_minor": {
+            "title": "Tolerance Minor",
+            "type": "integer"
+          },
+          "unexplained_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unexplained Minor"
+          },
+          "within_tolerance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Tolerance"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "profile_id",
+          "profiles_id",
+          "profiles_version",
+          "name",
+          "account",
+          "risk",
+          "frequency",
+          "preparer",
+          "reviewer",
+          "approver",
+          "supporting_source",
+          "currency",
+          "tolerance_minor",
+          "auto_rule",
+          "instructions",
+          "status",
+          "gl_minor",
+          "activity_minor",
+          "gl_lines",
+          "gl_read_at",
+          "supporting_minor",
+          "supporting_note",
+          "prepared_by",
+          "prepared_at",
+          "reviewed_by",
+          "reviewed_at",
+          "approved_by",
+          "approved_at",
+          "certified_at",
+          "auto_evidence",
+          "generated_by",
+          "generated_at",
+          "row_version",
+          "items_minor",
+          "item_count",
+          "unexplained_minor",
+          "within_tolerance",
+          "current",
+          "allowed_actions",
+          "previous",
+          "period_end",
+          "items",
+          "ages",
+          "history"
+        ],
+        "title": "ReconciliationDetail",
+        "type": "object"
+      },
+      "ReconciliationPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ReconciliationPage",
+        "type": "object"
+      },
+      "ReconciliationRow": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "activity_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Minor"
+          },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "refresh",
+                "edit",
+                "prepare",
+                "review",
+                "approve",
+                "send_back",
+                "reopen",
+                "reassign"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "approver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver"
+          },
+          "auto_evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Evidence"
+          },
+          "auto_rule": {
+            "anyOf": [
+              {
+                "enum": [
+                  "zero_balance",
+                  "no_activity",
+                  "within_tolerance_of_last"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Rule"
+          },
+          "certified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certified At"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "frequency": {
+            "enum": [
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Frequency",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "generated_by": {
+            "title": "Generated By",
+            "type": "string"
+          },
+          "gl_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Lines"
+          },
+          "gl_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Minor"
+          },
+          "gl_read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Read At"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "items_minor": {
+            "title": "Items Minor",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "oldest_item_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Item Days"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "prepared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared By"
+          },
+          "preparer": {
+            "title": "Preparer",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "profiles_id": {
+            "title": "Profiles Id",
+            "type": "string"
+          },
+          "profiles_version": {
+            "title": "Profiles Version",
+            "type": "integer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "reviewer": {
+            "title": "Reviewer",
+            "type": "string"
+          },
+          "risk": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Risk",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "reviewed",
+              "certified"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "supporting_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Minor"
+          },
+          "supporting_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Note"
+          },
+          "supporting_source": {
+            "title": "Supporting Source",
+            "type": "string"
+          },
+          "tolerance_minor": {
+            "title": "Tolerance Minor",
+            "type": "integer"
+          },
+          "unexplained_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unexplained Minor"
+          },
+          "within_tolerance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Tolerance"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "profile_id",
+          "profiles_id",
+          "profiles_version",
+          "name",
+          "account",
+          "risk",
+          "frequency",
+          "preparer",
+          "reviewer",
+          "approver",
+          "supporting_source",
+          "currency",
+          "tolerance_minor",
+          "auto_rule",
+          "instructions",
+          "status",
+          "gl_minor",
+          "activity_minor",
+          "gl_lines",
+          "gl_read_at",
+          "supporting_minor",
+          "supporting_note",
+          "prepared_by",
+          "prepared_at",
+          "reviewed_by",
+          "reviewed_at",
+          "approved_by",
+          "approved_at",
+          "certified_at",
+          "auto_evidence",
+          "generated_by",
+          "generated_at",
+          "row_version",
+          "items_minor",
+          "item_count",
+          "unexplained_minor",
+          "within_tolerance",
+          "current",
+          "allowed_actions",
+          "oldest_item_days"
+        ],
+        "title": "ReconciliationRow",
+        "type": "object"
+      },
+      "ReconciliationSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "by_risk": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Risk",
+            "type": "object"
+          },
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Status",
+            "type": "object"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "not_current": {
+            "title": "Not Current",
+            "type": "integer"
+          },
+          "not_generated": {
+            "title": "Not Generated",
+            "type": "integer"
+          },
+          "not_generated_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Generated Ids",
+            "type": "array"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "profiles": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfilesRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "total",
+          "by_status",
+          "by_risk",
+          "not_current",
+          "not_generated",
+          "not_generated_ids",
+          "profiles"
+        ],
+        "title": "ReconciliationSummary",
         "type": "object"
       },
       "RecurringItem": {
@@ -6051,6 +8194,59 @@
           "items"
         ],
         "title": "RecurringSchedule",
+        "type": "object"
+      },
+      "RefreshedReconciliations": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_certified": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Auto Certified",
+            "type": "array"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "outcomes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Outcomes",
+            "type": "object"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "read_at": {
+            "title": "Read At",
+            "type": "string"
+          },
+          "refreshed": {
+            "title": "Refreshed",
+            "type": "integer"
+          },
+          "reset": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reset",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "read_at",
+          "refreshed",
+          "outcomes",
+          "reset",
+          "auto_certified"
+        ],
+        "title": "RefreshedReconciliations",
         "type": "object"
       },
       "RevokedAssignment": {
@@ -6352,6 +8548,30 @@
           }
         },
         "title": "StepBody",
+        "type": "object"
+      },
+      "SupportBody": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "description": "Where the balance comes from, and its document.",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "supporting_minor": {
+            "maximum": 1e+18,
+            "minimum": -1e+18,
+            "title": "Supporting Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "supporting_minor",
+          "note"
+        ],
+        "title": "SupportBody",
         "type": "object"
       },
       "TaskEvent": {
@@ -22227,6 +24447,2084 @@
         },
         "summary": "Submit Accounting Policy",
         "x-close-access": "config.author"
+      }
+    },
+    "/api/v1/reconciliation-profiles": {
+      "get": {
+        "operationId": "list_reconciliation_profiles_api_v1_reconciliation_profiles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
+                  "title": "Response List Reconciliation Profiles Api V1 Reconciliation Profiles Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Reconciliation Profiles",
+        "x-close-access": "config.read"
+      },
+      "post": {
+        "operationId": "create_reconciliation_profiles_api_v1_reconciliation_profiles_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
+                  "title": "Response Create Reconciliation Profiles Api V1 Reconciliation Profiles Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Reconciliation Profiles",
+        "x-close-access": "config.author"
+      }
+    },
+    "/api/v1/reconciliation-profiles/{config_id}/versions": {
+      "get": {
+        "operationId": "versions_reconciliation_profiles_api_v1_reconciliation_profiles__config_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "title": "Config Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionList",
+                  "title": "Response Versions Reconciliation Profiles Api V1 Reconciliation Profiles  Config Id  Versions Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Versions Reconciliation Profiles",
+        "x-close-access": "config.read"
+      },
+      "post": {
+        "operationId": "new_version_reconciliation_profiles_api_v1_reconciliation_profiles__config_id__versions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "title": "Config Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
+                  "title": "Response New Version Reconciliation Profiles Api V1 Reconciliation Profiles  Config Id  Versions Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "New Version Reconciliation Profiles",
+        "x-close-access": "config.author"
+      }
+    },
+    "/api/v1/reconciliation-profiles/{config_id}/versions/{version}": {
+      "get": {
+        "operationId": "get_reconciliation_profiles_api_v1_reconciliation_profiles__config_id__versions__version__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "title": "Config Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Reconciliation Profiles",
+        "x-close-access": "config.read"
+      },
+      "put": {
+        "operationId": "edit_reconciliation_profiles_api_v1_reconciliation_profiles__config_id__versions__version__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "title": "Config Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Reconciliation Profiles",
+        "x-close-access": "config.author"
+      }
+    },
+    "/api/v1/reconciliation-profiles/{config_id}/versions/{version}:activate": {
+      "post": {
+        "operationId": "activate_reconciliation_profiles_api_v1_reconciliation_profiles__config_id__versions__version__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "title": "Config Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TransitionBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
+                  "title": "Response Activate Reconciliation Profiles Api V1 Reconciliation Profiles  Config Id  Versions  Version  Activate Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Reconciliation Profiles",
+        "x-close-access": "config.activate"
+      }
+    },
+    "/api/v1/reconciliation-profiles/{config_id}/versions/{version}:approve": {
+      "post": {
+        "operationId": "approve_reconciliation_profiles_api_v1_reconciliation_profiles__config_id__versions__version__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "title": "Config Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TransitionBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
+                  "title": "Response Approve Reconciliation Profiles Api V1 Reconciliation Profiles  Config Id  Versions  Version  Approve Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Reconciliation Profiles",
+        "x-close-access": "config.approve"
+      }
+    },
+    "/api/v1/reconciliation-profiles/{config_id}/versions/{version}:reject": {
+      "post": {
+        "operationId": "reject_reconciliation_profiles_api_v1_reconciliation_profiles__config_id__versions__version__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "title": "Config Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TransitionBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
+                  "title": "Response Reject Reconciliation Profiles Api V1 Reconciliation Profiles  Config Id  Versions  Version  Reject Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Reconciliation Profiles",
+        "x-close-access": "config.approve"
+      }
+    },
+    "/api/v1/reconciliation-profiles/{config_id}/versions/{version}:retire": {
+      "post": {
+        "operationId": "retire_reconciliation_profiles_api_v1_reconciliation_profiles__config_id__versions__version__retire_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "title": "Config Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TransitionBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
+                  "title": "Response Retire Reconciliation Profiles Api V1 Reconciliation Profiles  Config Id  Versions  Version  Retire Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retire Reconciliation Profiles",
+        "x-close-access": "config.activate"
+      }
+    },
+    "/api/v1/reconciliation-profiles/{config_id}/versions/{version}:submit": {
+      "post": {
+        "operationId": "submit_reconciliation_profiles_api_v1_reconciliation_profiles__config_id__versions__version__submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "title": "Config Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TransitionBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion",
+                  "title": "Response Submit Reconciliation Profiles Api V1 Reconciliation Profiles  Config Id  Versions  Version  Submit Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Reconciliation Profiles",
+        "x-close-access": "config.author"
+      }
+    },
+    "/api/v1/reconciliations": {
+      "get": {
+        "description": "The period's reconciliations by account. A page holds ``limit``; ``next_cursor``, sent back as ``cursor`` with\nthe same filters, gives the next one.",
+        "operationId": "list_reconciliations_api_v1_reconciliations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{2,16}$",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "prepared",
+                    "reviewed",
+                    "certified"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Risk"
+            }
+          },
+          {
+            "description": "Only the ones waiting for the caller to prepare, review or approve.",
+            "in": "query",
+            "name": "waiting",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "me",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the ones waiting for the caller to prepare, review or approve.",
+              "title": "Waiting"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconciliationPage",
+                  "title": "Response List Reconciliations Api V1 Reconciliations Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reconciliations",
+        "x-close-access": "journal.read"
+      },
+      "post": {
+        "operationId": "generate_reconciliations_api_v1_reconciliations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneratedReconciliations",
+                  "title": "Response Generate Reconciliations Api V1 Reconciliations Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Reconciliations",
+        "x-close-access": "period.manage"
+      }
+    },
+    "/api/v1/reconciliations/summary": {
+      "get": {
+        "operationId": "summarize_reconciliations_api_v1_reconciliations_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{2,16}$",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "title": "Period",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconciliationSummary",
+                  "title": "Response Summarize Reconciliations Api V1 Reconciliations Summary Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Summarize Reconciliations",
+        "x-close-access": "journal.read"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}": {
+      "get": {
+        "operationId": "get_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconciliationDetail",
+                  "title": "Response Get Reconciliation Api V1 Reconciliations  Entity Id   Period   Profile Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Reconciliation",
+        "x-close-access": "journal.read"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}/items": {
+      "post": {
+        "operationId": "add_reconciliation_item_api_v1_reconciliations__entity_id___period___profile_id__items_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemAdded",
+                  "title": "Response Add Reconciliation Item Api V1 Reconciliations  Entity Id   Period   Profile Id  Items Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Reconciliation Item",
+        "x-close-access": "close.prepare"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}/items/{item_id}:link": {
+      "post": {
+        "operationId": "link_reconciliation_item_api_v1_reconciliations__entity_id___period___profile_id__items__item_id__link_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Link Reconciliation Item Api V1 Reconciliations  Entity Id   Period   Profile Id  Items  Item Id  Link Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Reconciliation Item",
+        "x-close-access": "close.prepare"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}/items/{item_id}:remove": {
+      "post": {
+        "operationId": "remove_reconciliation_item_api_v1_reconciliations__entity_id___period___profile_id__items__item_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Remove Reconciliation Item Api V1 Reconciliations  Entity Id   Period   Profile Id  Items  Item Id  Remove Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Reconciliation Item",
+        "x-close-access": "close.prepare"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:approve": {
+      "post": {
+        "operationId": "approve_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Approve Reconciliation Api V1 Reconciliations  Entity Id   Period   Profile Id  Approve Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Reconciliation",
+        "x-close-access": "close.review"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:prepare": {
+      "post": {
+        "operationId": "prepare_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__prepare_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Prepare Reconciliation Api V1 Reconciliations  Entity Id   Period   Profile Id  Prepare Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Reconciliation",
+        "x-close-access": "close.prepare"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:reassign": {
+      "post": {
+        "operationId": "reassign_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__reassign_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconReassignBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Reassign Reconciliation Api V1 Reconciliations  Entity Id   Period   Profile Id  Reassign Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reassign Reconciliation",
+        "x-close-access": "period.manage"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:refresh": {
+      "post": {
+        "operationId": "refresh_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Refresh Reconciliation Api V1 Reconciliations  Entity Id   Period   Profile Id  Refresh Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Reconciliation",
+        "x-close-access": "close.prepare"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:reopen": {
+      "post": {
+        "operationId": "reopen_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Reopen Reconciliation Api V1 Reconciliations  Entity Id   Period   Profile Id  Reopen Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reopen Reconciliation",
+        "x-close-access": "period.manage"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:review": {
+      "post": {
+        "operationId": "review_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Review Reconciliation Api V1 Reconciliations  Entity Id   Period   Profile Id  Review Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Reconciliation",
+        "x-close-access": "close.review"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:send-back": {
+      "post": {
+        "operationId": "send_back_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__send_back_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Send Back Reconciliation Api V1 Reconciliations  Entity Id   Period   Profile Id  Send Back Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Back Reconciliation",
+        "x-close-access": "close.review"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:support": {
+      "post": {
+        "operationId": "support_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__support_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Support Reconciliation Api V1 Reconciliations  Entity Id   Period   Profile Id  Support Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Support Reconciliation",
+        "x-close-access": "close.prepare"
+      }
+    },
+    "/api/v1/reconciliations:refresh": {
+      "post": {
+        "operationId": "refresh_reconciliations_api_v1_reconciliations_refresh_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshedReconciliations",
+                  "title": "Response Refresh Reconciliations Api V1 Reconciliations Refresh Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Reconciliations",
+        "x-close-access": "period.manage"
       }
     },
     "/api/v1/recurring-journals": {

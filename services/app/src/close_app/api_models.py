@@ -429,6 +429,172 @@ class Flux(_Described):
     review: FluxReview | None
 
 
+# ---------------------------------------------------------------------------------------------- reconciliations
+
+
+ReconStatus = Literal["open", "prepared", "reviewed", "certified"]
+ReconAction = Literal["refresh", "edit", "prepare", "review", "approve", "send_back", "reopen", "reassign"]
+
+
+class Reconciliation(_Described):
+    """A reconciliation (Stage 8c): a frozen copy of its profile, the balances last recorded and its sign-offs.
+    ``unexplained_minor`` is the GL balance less the supporting balance less the listed items, once both balances
+    are in; ``current`` says whether the GL balance was read after the ledger last changed."""
+
+    entity_id: str
+    period: str
+    profile_id: str
+    profiles_id: str
+    profiles_version: int
+    name: str
+    account: str
+    risk: Literal["low", "medium", "high"]
+    frequency: Literal["monthly", "quarterly"]
+    preparer: str
+    reviewer: str
+    approver: str | None
+    supporting_source: str
+    currency: str
+    tolerance_minor: int
+    auto_rule: Literal["zero_balance", "no_activity", "within_tolerance_of_last"] | None
+    instructions: str
+    status: ReconStatus
+    gl_minor: int | None
+    activity_minor: int | None
+    gl_lines: int | None
+    gl_read_at: str | None
+    supporting_minor: int | None
+    supporting_note: str | None
+    prepared_by: str | None
+    prepared_at: str | None
+    reviewed_by: str | None
+    reviewed_at: str | None
+    approved_by: str | None
+    approved_at: str | None
+    certified_at: str | None
+    auto_evidence: dict[str, Any] | None
+    generated_by: str
+    generated_at: str
+    row_version: int
+    items_minor: int
+    item_count: int
+    unexplained_minor: int | None
+    within_tolerance: bool | None
+    current: bool | None
+    allowed_actions: list[ReconAction]
+
+
+class ReconciliationRow(Reconciliation):
+    oldest_item_days: int | None  # the oldest listed item's age at the period's end
+
+
+class ReconciliationPage(_Described):
+    items: list[ReconciliationRow]
+    next_cursor: str | None
+
+
+class ProfilesRef(_Described):
+    profiles_id: str
+    version: int
+
+
+class ReconciliationSummary(_Described):
+    entity_id: str
+    period: str
+    total: int
+    by_status: dict[str, int]
+    by_risk: dict[str, int]
+    not_current: int  # GL balances never read, or read before the ledger last changed
+    not_generated: int  # due under the active profiles, not generated yet
+    not_generated_ids: list[str]
+    profiles: ProfilesRef | None  # the active reconciliation profiles
+
+
+class ReconItem(_Described):
+    item_id: str
+    kind: Literal["timing", "adjustment", "list_component"]
+    description: str
+    reference: str
+    amount_minor: int
+    arose_on: str
+    expected_clear_on: str | None
+    journal_id: str | None
+    carried_from: str | None  # the earlier period's item it was carried from
+    created_by: str
+    created_at: str
+    removed_by: str | None
+    removed_at: str | None
+    age_days: int  # at the period's end
+    age_bucket: Literal["0-30", "31-60", "61-90", "over-90"]
+    removed: bool
+
+
+class AgeTotal(_Described):
+    count: int
+    amount_minor: int
+
+
+class ReconEvent(_Described):
+    action: Literal[
+        "generate",
+        "refresh",
+        "support",
+        "add_item",
+        "remove_item",
+        "link_item",
+        "prepare",
+        "review",
+        "approve",
+        "auto_certify",
+        "send_back",
+        "reopen",
+        "reassign",
+    ]
+    actor: str  # a user id, or ``system:auto-certification``
+    at: str
+    note: str | None
+    detail: dict[str, Any] | None
+
+
+class PreviousReconciliation(_Described):
+    period: str
+    gl_minor: int | None
+    supporting_minor: int | None
+    certified_at: str | None
+    status: ReconStatus
+
+
+class ReconciliationDetail(Reconciliation):
+    previous: PreviousReconciliation | None  # the latest earlier certified one of the profile
+    period_end: str
+    items: list[ReconItem]  # removed ones too, marked
+    ages: dict[str, AgeTotal]  # the listed items by age bucket
+    history: list[ReconEvent]
+
+
+class ItemAdded(Reconciliation):
+    item_id: str  # the new item
+
+
+class GeneratedReconciliations(_Described):
+    entity_id: str
+    period: str
+    profiles_id: str
+    profiles_version: int
+    generated: list[str]
+    carried_items: int
+
+
+class RefreshedReconciliations(_Described):
+    entity_id: str
+    period: str
+    read_at: str
+    refreshed: int
+    outcomes: dict[str, int]  # kept (a later read was recorded), read, reset (the balance moved), auto_certified
+    reset: list[str]
+    auto_certified: list[str]
+
+
 # ---------------------------------------------------------------------------------------------- the ledger (Stage 9b)
 
 

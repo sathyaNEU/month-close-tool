@@ -1,0 +1,635 @@
+"""Account reconciliations over HTTP (Stage 8c, ADR-0023).
+
+    GET  /reconciliations?entity_id=&period=                    a page of the period's reconciliations, by account
+    GET  /reconciliations/summary?entity_id=&period=            counted by status and risk, and what isn't generated
+    POST /reconciliations                                       generate the period's from the active profiles
+    POST /reconciliations:refresh                               read every one's GL balance again (auto-certifying)
+    GET  /reconciliations/{entity_id}/{period}/{profile_id}     one, with its items, their ages and its history
+    POST .../{profile_id}:refresh                               its preparer reads its GL balance
+    POST .../{profile_id}:support                               its preparer enters the supporting balance
+    POST .../{profile_id}/items                                 its preparer lists a reconciling item
+    POST .../{profile_id}/items/{item_id}:remove                and removes one
+    POST .../{profile_id}/items/{item_id}:link                  and links one to its journal
+    POST .../{profile_id}:prepare                               its preparer prepares it
+    POST .../{profile_id}:review                                its reviewer reviews it (certifying, below high risk)
+    POST .../{profile_id}:approve                               its approver certifies a high-risk one
+    POST .../{profile_id}:send-back                             its reviewer or approver sends it back (a reason)
+    POST .../{profile_id}:reopen                                the controller reopens it (a reason)
+    POST .../{profile_id}:reassign                              the controller reassigns it
+
+Reads need ``journal.read`` in the entity. Generating, refreshing the period's, reopening and reassigning need
+``period.manage``; a reconciliation's own refresh, its supporting balance, its items and preparing it
+``close.prepare``; reviewing, approving and sending back ``close.review``. Acting on a reconciliation assigned to
+someone else is a 409. A refresh reads the GL before its transaction, after the idempotent replay check, like 8b's
+checks.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Header, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import Connection, RowMapping
+from starlette.convertors import Convertor, register_url_convertor
+
+from close_app import idempotency, paging
+from close_app.api_models import (
+    GeneratedReconciliations,
+    ItemAdded,
+    Reconciliation,
+    ReconciliationDetail,
+    ReconciliationPage,
+    ReconciliationSummary,
+    RefreshedReconciliations,
+    described,
+)
+from close_app.authz import Action, access
+from close_app.close import reconciliations
+from close_app.context import AppContext
+from close_app.errors import Problem
+from close_app.guard import Caller, require
+from close_app.identity import Principal
+from close_app.logs import request_id_var
+from close_app.routers import periods as _periods  # noqa: F401 (registers the period convertor first)
+from close_app.routers.journals import readable_entities
+from close_contracts.config.envelope import PRINCIPAL
+from close_contracts.config.journal_workflow import PERIOD
+from close_contracts.config.journaling import ENTITY
+from close_contracts.config.reconciliation import MAX_MINOR, ItemKind
+
+
+class ProfileConvertor(Convertor[str]):
+    """A profile id, so ``.../cash_operating:prepare`` splits into the profile and the verb."""
+
+    regex = r"[a-z][a-z0-9_]{0,40}"
+
+    def convert(self, value: str) -> str:
+        return value
+
+    def to_string(self, value: str) -> str:
+        return value
+
+
+register_url_convertor("profile", ProfileConvertor())
+router = APIRouter(prefix="/api/v1")
+IdempotencyKey = Annotated[str | None, Header()]
+Entity = Annotated[str, Query(pattern=ENTITY)]
+Period = Annotated[str, Query(pattern=PERIOD)]
+ONE = "/reconciliations/{entity_id}/{period:period}/{profile_id:profile}"
+ITEM = ONE + "/items/{item_id:uuid}"
+
+
+class PeriodBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    entity_id: str = Field(pattern=ENTITY)
+    period: str = Field(pattern=PERIOD)
+
+
+class SupportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    supporting_minor: int = Field(ge=-MAX_MINOR, le=MAX_MINOR)
+    note: str = Field(min_length=1, max_length=4000, description="Where the balance comes from, and its document.")
+
+
+class ItemBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: ItemKind
+    description: str = Field(min_length=1, max_length=2000)
+    reference: str = Field(default="", max_length=200)
+    amount_minor: int = Field(ge=-MAX_MINOR, le=MAX_MINOR, description="Signed; never zero.")
+    arose_on: date
+    expected_clear_on: date | None = None
+    journal_id: UUID | None = None
+
+
+class LinkBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    journal_id: UUID
+
+
+class ReasonBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class ReconReassignBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    preparer: str | None = Field(default=None, pattern=PRINCIPAL)
+    reviewer: str | None = Field(default=None, pattern=PRINCIPAL)
+    approver: str | None = Field(default=None, pattern=PRINCIPAL)
+
+
+def _ctx(request: Request) -> AppContext:
+    ctx: AppContext = request.app.state.ctx
+    return ctx
+
+
+# ---------------------------------------------------------------------------------------------- the period's
+
+
+@router.get(
+    "/reconciliations",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="list_reconciliations",
+    responses=described(ReconciliationPage),
+)
+def list_reconciliations(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: Entity,
+    period: Period,
+    status: Annotated[Literal["open", "prepared", "reviewed", "certified"] | None, Query()] = None,
+    risk: Annotated[Literal["low", "medium", "high"] | None, Query()] = None,
+    waiting: Annotated[
+        Literal["me"] | None, Query(description="Only the ones waiting for the caller to prepare, review or approve.")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """The period's reconciliations by account. A page holds ``limit``; ``next_cursor``, sent back as ``cursor`` with
+    the same filters, gives the next one."""
+    readable_entities(p, Action.JOURNAL_READ, entity_id)
+    fp = paging.fingerprint(
+        p.user_id,
+        {"entity_id": entity_id, "period": period, "status": status, "risk": risk, "waiting": waiting, "r": 1},
+    )
+    after = None
+    if cursor is not None:
+        at = paging.decode(cursor, fp)
+        if not (isinstance(at.get("a"), str) and isinstance(at.get("r"), str)):
+            raise paging.invalid("it can't be read")  # pragma: no cover - only an edited cursor gets here
+        after = (at["a"], at["r"])
+    with _ctx(request).engine.connect() as conn:
+        items, last = reconciliations.page(
+            conn,
+            p,
+            entity_id,
+            period,
+            status=status,
+            risk=risk,
+            waiting_on_me=waiting == "me",
+            after=after,
+            limit=limit,
+        )
+    return {"items": items, "next_cursor": None if last is None else paging.encode({"a": last[0], "r": last[1]}, fp)}
+
+
+@router.get(
+    "/reconciliations/summary",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="summarize_reconciliations",
+    responses=described(ReconciliationSummary),
+)
+def summarize_reconciliations(request: Request, p: Caller, entity_id: Entity, period: Period) -> dict[str, Any]:
+    readable_entities(p, Action.JOURNAL_READ, entity_id)
+    with _ctx(request).engine.connect() as conn:
+        return reconciliations.summary(conn, entity_id, period)
+
+
+@router.post(
+    "/reconciliations",
+    status_code=201,
+    openapi_extra=access(Action.PERIOD_MANAGE),
+    name="generate_reconciliations",
+    responses=described(GeneratedReconciliations, status=201),
+)
+def generate_reconciliations(
+    request: Request,
+    p: Caller,
+    body: PeriodBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    where = reconciliations.target(body.entity_id, body.period)
+    require(p, Action.PERIOD_MANAGE, [body.entity_id], target=where)
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        out = reconciliations.generate(tx, body.entity_id, body.period, p=p, request_id=request_id_var.get())
+        return 201, out, where
+
+    return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
+
+
+@router.post(
+    "/reconciliations:refresh",
+    openapi_extra=access(Action.PERIOD_MANAGE),
+    name="refresh_reconciliations",
+    responses=described(RefreshedReconciliations),
+)
+def refresh_reconciliations(
+    request: Request,
+    p: Caller,
+    body: PeriodBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    where = reconciliations.target(body.entity_id, body.period)
+    require(p, Action.PERIOD_MANAGE, [body.entity_id], target=where)
+    ctx = _ctx(request)
+    payload = body.model_dump(mode="json")
+    if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
+        return stored
+    with ctx.engine.connect() as conn:
+        reconciliations.refreshable(conn, body.entity_id, body.period, None, p=p)
+    read = reconciliations.read_gl(ctx, p, body.entity_id, body.period)  # outside the transaction
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        done = reconciliations.refresh(
+            tx, body.entity_id, body.period, None, read, p=p, request_id=request_id_var.get()
+        )
+        outcomes = dict.fromkeys(("kept", "read", "reset", "auto_certified"), 0)
+        for _, outcome in done:
+            outcomes[outcome] += 1
+        out = {
+            "entity_id": body.entity_id,
+            "period": body.period,
+            "read_at": read.started.isoformat(),
+            "refreshed": len(done),
+            "outcomes": outcomes,
+            "reset": [str(r["profile_id"]) for r, o in done if o == "reset"][:200],
+            "auto_certified": [str(r["profile_id"]) for r, o in done if o == "auto_certified"][:200],
+        }
+        return 200, out, where
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
+
+
+# ---------------------------------------------------------------------------------------------- one
+
+
+@router.get(
+    ONE, openapi_extra=access(Action.JOURNAL_READ), name="get_reconciliation", responses=described(ReconciliationDetail)
+)
+def get_reconciliation(request: Request, p: Caller, entity_id: str, period: str, profile_id: str) -> dict[str, Any]:
+    require(p, Action.JOURNAL_READ, [entity_id], target=reconciliations.target(entity_id, period, profile_id))
+    with _ctx(request).engine.connect() as conn:
+        return reconciliations.detail(conn, p, entity_id, period, profile_id)
+
+
+def _move(
+    request: Request,
+    p: Principal,
+    *,
+    where: tuple[str, str, str],
+    action: Action,
+    payload: dict[str, Any],
+    step: Any,
+    status: int = 200,
+) -> Any:
+    """A move in one transaction, idempotent, answering with the reconciliation as it now is."""
+    target = reconciliations.target(*where)
+    require(p, action, [where[0]], target=target)
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        found = step(tx)
+        row: RowMapping = found[0] if isinstance(found, tuple) else found
+        out = reconciliations.answer(tx, row, p)
+        if isinstance(found, tuple):
+            out["item_id"] = str(found[1])
+        return status, out, target
+
+    return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
+
+
+@router.post(
+    f"{ONE}:refresh",
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="refresh_reconciliation",
+    responses=described(Reconciliation),
+)
+def refresh_reconciliation(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    require(p, Action.CLOSE_PREPARE, [entity_id], target=reconciliations.target(entity_id, period, profile_id))
+    ctx = _ctx(request)
+    payload: dict[str, Any] = {}
+    if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
+        return stored
+    with ctx.engine.connect() as conn:
+        reconciliations.refreshable(conn, entity_id, period, profile_id, p=p)
+    read = reconciliations.read_gl(ctx, p, entity_id, period)  # outside the transaction
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload=payload,
+        step=lambda tx: reconciliations.refresh(
+            tx, entity_id, period, profile_id, read, p=p, request_id=request_id_var.get()
+        )[0][0],
+    )
+
+
+@router.post(
+    f"{ONE}:support",
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="support_reconciliation",
+    responses=described(Reconciliation),
+)
+def support_reconciliation(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    body: SupportBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload=body.model_dump(mode="json"),
+        step=lambda tx: reconciliations.support(
+            tx,
+            entity_id,
+            period,
+            profile_id,
+            p=p,
+            supporting_minor=body.supporting_minor,
+            note=body.note,
+            request_id=request_id_var.get(),
+        ),
+    )
+
+
+@router.post(
+    f"{ONE}/items",
+    status_code=201,
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="add_reconciliation_item",
+    responses=described(ItemAdded, status=201),
+)
+def add_reconciliation_item(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    body: ItemBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    if body.amount_minor == 0:
+        issue = {"code": "zero_amount", "path": "/amount_minor", "message": "an item's amount is never zero"}
+        raise Problem(422, "An item needs an amount", kind="validation-failed", issues=[issue])
+    item = reconciliations.NewItem(
+        kind=body.kind,
+        description=body.description,
+        reference=body.reference,
+        amount_minor=body.amount_minor,
+        arose_on=body.arose_on,
+        expected_clear_on=body.expected_clear_on,
+        journal_id=body.journal_id,
+    )
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload=body.model_dump(mode="json"),
+        status=201,
+        step=lambda tx: reconciliations.add_item(
+            tx, entity_id, period, profile_id, item, p=p, request_id=request_id_var.get()
+        ),
+    )
+
+
+@router.post(
+    f"{ITEM}:remove",
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="remove_reconciliation_item",
+    responses=described(Reconciliation),
+)
+def remove_reconciliation_item(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    item_id: UUID,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload={"item_id": str(item_id)},
+        step=lambda tx: reconciliations.remove_item(
+            tx, entity_id, period, profile_id, item_id, p=p, request_id=request_id_var.get()
+        ),
+    )
+
+
+@router.post(
+    f"{ITEM}:link",
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="link_reconciliation_item",
+    responses=described(Reconciliation),
+)
+def link_reconciliation_item(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    item_id: UUID,
+    body: LinkBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload={"item_id": str(item_id)} | body.model_dump(mode="json"),
+        step=lambda tx: reconciliations.link_item(
+            tx, entity_id, period, profile_id, item_id, journal_id=body.journal_id, p=p, request_id=request_id_var.get()
+        ),
+    )
+
+
+@router.post(
+    f"{ONE}:prepare",
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="prepare_reconciliation",
+    responses=described(Reconciliation),
+)
+def prepare_reconciliation(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload={},
+        step=lambda tx: reconciliations.prepare(
+            tx, entity_id, period, profile_id, p=p, request_id=request_id_var.get()
+        ),
+    )
+
+
+@router.post(
+    f"{ONE}:review",
+    openapi_extra=access(Action.CLOSE_REVIEW),
+    name="review_reconciliation",
+    responses=described(Reconciliation),
+)
+def review_reconciliation(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_REVIEW,
+        payload={},
+        step=lambda tx: reconciliations.review(tx, entity_id, period, profile_id, p=p, request_id=request_id_var.get()),
+    )
+
+
+@router.post(
+    f"{ONE}:approve",
+    openapi_extra=access(Action.CLOSE_REVIEW),
+    name="approve_reconciliation",
+    responses=described(Reconciliation),
+)
+def approve_reconciliation(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_REVIEW,
+        payload={},
+        step=lambda tx: reconciliations.approve(
+            tx, entity_id, period, profile_id, p=p, request_id=request_id_var.get()
+        ),
+    )
+
+
+@router.post(
+    f"{ONE}:send-back",
+    openapi_extra=access(Action.CLOSE_REVIEW),
+    name="send_back_reconciliation",
+    responses=described(Reconciliation),
+)
+def send_back_reconciliation(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    body: ReasonBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_REVIEW,
+        payload=body.model_dump(mode="json"),
+        step=lambda tx: reconciliations.send_back(
+            tx, entity_id, period, profile_id, p=p, reason=body.reason, request_id=request_id_var.get()
+        ),
+    )
+
+
+@router.post(
+    f"{ONE}:reopen",
+    openapi_extra=access(Action.PERIOD_MANAGE),
+    name="reopen_reconciliation",
+    responses=described(Reconciliation),
+)
+def reopen_reconciliation(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    body: ReasonBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.PERIOD_MANAGE,
+        payload=body.model_dump(mode="json"),
+        step=lambda tx: reconciliations.reopen(
+            tx, entity_id, period, profile_id, p=p, reason=body.reason, request_id=request_id_var.get()
+        ),
+    )
+
+
+@router.post(
+    f"{ONE}:reassign",
+    openapi_extra=access(Action.PERIOD_MANAGE),
+    name="reassign_reconciliation",
+    responses=described(Reconciliation),
+)
+def reassign_reconciliation(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    body: ReconReassignBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    if body.preparer is None and body.reviewer is None and body.approver is None:
+        raise Problem(422, "Name a new preparer, reviewer or approver", kind="validation-failed")
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.PERIOD_MANAGE,
+        payload=body.model_dump(mode="json"),
+        step=lambda tx: reconciliations.reassign(
+            tx,
+            entity_id,
+            period,
+            profile_id,
+            p=p,
+            preparer=body.preparer,
+            reviewer=body.reviewer,
+            approver=body.approver,
+            request_id=request_id_var.get(),
+        ),
+    )

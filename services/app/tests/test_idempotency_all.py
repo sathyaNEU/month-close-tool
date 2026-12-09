@@ -109,7 +109,7 @@ def _flow(r: Replayer, base: str, config_id: str, spec: dict[str, Any], day: str
 
 def _journaling_body(resource: str, config_id: str) -> dict[str, Any]:
     ids = ("recurring_id", "type_id", "definition_id", "mapping_id", "chart_id", "dimension_set_id", "entity_set_id",
-           "matrix_id", "template_id", "checklist_id", "rules_id")  # fmt: skip
+           "matrix_id", "template_id", "checklist_id", "rules_id", "profiles_id")  # fmt: skip
     for res, body in journal_samples():
         spec_id = next((body["spec"][k] for k in ids if k in body["spec"]), "accounting_policy")
         if res == resource and spec_id == config_id:
@@ -334,6 +334,47 @@ def _close(r: Replayer, client: TestClient) -> None:
         r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active[resource]["etag"])
 
 
+def _reconciliations(r: Replayer, client: TestClient) -> None:
+    """Stage 8c: the sample reconciliation profiles, and October's reconciliations taken through every move."""
+    base, config_id = "/api/v1/reconciliation-profiles", "sample_reconciliations"
+    body = _journaling_body("reconciliation-profiles", config_id)
+    active = _flow(r, base, config_id, body["spec"], body["effective_from"])
+    _versions_and_rejection(r, "reconciliation-profiles", config_id, body, 2)
+    rc, october = "/api/v1/reconciliations", {"entity_id": "US01", "period": "2026-10"}
+    made = r.post(rc, rc, ADMIN, october)
+    monthly = ["cash_operating", "psp_clearing", "seller_payables", "stored_value", "suspense"]
+    assert sorted(made["generated"]) == monthly  # the quarterly reserve isn't due in October
+    refreshed = r.post(f"{rc}:refresh", f"{rc}:refresh", ADMIN, october, writes=2)  # the reads; suspense certified
+    assert refreshed["auto_certified"] == ["suspense"]
+    one, items = rc + "/{entity_id}/{period}/{profile_id}", rc + "/{entity_id}/{period}/{profile_id}/items"
+
+    def move(profile_id: str, verb: str, user: str, body: Any = None) -> Any:
+        return r.post(f"{one}:{verb}", f"{rc}/US01/2026-10/{profile_id}:{verb}", user, body)
+
+    for profile_id in ("seller_payables", "cash_operating"):
+        gl = move(profile_id, "refresh", "1001")["gl_minor"]
+        move(profile_id, "support", "1001", {"supporting_minor": gl, "note": "the subledger's report"})
+    item = {"kind": "timing", "description": "payout in transit", "amount_minor": 5, "arose_on": "2026-10-30",
+            "expected_clear_on": "2026-11-02"}  # fmt: skip
+    added = r.post(items, f"{rc}/US01/2026-10/seller_payables/items", "1001", item)
+    at = f"{rc}/US01/2026-10/seller_payables/items/{added['item_id']}"
+    reader = {"X-Forwarded-User": AUTHOR, "X-Forwarded-Email": "a@x"}
+    journal_id = client.get("/api/v1/journals?entity_id=US01&limit=1", headers=reader).json()["items"][0]["journal_id"]
+    r.post(items + "/{item_id}:link", f"{at}:link", "1001", {"journal_id": journal_id})
+    r.post(items + "/{item_id}:remove", f"{at}:remove", "1001")
+    move("seller_payables", "prepare", "1001")
+    assert move("seller_payables", "review", "1004")["status"] == "certified"  # medium risk
+    move("seller_payables", "reopen", ADMIN, {"reason": "a late payout"})
+    move("seller_payables", "prepare", "1001")
+    move("seller_payables", "send-back", "1004", {"reason": "attach the payout report"})
+    move("cash_operating", "prepare", "1001")
+    assert move("cash_operating", "review", "1004")["status"] == "reviewed"  # high risk: its approver certifies
+    assert move("cash_operating", "approve", "1005")["status"] == "certified"
+    move("psp_clearing", "reassign", ADMIN, {"approver": APPROVER})
+    retire = {"effective_to": "2027-01-01"}
+    r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active["etag"])
+
+
 def _retire_workflow(r: Replayer, active: dict[str, dict[str, Any]]) -> None:
     """Users before what they use: the recurring journal, the template, then the matrix."""
     for resource, config_id in (
@@ -399,6 +440,7 @@ def test_every_post_replays_byte_identically_without_a_second_effect(
         _journals(r, engine)
         _posting(r, ctx, fake, lake)
         _close(r, client)  # before _ledger, whose journaling run stays in progress and would hold off the soft close
+        _reconciliations(r, client)  # on _close's soft-closed October, which still takes the close's work
         _ledger(r)
         _retire_workflow(r, active)
 

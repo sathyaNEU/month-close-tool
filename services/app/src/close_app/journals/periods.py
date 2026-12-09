@@ -200,13 +200,17 @@ def move(
         if waiting:
             listed = ", ".join(f"{row['entity_id']}-{n}" for n in waiting[:20])
             raise Problem(409, "Journals in the period are waiting for approval or posting", listed, kind="conflict")
-        if gate.has_checklist(tx, row["entity_id"], row["period"]):  # Stage 8b: PeriodCloseWorkflow
-            if row["status"] != "soft_closed":
-                detail = "a period with a close checklist is soft-closed first"
-                raise Problem(409, "Soft-close the period first", detail, kind="conflict")
+        checklist = gate.has_checklist(tx, row["entity_id"], row["period"])  # Stage 8b: PeriodCloseWorkflow
+        if checklist and row["status"] != "soft_closed":
+            detail = "a period with a close checklist is soft-closed first"
+            raise Problem(409, "Soft-close the period first", detail, kind="conflict")
+        if checklist or gate.has_reconciliations(tx, row["entity_id"], row["period"]):  # and Stage 8c's
             blocked = gate.blockers(tx, row["entity_id"], row["period"])
             if blocked:
-                raise Problem(409, "The close checklist isn't done", "; ".join(blocked[:20]), kind="conflict")
+                title = (
+                    "The close checklist isn't done" if checklist else "The period's reconciliations aren't certified"
+                )
+                raise Problem(409, title, "; ".join(blocked[:20]), kind="conflict")
         pause_after_close_check()
     if verb == "reopen" and not reason:
         raise Problem(422, "Reopening a period needs a reason", kind="validation-failed")

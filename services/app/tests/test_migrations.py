@@ -25,7 +25,7 @@ TABLES = {
     "journal_approvals", "journal_history", "delegations", "attachments", "notifications", "posting_runs",
     "journal_conversions", "config_snapshots", "journaling_runs", "ledger_pins", "erp_trial_balances",
     "erp_trial_balance_lines", "close_checklists", "close_tasks", "close_task_events", "flux_explanations",
-    "flux_reviews", "people",
+    "flux_reviews", "people", "reconciliations", "reconciliation_items", "reconciliation_events",
 }  # fmt: skip
 
 
@@ -103,6 +103,9 @@ def test_up_down_up_is_clean_and_keeps_the_privilege_rules(engine: Engine, admin
         "UPDATE flux_explanations SET explanation = 'x'",  # ...as are flux explanations and reviews
         "DELETE FROM flux_reviews",
         "DELETE FROM people",  # ...people stay named after they leave (Stage 9a)
+        "DELETE FROM reconciliations",  # ...a reconciliation is reopened, never deleted (Stage 8c)
+        "DELETE FROM reconciliation_items",  # ...an item is marked removed, and kept
+        "UPDATE reconciliation_events SET actor = 'x'",  # ...their history is append-only
     ):
         with pytest.raises(ProgrammingError, match="permission denied"), engine.begin() as tx:
             tx.execute(text(statement))

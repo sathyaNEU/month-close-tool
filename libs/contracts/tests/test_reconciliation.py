@@ -1,0 +1,111 @@
+"""Account reconciliations' contract (Stage 8c): profiles refuse what can't be certified, and the arithmetic of a
+reconciliation is exact."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from close_contracts.config.reconciliation import (
+    ReconProfile,
+    ReconProfiles,
+    age_bucket,
+    age_days,
+    auto_certifies,
+    unexplained,
+    within,
+)
+
+
+def profile(**fields: Any) -> ReconProfile:
+    body: dict[str, Any] = {
+        "profile_id": "psp_clearing",
+        "name": "PSP clearing",
+        "account": "1120",
+        "preparer": "1001",
+        "reviewer": "1004",
+    }
+    return ReconProfile.model_validate(body | fields)
+
+
+def test_a_profile_refuses_what_could_not_be_certified() -> None:
+    for fields, message in (
+        ({"reviewer": "1001"}, "different people"),
+        ({"risk": "high"}, "needs an approver"),
+        ({"approver": "1005"}, "only a high-risk"),
+        ({"risk": "high", "approver": "1004"}, "different people"),
+        ({"risk": "high", "approver": "1005", "auto_certify": "zero_balance"}, "never certified automatically"),
+        ({"entities": ["US01", "US01"]}, "distinct"),
+        ({"tolerance_minor": {"USD": -1}}, "from 0"),
+        ({"tolerance_minor": {"usd": 1}}, "currency code"),
+    ):
+        with pytest.raises(ValidationError, match=message):
+            profile(**fields)
+    assert profile(risk="high", approver="1005").approver == "1005"
+
+
+def test_profiles_are_unique_and_an_account_is_reconciled_once_per_entity() -> None:
+    with pytest.raises(ValidationError, match="unique"):
+        ReconProfiles(profiles_id="sample_recs", name="Recs", profiles=(profile(), profile()))
+    with pytest.raises(ValidationError, match="reconciled twice"):
+        ReconProfiles(
+            profiles_id="sample_recs",
+            name="Recs",
+            profiles=(profile(), profile(profile_id="other", entities=["US01"])),
+        )
+    split = ReconProfiles(
+        profiles_id="sample_recs",
+        name="Recs",
+        profiles=(profile(entities=["EU01"]), profile(profile_id="other", entities=["US01"], frequency="quarterly")),
+    )
+    assert [p.profile_id for p in split.due("US01", "2026-09")] == ["other"]  # quarterly: each quarter's last month
+    assert [p.profile_id for p in split.due("US01", "2026-08")] == []
+    assert [p.profile_id for p in split.due("EU01", "2026-08")] == ["psp_clearing"]
+
+
+def test_the_unexplained_difference_and_the_tolerance_are_exact() -> None:
+    assert unexplained(10**17 + 1, 10**17, [1]) == 0  # past 2**53, still exact
+    assert unexplained(500, 300, [150, 25]) == 25
+    assert (within(-25, 25), within(26, 25)) == (True, False)
+
+
+def test_an_item_ages_from_the_day_it_arose() -> None:
+    end = date(2026, 9, 30)
+    assert [age_bucket(age_days(date(2026, 9, d), end)) for d in (30, 1)] == ["0-30", "0-30"]
+    assert age_bucket(age_days(date(2026, 8, 1), end)) == "31-60"
+    assert age_bucket(age_days(date(2026, 7, 2), end)) == "61-90"
+    assert age_bucket(age_days(date(2026, 7, 1), end)) == "over-90"
+    assert age_days(date(2026, 10, 3), end) == 0  # never negative
+
+
+def test_each_auto_certification_rule() -> None:
+    def certify(rule: Any, **kw: Any) -> bool:
+        base: dict[str, Any] = {
+            "gl_minor": 0,
+            "supporting_minor": 0,
+            "unexplained_minor": 0,
+            "tolerance_minor": 0,
+            "activity_minor": 0,
+            "lines": 0,
+            "previous": None,
+        }
+        ok, evidence = auto_certifies(rule, **(base | kw))
+        assert evidence["rule"] == rule
+        return ok
+
+    assert certify("zero_balance")
+    assert not certify("zero_balance", gl_minor=5, supporting_minor=5)
+    assert not certify(None)
+    assert not certify("no_activity", gl_minor=700, supporting_minor=700)  # nothing certified before
+    previous = {"gl_minor": 700}
+    assert certify("no_activity", gl_minor=700, supporting_minor=700, previous=previous)
+    assert not certify("no_activity", gl_minor=700, supporting_minor=700, activity_minor=1, previous=previous)
+    assert not certify("no_activity", gl_minor=700, supporting_minor=700, lines=2, previous=previous)  # offsetting
+    assert certify("within_tolerance_of_last", gl_minor=705, supporting_minor=705, tolerance_minor=5, previous=previous)
+    assert not certify(
+        "within_tolerance_of_last", gl_minor=706, supporting_minor=706, tolerance_minor=5, previous=previous
+    )
+    assert not certify("zero_balance", unexplained_minor=1)  # an unexplained difference certifies nothing

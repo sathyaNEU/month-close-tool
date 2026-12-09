@@ -1,0 +1,1073 @@
+"""Account reconciliations (Stage 8c, ADR-0023): a Postgres state machine per entity, period and profile, run like the
+close tasks (:mod:`close_app.close.checklists`).
+
+- **Generating** (:func:`generate`). The controller generates an entity's reconciliations for a period from the
+  active profiles, one per profile due, each a frozen copy of its profile, so a later version never changes a close in
+  progress. Generating again adds only the ones a later version made due. A new reconciliation carries the items of
+  the latest earlier certified reconciliation of its profile, keeping the day each arose, except adjustments whose
+  journal has posted by then.
+- **The GL balance** is read through the read path outside any transaction (:func:`read_gl`), Postgres time first, as
+  8b's checks do, and recorded with that time (:func:`refresh`). A reconciliation whose balance is unchanged keeps its
+  sign-offs and is current again; one whose balance moved goes back to open. A read older than the one recorded is
+  ignored. The preparer enters the supporting balance with its source (:func:`support`), and the items that explain
+  the difference (:func:`add_item`, :func:`remove_item`, :func:`link_item`).
+- **Certification** moves ``open -> prepared -> certified``, and for high risk ``prepared -> reviewed -> certified``.
+  - Its preparer prepares once the unexplained difference is within the tolerance.
+  - Its reviewer reviews, which certifies it below high risk; for high risk its approver approves after them.
+  - Every sign-off needs the GL balance current. Nobody reviews or approves their own preparation, and the approver
+    is neither the preparer nor the reviewer (the table's constraints enforce it too).
+  - A reviewer or approver sends it back to open with a reason. The controller reopens one with a reason, or
+    reassigns one that isn't certified.
+  - Acting on a reconciliation assigned to someone else is a 409, never a 403, because the role allows it.
+- **Auto-certification.** When a refresh leaves a low or medium risk reconciliation open and its profile has a rule,
+  the rule is tried. It uses the entered supporting balance or, when none is entered, the rule's own: zero for
+  ``zero_balance``, otherwise the previous certified reconciliation's. When it holds, the reconciliation is certified
+  by ``system:auto-certification`` with the evidence. A person who sends one back or reopens it turns the rule off
+  for that reconciliation, so a person certifies it.
+- **Moves take turns** on an entity's period (an advisory lock), then hold the period ``FOR SHARE``: they happen only
+  while it takes entries (open or soft-closed), and never interleave with its close.
+- **The close** waits for every generated reconciliation to be certified and current (:mod:`close_app.close.gate`).
+  The ``reconciliations_certified`` check (:func:`check`) also needs every reconciliation the active profiles make
+  due to be generated.
+- **History.** Every move adds a row to the insert-only ``reconciliation_events`` and an audit event.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any, Final
+
+from sqlalchemy import Connection, RowMapping, text
+
+from close_app import audit, close_configs
+from close_app.authz import Action, holds
+from close_app.close import gate
+from close_app.context import AppContext
+from close_app.errors import Problem
+from close_app.identity import Principal
+from close_app.journals import periods, store
+from close_app.ledger.balances import balances
+from close_contracts.config.reconciliation import (
+    AGE_BUCKETS,
+    age_bucket,
+    age_days,
+    auto_certifies,
+    unexplained,
+    within,
+)
+from close_contracts.journals import for_people
+
+AUTO: Final = "system:auto-certification"  # the actor of a certification a profile's rule makes
+MAX_ITEMS: Final = 1000  # a reconciliation's items; a longer list belongs in a supporting schedule
+FIELDS: Final = (
+    "entity_id", "period", "profile_id", "profiles_id", "profiles_version", "name", "account", "risk", "frequency",
+    "preparer", "reviewer", "approver", "supporting_source", "currency", "tolerance_minor", "auto_rule",
+    "instructions", "status", "gl_minor", "activity_minor", "gl_lines", "gl_read_at", "supporting_minor",
+    "supporting_note", "prepared_by", "prepared_at", "reviewed_by", "reviewed_at", "approved_by", "approved_at",
+    "certified_at", "auto_evidence", "generated_by", "generated_at", "row_version",
+)  # fmt: skip
+ITEM_FIELDS: Final = (
+    "item_id", "kind", "description", "reference", "amount_minor", "arose_on", "expected_clear_on", "journal_id",
+    "carried_from", "created_by", "created_at", "removed_by", "removed_at",
+)  # fmt: skip
+_TURN: Final = text(  # an entity's period's reconciliation moves, one at a time
+    "SELECT pg_advisory_xact_lock(hashtextextended('close.reconciliations:' || :e || ':' || :p, 0))"
+)
+_PERIOD_SHARE: Final = text("SELECT status FROM accounting_periods WHERE entity_id = :e AND period = :p FOR SHARE")
+_PERIOD: Final = text("SELECT status FROM accounting_periods WHERE entity_id = :e AND period = :p")
+_ONE: Final = text("SELECT * FROM reconciliations WHERE entity_id = :e AND period = :p AND profile_id = :r")
+_ONE_LOCKED: Final = text(
+    "SELECT * FROM reconciliations WHERE entity_id = :e AND period = :p AND profile_id = :r FOR UPDATE"
+)
+_ALL_LOCKED: Final = text(
+    "SELECT * FROM reconciliations WHERE entity_id = :e AND period = :p ORDER BY profile_id FOR UPDATE"
+)
+_ANY: Final = text("SELECT 1 FROM reconciliations WHERE entity_id = :e AND period = :p LIMIT 1")
+_GENERATED: Final = text(
+    "SELECT profile_id, status, gl_read_at FROM reconciliations WHERE entity_id = :e AND period = :p "
+    "ORDER BY profile_id"
+)
+_INSERT: Final = text(
+    "INSERT INTO reconciliations (entity_id, period, profile_id, profiles_id, profiles_version, name, account, risk, "
+    "frequency, preparer, reviewer, approver, supporting_source, currency, tolerance_minor, auto_rule, instructions, "
+    "status, generated_by) VALUES (:e, :p, :r, :pid, :pv, :name, :account, :risk, :freq, :prep, :rev, :appr, :src, "
+    ":cur, :tol, :auto, :ins, 'open', :by) ON CONFLICT (entity_id, period, profile_id) DO NOTHING RETURNING profile_id"
+)
+_PREVIOUS: Final = text(  # the latest earlier certified reconciliation of the profile
+    "SELECT * FROM reconciliations WHERE entity_id = :e AND profile_id = :r AND period < :p AND status = 'certified' "
+    "ORDER BY period DESC LIMIT 1"
+)
+_CARRY: Final = text(  # its items still listed, but not adjustments whose journal has posted by this period
+    "INSERT INTO reconciliation_items (item_id, entity_id, period, profile_id, kind, description, reference, "
+    "amount_minor, arose_on, expected_clear_on, journal_id, carried_from, created_by) "
+    "SELECT gen_random_uuid(), i.entity_id, :p, i.profile_id, i.kind, i.description, i.reference, i.amount_minor, "
+    "i.arose_on, i.expected_clear_on, i.journal_id, i.item_id, :by FROM reconciliation_items i "
+    "LEFT JOIN journals j ON j.journal_id = i.journal_id "
+    "WHERE i.entity_id = :e AND i.period = :prev AND i.profile_id = :r AND i.removed_at IS NULL "
+    "AND (i.kind <> 'adjustment' OR j.journal_id IS NULL OR j.status <> 'posted' OR j.period > :p)"
+)
+_ITEMS: Final = text(
+    "SELECT * FROM reconciliation_items WHERE entity_id = :e AND period = :p AND profile_id = :r "
+    "ORDER BY arose_on, created_at, item_id"
+)
+_ITEM_TOTAL: Final = text(
+    "SELECT coalesce(sum(amount_minor), 0) AS total, count(*) AS n FROM reconciliation_items "
+    "WHERE entity_id = :e AND period = :p AND profile_id = :r AND removed_at IS NULL"
+)
+_ITEM_LOCKED: Final = text(
+    "SELECT * FROM reconciliation_items WHERE item_id = :i AND entity_id = :e AND period = :p AND profile_id = :r "
+    "FOR UPDATE"
+)
+_ADD_ITEM: Final = text(
+    "INSERT INTO reconciliation_items (item_id, entity_id, period, profile_id, kind, description, reference, "
+    "amount_minor, arose_on, expected_clear_on, journal_id, created_by) VALUES (:i, :e, :p, :r, :kind, :desc, :ref, "
+    ":amount, :arose, :clear, :j, :by)"
+)
+_REMOVE_ITEM: Final = text(
+    "UPDATE reconciliation_items SET removed_by = :by, removed_at = clock_timestamp() WHERE item_id = :i"
+)
+_LINK_ITEM: Final = text("UPDATE reconciliation_items SET journal_id = :j WHERE item_id = :i")
+_TOUCH: Final = text(  # its items changed
+    "UPDATE reconciliations SET row_version = row_version + 1 WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_JOURNAL: Final = text("SELECT entity_id, number, status, period FROM journals WHERE journal_id = :j")
+_EVENT: Final = text(
+    "INSERT INTO reconciliation_events (event_id, entity_id, period, profile_id, action, actor, note, detail) "
+    "VALUES (:id, :e, :p, :r, :a, :by, :note, CAST(:detail AS jsonb))"
+)
+_HISTORY: Final = text(
+    "SELECT action, actor, at, note, detail FROM reconciliation_events WHERE entity_id = :e AND period = :p "
+    "AND profile_id = :r ORDER BY at, event_id"
+)
+_READ: Final = text(
+    "UPDATE reconciliations SET gl_minor = :gl, activity_minor = :act, gl_lines = :lines, gl_read_at = :at, "
+    "row_version = row_version + 1 WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_RESET: Final = text(  # back to open, every sign-off cleared: the balance it attested moved
+    "UPDATE reconciliations SET status = 'open', prepared_by = NULL, prepared_at = NULL, reviewed_by = NULL, "
+    "reviewed_at = NULL, approved_by = NULL, approved_at = NULL, certified_at = NULL, auto_evidence = NULL, "
+    "row_version = row_version + 1 WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_OPENED: Final = text(  # back to open by a person, who also turns its auto-certification rule off
+    "UPDATE reconciliations SET status = 'open', prepared_by = NULL, prepared_at = NULL, reviewed_by = NULL, "
+    "reviewed_at = NULL, approved_by = NULL, approved_at = NULL, certified_at = NULL, auto_evidence = NULL, "
+    "auto_rule = NULL, row_version = row_version + 1 WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_SUPPORTED: Final = text(
+    "UPDATE reconciliations SET supporting_minor = :s, supporting_note = :n, row_version = row_version + 1 "
+    "WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_PREPARED: Final = text(
+    "UPDATE reconciliations SET status = 'prepared', prepared_by = :by, prepared_at = clock_timestamp(), "
+    "row_version = row_version + 1 WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_REVIEWED: Final = text(  # high risk: the approver certifies it
+    "UPDATE reconciliations SET status = 'reviewed', reviewed_by = :by, reviewed_at = clock_timestamp(), "
+    "row_version = row_version + 1 WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_REVIEWED_CERTIFIED: Final = text(
+    "UPDATE reconciliations SET status = 'certified', reviewed_by = :by, reviewed_at = clock_timestamp(), "
+    "certified_at = clock_timestamp(), row_version = row_version + 1 "
+    "WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_APPROVED: Final = text(
+    "UPDATE reconciliations SET status = 'certified', approved_by = :by, approved_at = clock_timestamp(), "
+    "certified_at = clock_timestamp(), row_version = row_version + 1 "
+    "WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_AUTO_CERTIFIED: Final = text(
+    "UPDATE reconciliations SET status = 'certified', supporting_minor = :s, supporting_note = :n, "
+    "certified_at = clock_timestamp(), auto_evidence = CAST(:ev AS jsonb), row_version = row_version + 1 "
+    "WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_REASSIGNED: Final = text(
+    "UPDATE reconciliations SET preparer = :prep, reviewer = :rev, approver = :appr, row_version = row_version + 1 "
+    "WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_LIST: Final = text(
+    "SELECT r.*, coalesce(s.total, 0) AS items_minor, coalesce(s.n, 0) AS item_count, s.oldest "
+    "FROM reconciliations r LEFT JOIN LATERAL (SELECT sum(i.amount_minor) AS total, count(*) AS n, "
+    "min(i.arose_on) AS oldest FROM reconciliation_items i WHERE i.entity_id = r.entity_id AND i.period = r.period "
+    "AND i.profile_id = r.profile_id AND i.removed_at IS NULL) s ON true "
+    "WHERE r.entity_id = :e AND r.period = :p "
+    "AND (CAST(:st AS text) IS NULL OR r.status = :st) "
+    "AND (CAST(:risk AS text) IS NULL OR r.risk = :risk) "
+    "AND (CAST(:me AS text) IS NULL OR (r.status = 'open' AND r.preparer = :me) "
+    "  OR (r.status = 'prepared' AND r.reviewer = :me) OR (r.status = 'reviewed' AND r.approver = :me)) "
+    "AND (CAST(:ca AS text) IS NULL OR (r.account, r.profile_id) > (:ca, :cr)) "
+    "ORDER BY r.account, r.profile_id LIMIT :limit"
+)
+_COUNTS: Final = text(
+    "SELECT status, risk, count(*) AS n, count(*) FILTER (WHERE gl_read_at IS NULL "
+    "OR gl_read_at < CAST(:changed AS timestamptz)) AS not_current FROM reconciliations "
+    "WHERE entity_id = :e AND period = :p GROUP BY status, risk"
+)
+STATUSES: Final = ("open", "prepared", "reviewed", "certified")
+RISKS: Final = ("low", "medium", "high")
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, date | datetime):
+        return value.isoformat()
+    return str(value) if isinstance(value, uuid.UUID) else value
+
+
+def target(entity_id: str, period: str, profile_id: str | None = None) -> str:
+    if profile_id is None:
+        return f"reconciliations:{entity_id}:{period}"
+    return f"reconciliation:{entity_id}:{period}:{profile_id}"
+
+
+def _key(row: RowMapping | dict[str, Any]) -> dict[str, Any]:
+    return {"e": row["entity_id"], "p": row["period"], "r": row["profile_id"]}
+
+
+def _conflict(title: str, detail: str | None = None) -> Problem:
+    return Problem(409, title, detail, kind="conflict")
+
+
+def _invalid(title: str, detail: str | None = None) -> Problem:
+    return Problem(422, title, detail, kind="validation-failed")
+
+
+def _none_generated(entity_id: str, period: str) -> Problem:
+    return Problem(404, "Not found", f"no reconciliations are generated for {entity_id} {period}", kind="not-found")
+
+
+# ---------------------------------------------------------------------------------------------- reading
+
+
+@dataclass(frozen=True)
+class Moment:
+    """What an answer's ``current`` and ``allowed_actions`` depend on, read once per request."""
+
+    takes_entries: bool  # the period is open or soft-closed
+    ledger_changed: datetime | None
+
+
+def moment(tx: Connection, entity_id: str, period: str) -> Moment:
+    status = tx.execute(_PERIOD, {"e": entity_id, "p": period}).scalar()
+    changed = tx.execute(gate.LEDGER_CHANGED, {"e": entity_id}).scalar()
+    return Moment(status in store.TAKES_MANUAL, changed)
+
+
+def as_json(
+    row: RowMapping, *, items_minor: int, item_count: int, p: Principal | None = None, at: Moment | None = None
+) -> dict[str, Any]:
+    out = {k: _plain(row[k]) for k in FIELDS}
+    gl, supporting = row["gl_minor"], row["supporting_minor"]
+    left = None if gl is None or supporting is None else unexplained(gl, supporting, [items_minor])
+    read = row["gl_read_at"]
+    out |= {
+        "items_minor": items_minor,
+        "item_count": item_count,
+        "unexplained_minor": left,
+        "within_tolerance": None if left is None else within(left, row["tolerance_minor"]),
+        "current": None if read is None or at is None else gate.read_current(read, at.ledger_changed),
+    }
+    if p is not None and at is not None:
+        out["allowed_actions"] = allowed_actions(p, row, left, at)
+    return out
+
+
+def allowed_actions(p: Principal, row: RowMapping, left: int | None, at: Moment) -> list[str]:
+    """What the caller may do to the reconciliation now, by the rules its steps check, so a client offers only those.
+    The steps still check every rule; a move someone else makes first can still refuse one of these."""
+    if not at.takes_entries:
+        return []
+    entity_id, status, me = row["entity_id"], row["status"], p.user_id
+    current = gate.read_current(row["gl_read_at"], at.ledger_changed)
+    reviews = holds(p.assignments, Action.CLOSE_REVIEW, entity_id)
+    manages = holds(p.assignments, Action.PERIOD_MANAGE, entity_id)
+    out: list[str] = []
+    if row["preparer"] == me and holds(p.assignments, Action.CLOSE_PREPARE, entity_id):
+        out.append("refresh")
+        if status == "open":
+            out.append("edit")
+            if current and left is not None and within(left, row["tolerance_minor"]):
+                out.append("prepare")
+    if reviews and status == "prepared" and row["reviewer"] == me:
+        out += [*(["review"] if current and row["prepared_by"] != me else []), "send_back"]
+    if reviews and status == "reviewed" and row["approver"] == me:
+        signed = me in (row["prepared_by"], row["reviewed_by"])
+        out += [*(["approve"] if current and not signed else []), "send_back"]
+    if manages and status != "open":
+        out.append("reopen")
+    if manages and status != "certified":
+        out.append("reassign")
+    return out
+
+
+def one(tx: Connection, entity_id: str, period: str, profile_id: str, *, lock: bool = False) -> RowMapping:
+    row = tx.execute(_ONE_LOCKED if lock else _ONE, {"e": entity_id, "p": period, "r": profile_id}).mappings().first()
+    if row is None:
+        raise Problem(404, "Not found", f"reconciliation {entity_id} {period} {profile_id}", kind="not-found")
+    return row
+
+
+def _reload(tx: Connection, row: RowMapping) -> RowMapping:
+    return one(tx, row["entity_id"], row["period"], row["profile_id"])
+
+
+def _items_total(tx: Connection, row: RowMapping) -> tuple[int, int]:
+    found = tx.execute(_ITEM_TOTAL, _key(row)).one()
+    return int(found.total), int(found.n)
+
+
+def answer(tx: Connection, row: RowMapping, p: Principal) -> dict[str, Any]:
+    """A reconciliation as a move answers with it."""
+    total, n = _items_total(tx, row)
+    return as_json(row, items_minor=total, item_count=n, p=p, at=moment(tx, row["entity_id"], row["period"]))
+
+
+def item_json(item: RowMapping, period_end: date) -> dict[str, Any]:
+    out = {k: _plain(item[k]) for k in ITEM_FIELDS}
+    days = age_days(item["arose_on"], period_end)
+    return out | {"age_days": days, "age_bucket": age_bucket(days), "removed": item["removed_at"] is not None}
+
+
+def detail(tx: Connection, p: Principal, entity_id: str, period: str, profile_id: str) -> dict[str, Any]:
+    """A reconciliation with its items and their ages at the period's end, the previous certified one, and its
+    history."""
+    row = one(tx, entity_id, period, profile_id)
+    items = list(tx.execute(_ITEMS, _key(row)).mappings())
+    listed = [i for i in items if i["removed_at"] is None]
+    _, end = periods.bounds(period)
+    out = as_json(
+        row,
+        items_minor=sum(int(i["amount_minor"]) for i in listed),
+        item_count=len(listed),
+        p=p,
+        at=moment(tx, entity_id, period),
+    )
+    ages = {b: {"count": 0, "amount_minor": 0} for b in AGE_BUCKETS}
+    for i in listed:
+        bucket = ages[age_bucket(age_days(i["arose_on"], end))]
+        bucket["count"] += 1
+        bucket["amount_minor"] += int(i["amount_minor"])
+    previous = tx.execute(_PREVIOUS, _key(row)).mappings().first()
+    out["previous"] = (
+        None
+        if previous is None
+        else {k: _plain(previous[k]) for k in ("period", "gl_minor", "supporting_minor", "certified_at", "status")}
+    )
+    return out | {
+        "period_end": end.isoformat(),
+        "items": [item_json(i, end) for i in items],
+        "ages": ages,
+        "history": history(tx, entity_id, period, profile_id),
+    }
+
+
+def history(tx: Connection, entity_id: str, period: str, profile_id: str) -> list[dict[str, Any]]:
+    rows = tx.execute(_HISTORY, {"e": entity_id, "p": period, "r": profile_id}).mappings()
+    return [{k: _plain(r[k]) for k in ("action", "actor", "at", "note", "detail")} for r in rows]
+
+
+def page(
+    tx: Connection,
+    p: Principal,
+    entity_id: str,
+    period: str,
+    *,
+    status: str | None,
+    risk: str | None,
+    waiting_on_me: bool,
+    after: tuple[str, str] | None,
+    limit: int,
+) -> tuple[list[dict[str, Any]], tuple[str, str] | None]:
+    """A page of the period's reconciliations by account, and where the next page starts (None at the end)."""
+    rows = (
+        tx.execute(
+            _LIST,
+            {
+                "e": entity_id,
+                "p": period,
+                "st": status,
+                "risk": risk,
+                "me": p.user_id if waiting_on_me else None,
+                "ca": after[0] if after else None,
+                "cr": after[1] if after else None,
+                "limit": limit + 1,
+            },
+        )
+        .mappings()
+        .all()
+    )
+    at = moment(tx, entity_id, period)
+    _, end = periods.bounds(period)
+    items = []
+    for r in rows[:limit]:
+        out = as_json(r, items_minor=int(r["items_minor"]), item_count=int(r["item_count"]), p=p, at=at)
+        out["oldest_item_days"] = None if r["oldest"] is None else age_days(r["oldest"], end)
+        items.append(out)
+    last = rows[limit - 1] if len(rows) > limit else None
+    return items, (None if last is None else (str(last["account"]), str(last["profile_id"])))
+
+
+def summary(tx: Connection, entity_id: str, period: str) -> dict[str, Any]:
+    """The period's reconciliations counted by status and risk, how many aren't current, and which due ones the
+    active profiles still need generated."""
+    changed = tx.execute(gate.LEDGER_CHANGED, {"e": entity_id}).scalar()
+    by_status = dict.fromkeys(STATUSES, 0)
+    by_risk = dict.fromkeys(RISKS, 0)
+    not_current = 0
+    for r in tx.execute(_COUNTS, {"e": entity_id, "p": period, "changed": changed}).mappings():
+        by_status[r["status"]] += int(r["n"])
+        by_risk[r["risk"]] += int(r["n"])
+        not_current += int(r["not_current"])
+    generated = {str(r["profile_id"]) for r in tx.execute(_GENERATED, {"e": entity_id, "p": period}).mappings()}
+    found = close_configs.active_recon_profiles(tx)
+    missing = sorted({x.profile_id for x in found[0].due(entity_id, period)} - generated) if found else []
+    return {
+        "entity_id": entity_id,
+        "period": period,
+        "total": sum(by_status.values()),
+        "by_status": by_status,
+        "by_risk": by_risk,
+        "not_current": not_current,
+        "not_generated": len(missing),
+        "not_generated_ids": missing[:50],
+        "profiles": None if found is None else {"profiles_id": found[1], "version": found[2]},
+    }
+
+
+# ---------------------------------------------------------------------------------------------- moves' helpers
+
+
+def _turn(tx: Connection, entity_id: str, period: str) -> None:
+    """A move's turn on the period's reconciliations, taken before anything is read, then the period held
+    ``FOR SHARE``: it must exist and still take entries."""
+    tx.execute(_TURN, {"e": entity_id, "p": period})
+    status = tx.execute(_PERIOD_SHARE, {"e": entity_id, "p": period}).scalar()
+    if status is None:
+        raise Problem(404, "Not found", f"period {entity_id} {period}", kind="not-found")
+    if status not in store.TAKES_MANUAL:
+        raise _conflict(f"The period is {status}", f"{entity_id} {period}")
+
+
+def _assigned(row: RowMapping, who: str, user_id: str) -> None:
+    if row[who] != user_id:
+        detail = f"{row['profile_id']}'s {who} is {row[who]}" if row[who] else f"{row['profile_id']} has no {who}"
+        raise _conflict(f"The reconciliation's {who} is someone else", detail)
+
+
+def _current(tx: Connection, row: RowMapping) -> None:
+    changed = tx.execute(gate.LEDGER_CHANGED, {"e": row["entity_id"]}).scalar()
+    if not gate.read_current(row["gl_read_at"], changed):
+        detail = "the ledger changed after the GL balance was read: refresh it"
+        raise _conflict("The GL balance isn't current", detail)
+
+
+def _event(
+    tx: Connection,
+    row: RowMapping | dict[str, Any],
+    action: str,
+    actor: str,
+    *,
+    note: str | None = None,
+    detail: dict[str, Any] | None = None,
+) -> None:
+    tx.execute(
+        _EVENT,
+        _key(row)
+        | {
+            "id": uuid.uuid4(),
+            "a": action,
+            "by": actor,
+            "note": note,
+            "detail": json.dumps(detail, default=str) if detail is not None else None,
+        },
+    )
+
+
+def _audit(tx: Connection, actor: str, action: str, row: RowMapping, request_id: str | None, **payload: Any) -> None:
+    event = audit.Event(
+        actor,
+        f"close.reconciliation.{action}",
+        entity_ids=(row["entity_id"],),
+        target=target(row["entity_id"], row["period"], row["profile_id"]),
+        payload={"status": row["status"], "row_version": row["row_version"], **payload},
+    )
+    audit.append(tx, event, request_id)
+
+
+def _open_for_preparer(
+    tx: Connection, entity_id: str, period: str, profile_id: str, *, p: Principal, verb: str = "change"
+) -> RowMapping:
+    """Its turn, then the reconciliation locked: its preparer's, and open."""
+    _turn(tx, entity_id, period)
+    row = one(tx, entity_id, period, profile_id, lock=True)
+    _assigned(row, "preparer", p.user_id)
+    if row["status"] != "open":
+        raise _conflict(f"Cannot {verb} a {row['status']} reconciliation", "send it back or reopen it first")
+    return row
+
+
+# ---------------------------------------------------------------------------------------------- generating
+
+
+def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, request_id: str | None) -> dict[str, Any]:
+    """Generate the reconciliations the active profiles make due for the entity in the period, carrying items."""
+    _turn(tx, entity_id, period)
+    found = close_configs.active_recon_profiles(tx)
+    if found is None:
+        raise _conflict("No reconciliation profiles are active")
+    profiles, profiles_id, version = found
+    due = profiles.due(entity_id, period)
+    if not due:
+        raise _conflict("No reconciliation is due", f"the active profiles have none for {entity_id} in {period}")
+    entity = close_configs.active_entity(tx, entity_id)
+    if entity is None:
+        raise _invalid("The entity isn't in the active entity set", entity_id)
+    made: list[str] = []
+    carried = 0
+    for profile in due:
+        key = {"e": entity_id, "p": period, "r": profile.profile_id}
+        created = tx.execute(
+            _INSERT,
+            key
+            | {
+                "pid": profiles_id,
+                "pv": version,
+                "name": profile.name,
+                "account": profile.account,
+                "risk": profile.risk,
+                "freq": profile.frequency,
+                "prep": profile.preparer,
+                "rev": profile.reviewer,
+                "appr": profile.approver,
+                "src": profile.supporting,
+                "cur": entity.functional_currency,
+                "tol": profile.tolerance(entity.functional_currency),
+                "auto": profile.auto_certify,
+                "ins": profile.instructions,
+                "by": p.user_id,
+            },
+        ).first()
+        if created is None:  # generated already, by an earlier version or a concurrent request
+            continue
+        previous = tx.execute(_PREVIOUS, key).mappings().first()
+        n = 0 if previous is None else tx.execute(_CARRY, key | {"prev": previous["period"], "by": p.user_id}).rowcount
+        carried += n
+        made.append(profile.profile_id)
+        detail = {
+            "profiles_id": profiles_id,
+            "version": version,
+            "carried_items": n,
+            "carried_from": None if previous is None else previous["period"],
+        }
+        _event(
+            tx,
+            {"entity_id": entity_id, "period": period, "profile_id": profile.profile_id},
+            "generate",
+            p.user_id,
+            detail=detail,
+        )
+    if not made:
+        raise _conflict("The period's reconciliations are generated", f"every one due for {entity_id} in {period}")
+    payload = {"profiles_id": profiles_id, "version": version, "generated": len(made), "carried_items": carried}
+    event = audit.Event(
+        p.user_id,
+        "close.reconciliation.generate",
+        entity_ids=(entity_id,),
+        target=target(entity_id, period),
+        payload=payload | {"first": made[:50]},
+    )
+    audit.append(tx, event, request_id)
+    return {
+        "entity_id": entity_id,
+        "period": period,
+        "profiles_id": profiles_id,
+        "profiles_version": version,
+        "generated": made,
+        "carried_items": carried,
+    }
+
+
+# ---------------------------------------------------------------------------------------------- balances
+
+
+@dataclass(frozen=True)
+class GlRead:
+    """An entity's GL balances for a period, read outside any transaction, and the Postgres time taken first."""
+
+    started: datetime
+    accounts: dict[str, tuple[int, int, int]]  # account -> (closing, net activity, lines in the period)
+
+    def balance(self, account: str) -> tuple[int, int, int]:
+        return self.accounts.get(account, (0, 0, 0))
+
+
+def read_gl(ctx: AppContext, p: Principal, entity_id: str, period: str) -> GlRead:
+    with ctx.engine.connect() as conn:
+        started: datetime = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
+    found = balances(ctx, p, entity_id, period)
+    accounts = {
+        str(a["account"]): (
+            int(a["closing_minor"]),
+            int(a["closing_minor"]) - int(a["opening_minor"]),
+            int(a["lines"]),
+        )
+        for a in found["accounts"]
+    }
+    return GlRead(started, accounts)
+
+
+def refreshable(conn: Connection, entity_id: str, period: str, profile_id: str | None, *, p: Principal) -> None:
+    """What a refresh checks before its GL read, so a refusal costs no read; the transaction checks it again."""
+    status = conn.execute(_PERIOD, {"e": entity_id, "p": period}).scalar()
+    if status is None:
+        raise Problem(404, "Not found", f"period {entity_id} {period}", kind="not-found")
+    if status not in store.TAKES_MANUAL:
+        raise _conflict(f"The period is {status}", f"{entity_id} {period}")
+    if profile_id is None:
+        if conn.execute(_ANY, {"e": entity_id, "p": period}).first() is None:
+            raise _none_generated(entity_id, period)
+    else:
+        _assigned(one(conn, entity_id, period, profile_id), "preparer", p.user_id)
+
+
+def refresh(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str | None,
+    read: GlRead,
+    *,
+    p: Principal,
+    request_id: str | None,
+) -> list[tuple[RowMapping, str]]:
+    """Record ``read`` on one reconciliation (its preparer's refresh) or on every one in the period (the controller's),
+    trying each open one's auto-certification rule. Returns each as it now is, with what happened to it:
+    ``kept`` (a later read was recorded already), ``read``, ``reset`` (its balance moved) or ``auto_certified``."""
+    _turn(tx, entity_id, period)
+    if profile_id is not None:
+        row = one(tx, entity_id, period, profile_id, lock=True)
+        _assigned(row, "preparer", p.user_id)
+        rows = [row]
+    else:
+        rows = list(tx.execute(_ALL_LOCKED, {"e": entity_id, "p": period}).mappings())
+        if not rows:
+            raise _none_generated(entity_id, period)
+    one_by_one = profile_id is not None
+    done = [_record(tx, row, read, actor=p.user_id, request_id=request_id, audit_read=one_by_one) for row in rows]
+    if not one_by_one:  # one audit event for the period's reads; each reset and certification has its own
+        outcomes = [o for _, o in done]
+        payload = {o: outcomes.count(o) for o in ("kept", "read", "reset", "auto_certified")}
+        event = audit.Event(
+            p.user_id,
+            "close.reconciliation.refresh_period",
+            entity_ids=(entity_id,),
+            target=target(entity_id, period),
+            payload=payload | {"read_at": read.started.isoformat()},
+        )
+        audit.append(tx, event, request_id)
+    return done
+
+
+def _record(
+    tx: Connection, row: RowMapping, read: GlRead, *, actor: str, request_id: str | None, audit_read: bool
+) -> tuple[RowMapping, str]:
+    if row["gl_read_at"] is not None and read.started <= row["gl_read_at"]:
+        return row, "kept"  # a read that started later is recorded already
+    gl, activity, lines = read.balance(row["account"])
+    tx.execute(_READ, _key(row) | {"gl": gl, "act": activity, "lines": lines, "at": read.started})
+    detail: dict[str, Any] = {
+        "gl_minor": gl,
+        "previous_gl_minor": row["gl_minor"],
+        "activity_minor": activity,
+        "lines": lines,
+        "read_at": read.started.isoformat(),
+    }
+    if row["status"] != "open" and gl != row["gl_minor"]:
+        tx.execute(_RESET, _key(row))
+        detail["reset_from"] = row["status"]
+    new = _reload(tx, row)
+    certified = False
+    if new["status"] == "open" and new["auto_rule"] is not None:
+        certified, evidence = _try_rule(tx, new)
+        detail["auto_certification"] = evidence | {"certified": certified}
+    _event(tx, new, "refresh", actor, detail=detail)
+    if audit_read or "reset_from" in detail:
+        _audit(tx, actor, "refresh", new, request_id, gl_minor=gl, reset_from=detail.get("reset_from"))
+    if not certified:
+        return new, "reset" if "reset_from" in detail else "read"
+    done = _reload(tx, new)
+    _event(tx, done, "auto_certify", AUTO, detail=done["auto_evidence"])
+    _audit(tx, AUTO, "auto_certify", done, request_id, rule=done["auto_rule"], triggered_by=actor)
+    return done, "auto_certified"
+
+
+def _try_rule(tx: Connection, row: RowMapping) -> tuple[bool, dict[str, Any]]:
+    """Try an open reconciliation's auto-certification rule on its recorded balances, certifying it if it holds."""
+    rule = row["auto_rule"]
+    total, _ = _items_total(tx, row)
+    previous = tx.execute(_PREVIOUS, _key(row)).mappings().first()
+    supporting, source = row["supporting_minor"], "entered"
+    if supporting is None and rule == "zero_balance":
+        supporting, source = 0, "rule"
+    elif supporting is None and previous is not None:
+        supporting, source = int(previous["supporting_minor"]), "previous"
+    if supporting is None:
+        return False, {"rule": rule, "reason": "no supporting balance is entered and no earlier one is certified"}
+    left = unexplained(row["gl_minor"], supporting, [total])
+    ok, evidence = auto_certifies(
+        rule,
+        gl_minor=row["gl_minor"],
+        supporting_minor=supporting,
+        unexplained_minor=left,
+        tolerance_minor=row["tolerance_minor"],
+        activity_minor=row["activity_minor"],
+        lines=row["gl_lines"],
+        previous=None if previous is None else {"gl_minor": int(previous["gl_minor"])},
+    )
+    evidence |= {
+        "supporting_from": source,
+        "items_minor": total,
+        "unexplained_minor": left,
+        "tolerance_minor": row["tolerance_minor"],
+        "previous_period": None if previous is None else previous["period"],
+        "read_at": row["gl_read_at"].isoformat(),
+    }
+    if ok:
+        note = {
+            "entered": row["supporting_note"],
+            "rule": "zero: the rule certifies a zero balance on both sides",
+            "previous": f"the supporting balance certified for {previous['period'] if previous else ''}",
+        }[source]
+        tx.execute(_AUTO_CERTIFIED, _key(row) | {"s": supporting, "n": note, "ev": json.dumps(evidence)})
+    return ok, evidence
+
+
+def support(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    *,
+    p: Principal,
+    supporting_minor: int,
+    note: str,
+    request_id: str | None,
+) -> RowMapping:
+    """The preparer enters the supporting balance, with its source and document."""
+    row = _open_for_preparer(tx, entity_id, period, profile_id, p=p)
+    tx.execute(_SUPPORTED, _key(row) | {"s": supporting_minor, "n": note})
+    new = _reload(tx, row)
+    detail = {"supporting_minor": supporting_minor, "previous_minor": row["supporting_minor"]}
+    _event(tx, new, "support", p.user_id, note=note, detail=detail)
+    _audit(tx, p.user_id, "support", new, request_id, supporting_minor=supporting_minor)
+    return new
+
+
+# ---------------------------------------------------------------------------------------------- items
+
+
+@dataclass(frozen=True)
+class NewItem:
+    kind: str
+    description: str
+    reference: str
+    amount_minor: int
+    arose_on: date
+    expected_clear_on: date | None
+    journal_id: uuid.UUID | None
+
+
+def _journal(tx: Connection, journal_id: uuid.UUID, entity_id: str) -> None:
+    found = tx.execute(_JOURNAL, {"j": journal_id}).mappings().first()
+    if found is None or found["entity_id"] != entity_id:
+        raise _invalid("The journal isn't the entity's", f"no journal {journal_id} in {entity_id}")
+
+
+def add_item(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    item: NewItem,
+    *,
+    p: Principal,
+    request_id: str | None,
+) -> tuple[RowMapping, uuid.UUID]:
+    row = _open_for_preparer(tx, entity_id, period, profile_id, p=p)
+    _, end = periods.bounds(period)
+    if item.arose_on > end:
+        raise _invalid("An item can't arise after the period", f"{item.arose_on} is after {end}")
+    if item.kind == "timing" and item.expected_clear_on is None:
+        raise _invalid("A timing item needs the day it is expected to clear")
+    if item.expected_clear_on is not None and item.expected_clear_on < item.arose_on:
+        raise _invalid("An item can't clear before it arises", f"{item.expected_clear_on} is before {item.arose_on}")
+    if item.journal_id is not None:
+        _journal(tx, item.journal_id, entity_id)
+    if _items_total(tx, row)[1] >= MAX_ITEMS:
+        raise _conflict(f"A reconciliation lists at most {MAX_ITEMS} items", "list the rest in a supporting schedule")
+    item_id = uuid.uuid4()
+    tx.execute(
+        _ADD_ITEM,
+        _key(row)
+        | {
+            "i": item_id,
+            "kind": item.kind,
+            "desc": item.description,
+            "ref": item.reference,
+            "amount": item.amount_minor,
+            "arose": item.arose_on,
+            "clear": item.expected_clear_on,
+            "j": item.journal_id,
+            "by": p.user_id,
+        },
+    )
+    new = _touched(tx, row)
+    detail = {"item_id": str(item_id), "kind": item.kind, "amount_minor": item.amount_minor}
+    _event(tx, new, "add_item", p.user_id, note=item.description, detail=detail)
+    _audit(tx, p.user_id, "add_item", new, request_id, **detail)
+    return new, item_id
+
+
+def _listed_item(tx: Connection, row: RowMapping, item_id: uuid.UUID) -> RowMapping:
+    item = tx.execute(_ITEM_LOCKED, _key(row) | {"i": item_id}).mappings().first()
+    if item is None:
+        raise Problem(404, "Not found", f"item {item_id} of {row['profile_id']}", kind="not-found")
+    if item["removed_at"] is not None:
+        raise _conflict("The item was removed", f"by {item['removed_by']}")
+    return item
+
+
+def _touched(tx: Connection, row: RowMapping) -> RowMapping:
+    tx.execute(_TOUCH, _key(row))
+    return _reload(tx, row)
+
+
+def remove_item(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    item_id: uuid.UUID,
+    *,
+    p: Principal,
+    request_id: str | None,
+) -> RowMapping:
+    """Mark an item removed (it cleared, or was wrong); its row stays."""
+    row = _open_for_preparer(tx, entity_id, period, profile_id, p=p)
+    item = _listed_item(tx, row, item_id)
+    tx.execute(_REMOVE_ITEM, {"by": p.user_id, "i": item_id})
+    new = _touched(tx, row)
+    detail = {"item_id": str(item_id), "kind": item["kind"], "amount_minor": int(item["amount_minor"])}
+    _event(tx, new, "remove_item", p.user_id, note=item["description"], detail=detail)
+    _audit(tx, p.user_id, "remove_item", new, request_id, **detail)
+    return new
+
+
+def link_item(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    item_id: uuid.UUID,
+    *,
+    journal_id: uuid.UUID,
+    p: Principal,
+    request_id: str | None,
+) -> RowMapping:
+    """Link an item to the journal that adjusts (or clears) it."""
+    row = _open_for_preparer(tx, entity_id, period, profile_id, p=p)
+    item = _listed_item(tx, row, item_id)
+    _journal(tx, journal_id, entity_id)
+    tx.execute(_LINK_ITEM, {"j": journal_id, "i": item_id})
+    new = _touched(tx, row)
+    detail = {"item_id": str(item_id), "journal_id": str(journal_id), "previous": _plain(item["journal_id"])}
+    _event(tx, new, "link_item", p.user_id, detail=detail)
+    _audit(tx, p.user_id, "link_item", new, request_id, **detail)
+    return new
+
+
+# ---------------------------------------------------------------------------------------------- certification
+
+
+def prepare(
+    tx: Connection, entity_id: str, period: str, profile_id: str, *, p: Principal, request_id: str | None
+) -> RowMapping:
+    row = _open_for_preparer(tx, entity_id, period, profile_id, p=p, verb="prepare")
+    if row["gl_read_at"] is None:
+        raise _conflict("Refresh the GL balance first")
+    if row["supporting_minor"] is None:
+        raise _conflict("Enter the supporting balance first")
+    _current(tx, row)
+    total, _ = _items_total(tx, row)
+    left = unexplained(row["gl_minor"], row["supporting_minor"], [total])
+    if not within(left, row["tolerance_minor"]):
+        currency = row["currency"]
+        why = (
+            f"{for_people(left, currency)} is unexplained; the tolerance is "
+            f"{for_people(row['tolerance_minor'], currency)}"
+        )
+        raise _conflict("The difference isn't explained", why)
+    tx.execute(_PREPARED, _key(row) | {"by": p.user_id})
+    new = _reload(tx, row)
+    detail = {
+        "gl_minor": row["gl_minor"],
+        "supporting_minor": row["supporting_minor"],
+        "items_minor": total,
+        "unexplained_minor": left,
+    }
+    _event(tx, new, "prepare", p.user_id, detail=detail)
+    _audit(tx, p.user_id, "prepare", new, request_id, unexplained_minor=left)
+    return new
+
+
+def review(
+    tx: Connection, entity_id: str, period: str, profile_id: str, *, p: Principal, request_id: str | None
+) -> RowMapping:
+    """Its reviewer signs it off: certified, or for high risk ready for its approver."""
+    _turn(tx, entity_id, period)
+    row = one(tx, entity_id, period, profile_id, lock=True)
+    _assigned(row, "reviewer", p.user_id)
+    if row["status"] != "prepared":
+        raise _conflict(f"Cannot review a {row['status']} reconciliation", "review needs a prepared one")
+    if row["prepared_by"] == p.user_id:
+        raise _conflict("A reviewer can't review their own preparation", f"{p.user_id} prepared {profile_id}")
+    _current(tx, row)
+    tx.execute(_REVIEWED if row["risk"] == "high" else _REVIEWED_CERTIFIED, _key(row) | {"by": p.user_id})
+    new = _reload(tx, row)
+    _event(tx, new, "review", p.user_id)
+    _audit(tx, p.user_id, "review", new, request_id)
+    return new
+
+
+def approve(
+    tx: Connection, entity_id: str, period: str, profile_id: str, *, p: Principal, request_id: str | None
+) -> RowMapping:
+    """Its approver certifies a high-risk reconciliation its reviewer has reviewed."""
+    _turn(tx, entity_id, period)
+    row = one(tx, entity_id, period, profile_id, lock=True)
+    if row["approver"] is None:
+        raise _conflict("Only a high-risk reconciliation is approved", f"{profile_id} is {row['risk']} risk")
+    _assigned(row, "approver", p.user_id)
+    if row["status"] != "reviewed":
+        raise _conflict(f"Cannot approve a {row['status']} reconciliation", "approval needs a reviewed one")
+    if p.user_id in (row["prepared_by"], row["reviewed_by"]):
+        raise _conflict("An approver can't approve their own preparation or review")
+    _current(tx, row)
+    tx.execute(_APPROVED, _key(row) | {"by": p.user_id})
+    new = _reload(tx, row)
+    _event(tx, new, "approve", p.user_id)
+    _audit(tx, p.user_id, "approve", new, request_id)
+    return new
+
+
+def send_back(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    *,
+    p: Principal,
+    reason: str,
+    request_id: str | None,
+) -> RowMapping:
+    """Its reviewer (a prepared one) or approver (a reviewed one) sends it back to open."""
+    _turn(tx, entity_id, period)
+    row = one(tx, entity_id, period, profile_id, lock=True)
+    if row["status"] == "prepared":
+        _assigned(row, "reviewer", p.user_id)
+    elif row["status"] == "reviewed":
+        _assigned(row, "approver", p.user_id)
+    else:
+        raise _conflict(f"Cannot send back a {row['status']} reconciliation", "it goes back from prepared or reviewed")
+    tx.execute(_OPENED, _key(row))
+    new = _reload(tx, row)
+    _event(tx, new, "send_back", p.user_id, note=reason, detail={"from": row["status"], "auto_rule": row["auto_rule"]})
+    _audit(tx, p.user_id, "send_back", new, request_id, reason=reason, previous=row["status"])
+    return new
+
+
+def reopen(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    *,
+    p: Principal,
+    reason: str,
+    request_id: str | None,
+) -> RowMapping:
+    """The controller reopens a reconciliation that has moved on, a certified one included."""
+    _turn(tx, entity_id, period)
+    row = one(tx, entity_id, period, profile_id, lock=True)
+    if row["status"] == "open":
+        raise _conflict("The reconciliation is already open")
+    tx.execute(_OPENED, _key(row))
+    new = _reload(tx, row)
+    _event(tx, new, "reopen", p.user_id, note=reason, detail={"from": row["status"], "auto_rule": row["auto_rule"]})
+    _audit(tx, p.user_id, "reopen", new, request_id, reason=reason, previous=row["status"])
+    return new
+
+
+def reassign(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    *,
+    p: Principal,
+    preparer: str | None,
+    reviewer: str | None,
+    approver: str | None,
+    request_id: str | None,
+) -> RowMapping:
+    """Give a reconciliation that isn't certified new people; each must hold the close's role in the entity."""
+    _turn(tx, entity_id, period)
+    row = one(tx, entity_id, period, profile_id, lock=True)
+    if row["status"] == "certified":
+        raise _conflict("A certified reconciliation can't be reassigned", "reopen it first")
+    if approver is not None and row["risk"] != "high":
+        raise _invalid("Only a high-risk reconciliation has an approver", f"{profile_id} is {row['risk']} risk")
+    people = {
+        "preparer": preparer or row["preparer"],
+        "reviewer": reviewer or row["reviewer"],
+        "approver": approver or row["approver"],
+    }
+    named = [u for u in people.values() if u is not None]
+    if len(set(named)) != len(named):
+        raise _conflict("The preparer, the reviewer and the approver must be different people")
+    wanted = ((preparer, Action.CLOSE_PREPARE), (reviewer, Action.CLOSE_REVIEW), (approver, Action.CLOSE_REVIEW))
+    for user, action in wanted:
+        if user is not None and not close_configs.holds(tx, user, action, entity_id):
+            raise _invalid("The user can't take the reconciliation", f"{user} lacks {action} in {entity_id}")
+    names = {"prep": people["preparer"], "rev": people["reviewer"], "appr": people["approver"]}
+    tx.execute(_REASSIGNED, _key(row) | names)
+    new = _reload(tx, row)
+    detail = {k: [row[k], people[k]] for k in people if row[k] != people[k]}
+    _event(tx, new, "reassign", p.user_id, detail=detail)
+    _audit(tx, p.user_id, "reassign", new, request_id, **detail)
+    return new
+
+
+# ---------------------------------------------------------------------------------------------- the close's check
+
+
+def check(conn: Connection, entity_id: str, period: str) -> tuple[bool, dict[str, Any]]:
+    """The ``reconciliations_certified`` check: every reconciliation the active profiles make due is generated, and
+    every generated one is certified on a GL balance read after the ledger last changed. Postgres only."""
+    found = close_configs.active_recon_profiles(conn)
+    rows = list(conn.execute(_GENERATED, {"e": entity_id, "p": period}).mappings())
+    changed = conn.execute(gate.LEDGER_CHANGED, {"e": entity_id}).scalar()
+    due = [x.profile_id for x in found[0].due(entity_id, period)] if found else []
+    missing = sorted(set(due) - {str(r["profile_id"]) for r in rows})
+    reasons = gate.reconciliation_reasons(rows, changed)
+    evidence: dict[str, Any] = {
+        "due": len(due),
+        "generated": len(rows),
+        "certified": sum(1 for r in rows if r["status"] == "certified"),
+        "not_generated": missing[:50],
+        "reasons": reasons[:50],
+    }
+    if found is None and not rows:
+        return False, evidence | {"reason": "no reconciliation profiles are active"}
+    return not missing and not reasons, evidence

@@ -6,7 +6,7 @@
 Each file holds one request body (``effective_from`` and ``spec``) for one resource, numbered in the order the
 configurations must be activated: chart, dimensions, policy, mappings, event types and definitions (Stage 6),
 then entities, the approval matrix, templates and recurring journals (Stage 7), then the close checklist and the
-flux rules (Stage 8b).
+flux rules (Stage 8b), then the reconciliation profiles (Stage 8c).
 These are samples for testing, not anyone's accounting (``docs/domain/sample-journal-rules.md``).
 """
 
@@ -21,6 +21,7 @@ from typing import Any
 from close_contracts.samples import close
 from close_contracts.samples import journal_workflow as workflow
 from close_contracts.samples import journaling as sample
+from close_contracts.samples import reconciliation as recs
 
 REPO = Path(__file__).resolve().parents[1]
 OUT = REPO / "docs" / "samples" / "journaling"
@@ -42,6 +43,7 @@ def bodies() -> dict[str, dict[str, Any]]:
         *(("recurring-journals", r.recurring_id, r) for r in workflow.SAMPLE_RECURRING),
         ("close-checklists", close.SAMPLE_CHECKLIST.checklist_id, close.SAMPLE_CHECKLIST),  # Stage 8b
         ("flux-rules", close.SAMPLE_FLUX_RULES.rules_id, close.SAMPLE_FLUX_RULES),
+        ("reconciliation-profiles", recs.SAMPLE_RECON_PROFILES.profiles_id, recs.SAMPLE_RECON_PROFILES),  # Stage 8c
     ]
     out = {}
     for n, (resource, config_id, model) in enumerate(items, start=1):

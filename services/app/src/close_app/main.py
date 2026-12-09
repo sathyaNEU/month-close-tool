@@ -25,6 +25,7 @@ from close_app.routers import (
     periods,
     posting,
     rates,
+    reconciliations,
     smoke,
 )
 from close_app.settings import Settings
@@ -55,6 +56,7 @@ def create_app(settings: Settings | None = None, *, context: AppContext | None =
     app.include_router(rates.router)
     app.include_router(ledger.router)
     app.include_router(close.router)
+    app.include_router(reconciliations.router)
     app.include_router(people.router)
     ui.install(app, (settings or Settings()).ui_dir if context is None else context.settings.ui_dir)
     return app

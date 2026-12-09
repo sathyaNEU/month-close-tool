@@ -653,3 +653,61 @@
     padding: $spacing-02 0;
   }
 }
+
+// Stage 8c: account reconciliations.
+.recs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-05;
+  align-items: flex-end;
+  margin: $spacing-05 0;
+
+  .cds--form-item {
+    flex: 0 1 14rem;
+  }
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-02;
+  margin-bottom: $spacing-05;
+}
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-03;
+  align-items: flex-start;
+}
+
+.amount-outside {
+  color: $text-error;
+  font-weight: 600;
+}
+
+.item-removed {
+  color: $text-secondary;
+  text-decoration: line-through;
+}
+
+.recon-balances {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: $spacing-05;
+  margin: $spacing-05 0;
+}
+
+.recon-balance {
+  padding: $spacing-04;
+  border-left: 3px solid $border-subtle-01;
+
+  &__label {
+    @include type-style("label-01");
+    color: $text-secondary;
+  }
+
+  &__value {
+    @include type-style("productive-heading-03");
+  }
+}

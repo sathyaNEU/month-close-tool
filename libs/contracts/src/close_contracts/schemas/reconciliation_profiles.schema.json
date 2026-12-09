@@ -1,0 +1,151 @@
+{
+  "$defs": {
+    "ReconProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "pattern": "^[A-Za-z0-9._-]{1,32}$",
+          "title": "Account",
+          "type": "string"
+        },
+        "approver": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._@-]{1,128}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Approver"
+        },
+        "auto_certify": {
+          "anyOf": [
+            {
+              "enum": [
+                "zero_balance",
+                "no_activity",
+                "within_tolerance_of_last"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Auto Certify"
+        },
+        "entities": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Entities",
+          "type": "array"
+        },
+        "frequency": {
+          "default": "monthly",
+          "enum": [
+            "monthly",
+            "quarterly"
+          ],
+          "title": "Frequency",
+          "type": "string"
+        },
+        "instructions": {
+          "default": "",
+          "maxLength": 4000,
+          "title": "Instructions",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "preparer": {
+          "pattern": "^[A-Za-z0-9._@-]{1,128}$",
+          "title": "Preparer",
+          "type": "string"
+        },
+        "profile_id": {
+          "pattern": "^[a-z][a-z0-9_]{0,40}$",
+          "title": "Profile Id",
+          "type": "string"
+        },
+        "reviewer": {
+          "pattern": "^[A-Za-z0-9._@-]{1,128}$",
+          "title": "Reviewer",
+          "type": "string"
+        },
+        "risk": {
+          "default": "medium",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Risk",
+          "type": "string"
+        },
+        "supporting": {
+          "const": "entered",
+          "default": "entered",
+          "title": "Supporting",
+          "type": "string"
+        },
+        "tolerance_minor": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Tolerance Minor",
+          "type": "object"
+        }
+      },
+      "required": [
+        "profile_id",
+        "name",
+        "account",
+        "preparer",
+        "reviewer"
+      ],
+      "title": "ReconProfile",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "profiles": {
+      "items": {
+        "$ref": "#/$defs/ReconProfile"
+      },
+      "maxItems": 2000,
+      "minItems": 1,
+      "title": "Profiles",
+      "type": "array"
+    },
+    "profiles_id": {
+      "pattern": "^[a-z][a-z0-9_]{2,63}$",
+      "title": "Profiles Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "profiles_id",
+    "name",
+    "profiles"
+  ],
+  "title": "ReconProfiles",
+  "type": "object"
+}

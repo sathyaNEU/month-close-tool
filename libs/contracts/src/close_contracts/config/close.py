@@ -29,16 +29,22 @@ from close_contracts.config.envelope import PRINCIPAL, SLUG
 from close_contracts.config.journal_workflow import CURRENCY, AccountType
 from close_contracts.config.journaling import ACCOUNT_CODE, ENTITY, NAME
 
-CloseCheck = Literal["journals_settled", "suspense_clear", "gl_balanced", "erp_ties", "flux_reviewed"]
+CloseCheck = Literal[
+    "journals_settled", "suspense_clear", "gl_balanced", "erp_ties", "flux_reviewed", "reconciliations_certified"
+]
 CLOSE_CHECKS: Final[tuple[CloseCheck, ...]] = (
     "journals_settled",
     "suspense_clear",
     "gl_balanced",
     "erp_ties",
     "flux_reviewed",
+    "reconciliations_certified",  # Stage 8c
 )
-# The checks that read the GL, so a later change to the ledger makes their result stale.
-GL_CHECKS: Final[frozenset[str]] = frozenset({"suspense_clear", "gl_balanced", "erp_ties", "flux_reviewed"})
+# The checks whose result rests on the GL, so a later change to the ledger makes it stale (a reconciliation's
+# certification rests on the GL balance it read).
+GL_CHECKS: Final[frozenset[str]] = frozenset(
+    {"suspense_clear", "gl_balanced", "erp_ties", "flux_reviewed", "reconciliations_certified"}
+)
 ACCOUNT_TYPES: Final[tuple[AccountType, ...]] = ("asset", "liability", "equity", "revenue", "expense")
 MAX_DUE_DAYS: Final = 20
 Measure = Literal["closing", "activity"]

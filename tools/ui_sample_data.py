@@ -35,6 +35,7 @@ CONFIGS = (  # resource, sample file prefix, config id (None: any active version
     ("journal-templates", "journal-templates-sample_reclass", "sample_reclass"),
     ("close-checklists", "close-checklists-sample_month_end_close", None),  # Stage 9b: the close
     ("flux-rules", "flux-rules-sample_flux_rules", None),
+    ("reconciliation-profiles", "reconciliation-profiles-sample_reconciliations", None),  # Stage 8c
 )
 PERIODS = ("2026-11", "2026-12")
 # The stack generator's calendar (its tiny profile) runs to 2026-11-04, so September is the latest period whose close
