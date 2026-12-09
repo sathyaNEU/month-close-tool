@@ -1,13 +1,23 @@
 # Where we are, and what happens next (resume note)
 
-## Progress checkpoint (2026-12-09, 10a signed off; Stage 9a, the UI's first part, under way)
+## Progress checkpoint (2026-12-09, 10a signed off; Stage 9a, the UI's first part, built; its gate is running)
 
 - **The owner's decisions on 2026-12-09** ([stage-10a-signoff.md](stage-10a-signoff.md)):
   - 10a is signed off, and ADR-0021 is accepted.
   - The UI's packages in [stage-9-plan.md](stage-9-plan.md) are approved, with Node.js LTS. Node 26 is the active LTS line (supported until 2029-04-30).
   - **Gates no longer stop for sign-off** ([CLAUDE.md](../../CLAUDE.md) rule 1). Each part's gate still runs in full and writes its report, and the owner reads the reports when convenient.
   - Still open: `X-Forwarded-User`'s real format, which needs a person signed in at `/api/v1/whoami` on the dev workspace.
-- **Next:** Stage 9a, the UI's shell and journals ([stage-9-plan.md](stage-9-plan.md)); then 9b and 9c, 8c, 10b to 10d, and Stages 11 and 12.
+- **Stage 9a is built** ([stage-9a-summary.md](stage-9a-summary.md), [ADR-0022](../adr/0022-the-enterprise-ui.md)):
+  - the frame, home, journals, the template-driven editor and the approvals inbox, in React with IBM Carbon, under `frontend/`;
+  - what the API adds for them: whoami's permissions, cursor pages, `awaiting=me`, the editor's setup, a people directory (migration 0009), each journal's allowed actions, and response descriptions the UI's types are generated from;
+  - the app serves the UI, and both app artifacts carry it.
+  - **Gate 9a** (`make gate-9a`, 42 steps) adds the UI's checks, unit tests, budget, npm audit and artifacts, and the browser suite in Chromium (with axe), Firefox and WebKit, to every 10a step.
+- **Working on the UI in this cloud container:**
+  - Node 26 is in `/opt/node-26` (from `tools/install_node.sh`); put `/opt/node-26/bin` first on `PATH`.
+  - `npm run dev` in `frontend/` serves the UI against the stack's devproxy, and `/__dev/login/<user>` signs in.
+  - `tools/ui_sample_data.py` puts sample journals in every state on the stack.
+  - The browser suite needs the Playwright image (3.6 GB), which `make ui-e2e` pulls.
+- **Next:** 9b (the close's screens) and 9c (governance and administration); then 8c, 10b to 10d, and Stages 11 and 12.
 
 ## Progress checkpoint (2026-12-08, Stage 10a built and its gate passed on Linux; signed off on 2026-12-09)
 

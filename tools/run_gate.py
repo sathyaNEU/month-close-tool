@@ -2538,6 +2538,194 @@ def _gate_10a() -> Gate:
 GATES["10a"] = _gate_10a()
 
 
+# ---------------------------------------------------------------- Stage 9a: the enterprise UI's shell and journals
+_UI_CHECKS = "UI static checks (OpenAPI and types drift, tsc, ESLint)"
+_UI_TESTS = "UI unit and component tests (Vitest)"
+_UI_BUILD = "UI build and size budget"
+_UI_AUDIT = "npm audit of the UI's packages"
+_UI_APP = "the app artifact holds the built UI (dist/app)"
+_UI_DATABRICKS = "the Databricks artifact holds the built UI (dist/app-databricks)"
+_UI_BROWSERS = "browser suite (Playwright and axe: Chromium, Firefox, WebKit)"
+_UI_RESULTS = REPO / "frontend" / "test-results" / "results.json"
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _9a_steps() -> list[tuple[str, list[str], int]]:
+    """Every 10a step, the UI's checks, tests, build, audit and artifacts after the workflow lint, and the browser
+    suite on the stack after the end-to-end suite (inside the stack's phase, so a resume brings the stack up)."""
+    steps: list[tuple[str, list[str], int]] = []
+    for step in [*_6ref_steps("9a"), (_DEV_WORKSPACE, [*RUN, "python", "tools/databricks_dev.py", "verify"], 0)]:
+        steps.append(step)
+        if step[0] == "workflow lint (actionlint, zizmor)":
+            steps += [
+                (_UI_CHECKS, ["make", "ui-check"], 0),
+                (_UI_TESTS, ["make", "ui-test"], 0),
+                (_UI_BUILD, ["make", "ui"], 0),
+                (_UI_AUDIT, ["make", "ui-audit"], 0),
+                (_UI_APP, ["make", "app-dist"], 0),
+                (_UI_DATABRICKS, [*RUN, "python", "tools/build_dist.py", "app-databricks"], 0),
+            ]
+        if step[0] == "end-to-end suite":
+            steps.append((_UI_BROWSERS, ["make", "ui-e2e"], 0))
+    return steps
+
+
+def _vitest(r: dict[str, StepResult]) -> tuple[bool, str]:
+    step = r[_UI_TESTS]
+    found = re.search(r"Tests\s+(\d+) passed \((\d+)\)", _ANSI.sub("", step.output))
+    if found is None:
+        return False, "no Vitest summary"
+    passed, total = int(found[1]), int(found[2])
+    return step.ok and passed == total and passed >= 25, f"{passed}/{total} passed"
+
+
+def _budget(r: dict[str, StepResult]) -> tuple[bool, str]:
+    step = r[_UI_BUILD]
+    line = next((ln for ln in step.output.splitlines() if ln.startswith("UI_BUDGET ")), None)
+    if line is None:
+        return False, "no UI_BUDGET line"
+    data = json.loads(line.split(" ", 1)[1])
+    detail = (
+        f"the shell's JavaScript {data['shell_js_gzip'] / 1024:.1f} KiB gzipped (limit {data['limit'] / 1024:.0f}); "
+        f"CSS {data['css_gzip'] / 1024:.1f} KiB; {len(data['pages_gzip'])} pages loaded on demand, the largest "
+        f"{max(data['pages_gzip'].values(), default=0) / 1024:.1f} KiB"
+    )
+    return step.ok and bool(data["ok"]), detail
+
+
+def _npm_audit(r: dict[str, StepResult]) -> tuple[bool, str]:
+    step = r[_UI_AUDIT]
+    line = next((ln.strip() for ln in step.output.splitlines() if "vulnerabilit" in ln), "no npm audit summary")
+    return step.ok, line
+
+
+def _artifacts(r: dict[str, StepResult]) -> tuple[bool, str]:
+    app, databricks = r[_UI_APP], r[_UI_DATABRICKS]
+    return app.ok and databricks.ok, (
+        f"dist/app {'holds' if app.ok else 'does not hold'} it; dist/app-databricks "
+        f"{'holds' if databricks.ok else 'does not hold'} it (build_dist checks the wheel byte for byte)"
+    )
+
+
+def _browsers(r: dict[str, StepResult]) -> tuple[bool, str]:
+    step = r[_UI_BROWSERS]
+    try:
+        data = json.loads(_UI_RESULTS.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return False, f"no Playwright results: {exc}"
+    counts: dict[str, dict[str, int]] = {}
+
+    def walk(suite: dict[str, Any]) -> None:
+        for child in suite.get("suites", []):
+            walk(child)
+        for spec in suite.get("specs", []):
+            for test in spec.get("tests", []):
+                by = counts.setdefault(test.get("projectName", "?"), {})
+                by[test.get("status", "?")] = by.get(test.get("status", "?"), 0) + 1
+
+    for suite in data.get("suites", []):
+        walk(suite)
+    want = {"chromium": 12, "firefox": 5, "webkit": 5}
+    ok = step.ok and all(
+        counts.get(project, {}).get("expected", 0) >= at_least and set(counts.get(project, {})) <= {"expected"}
+        for project, at_least in want.items()
+    )
+    detail = "; ".join(
+        f"{project} {by.get('expected', 0)} passed"
+        + "".join(f", {n} {status}" for status, n in sorted(by.items()) if status != "expected")
+        for project, by in sorted(counts.items())
+    )
+    return ok, detail or "no tests ran"
+
+
+def _adrs_9a(_: dict[str, StepResult]) -> tuple[bool, str]:
+    names = [f"{n:04d}-" for n in range(1, 23)]
+    present = [n for n in names if list((REPO / "docs/adr").glob(f"{n}*.md"))]
+    return len(present) == len(names), f"{len(present)}/{len(names)} ADRs present (0001-0022, incl. the UI)"
+
+
+_9A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The UI's static checks: the OpenAPI snapshot and the TypeScript types generated from it are current; "
+        "TypeScript strict, typescript-eslint's strict type-checked rules and jsx-a11y's strict rules are clean",
+        lambda r: (r[_UI_CHECKS].ok, "make ui-check clean" if r[_UI_CHECKS].ok else "make ui-check failed"),
+    ),
+    (
+        "The UI's unit tests: money read, written and formatted exactly (2**60 round trip), the API client (ETag, "
+        "an idempotency key its retries reuse, busy 503s retried, problems in people's words), the editor's rules "
+        "and the browser support check",
+        _vitest,
+    ),
+    ("Size budget: the shell's JavaScript at most 250 KB gzipped, every page loaded on demand", _budget),
+    ("npm audit: no high or critical advisory in the UI's locked packages", _npm_audit),
+    ("Both app artifacts hold the built UI, byte for byte, so a Databricks App needs no Node.js", _artifacts),
+    (
+        "The app serves the UI: index.html for the UI's addresses, hashed assets cached for a year, a content "
+        "security policy allowing only this origin, nothing outside the build or hidden; the API, the health "
+        "checks and devproxy's paths are never the UI",
+        lambda _: _tests(
+            "app",
+            "test_the_ui_and_its_addresses_load",
+            "test_files_are_served_with_their_cache_rules",
+            "test_nothing_outside_the_build_or_hidden_is_served",
+            "test_the_api_and_the_health_checks_are_never_the_ui",
+            "test_without_a_built_ui_the_root_says_how_to_build_one",
+            at_least=5,
+        ),
+    ),
+    (
+        "What the UI reads: whoami's permissions; journal pages by a cursor bound to the caller and the filters; "
+        "mine; awaiting=me by the approve step's rules (delegations, never the preparer, one level each, batches "
+        "apart); the editor's setup; the people directory; each journal's allowed actions",
+        lambda _: _tests(
+            "app",
+            "test_whoami_lists_the_actions_held_in_each_scope",
+            "test_journal_list_pages_by_cursor_without_gaps_or_repeats",
+            "test_a_cursor_works_only_for_its_own_list_and_caller",
+            "test_mine_keeps_the_callers_own_journals",
+            "test_awaiting_me_lists_what_the_caller_may_approve_now",
+            "test_awaiting_me_follows_delegations",
+            "test_journal_setup_gives_an_editor_the_active_configuration",
+            "test_people_names_colleagues_and_hides_strangers",
+            "test_a_journal_says_what_the_caller_may_do_to_it_now",
+            at_least=9,
+        ),
+    ),
+    (
+        "Every described response matches its description: the OpenAPI models checked against real answers, with "
+        "unknown fields refused",
+        lambda _: _tests("app", "test_every_described_route_answers_as_described"),
+    ),
+    (
+        "Migration 0009 (the people directory) runs up, down and up, and nobody's name can be deleted",
+        lambda _: _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+    ),
+    (
+        "The browser suite on the stack: every flow in Chromium, with axe on each page (WCAG 2.2 AA, no serious or "
+        "critical finding) and no content security policy refusal; the smoke flows in Firefox and WebKit too",
+        _browsers,
+    ),
+    ("ADRs written (0001-0022)", _adrs_9a),
+]
+
+
+def _gate_9a() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (10a): {name}", check)
+        for name, check in GATES["10a"].criteria
+        if not name.startswith("ADRs written")
+    ]
+    return Gate(
+        number="9a",
+        title="Stage 9a: the enterprise UI's shell and journals (React, IBM Carbon, the browser suite)",
+        steps=_9a_steps(),
+        criteria=[*_9A_CRITERIA, *regression],
+    )
+
+
+GATES["9a"] = _gate_9a()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

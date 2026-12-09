@@ -40,6 +40,11 @@ Each tier needs more than the one before it:
 3. **Docker:** the app and platform suites, `make test-app test-platform`, against the test Postgres (`compose.test.yaml`).
 4. **Docker with about 10 GB of memory:** the full stack (`make up`), the end-to-end suite (`make test-e2e`) and the gates (`make gate-N`).
 
+**The UI (Stage 9) needs Node.js 26** (Homebrew's `node`, or `tools/install_node.sh`):
+- `make ui-check ui-test ui` checks, tests and builds it;
+- building the app's images (`make app-dist`, `make up`) builds it too, so tier 4 needs Node as well;
+- the browser suite, `make ui-e2e`, runs in the pinned Playwright image against a running stack.
+
 **Where this was built.** The gates were calibrated on an Apple Silicon Mac with Docker Desktop: `make bootstrap` uses Homebrew, and the gate keeps the Mac awake with `caffeinate`.
 
 **In a new environment,** check what it can run, starting with tier 1. The CI workflow (`.github/workflows/ci.yml`) runs the same targets on Ubuntu.
