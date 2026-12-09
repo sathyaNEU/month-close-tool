@@ -1,6 +1,6 @@
 """Resolve logical tables to physical identifiers for the current environment.
 
-Two implementations share one interface:
+Two implementations share one interface, and :func:`resolver_for` picks one from a run's root (Stage 10b):
 
 * :class:`PathTableResolver` (local default): Delta tables addressed by storage path, for example
   ``delta.`s3a://close-lake/local/match/items``` on the S3-compatible store. No catalog server needed.
@@ -23,6 +23,8 @@ from typing import Final, Protocol, runtime_checkable
 from close_contracts.tables import LogicalTable
 
 _ALLOWED_SCHEMES: Final = ("s3a://", "s3://", "file:/")
+_EVIDENCE_SCHEMES: Final = (*_ALLOWED_SCHEMES, "/Volumes/")  # Unity Catalog volumes hold a catalog's evidence files
+CATALOG_ROOT: Final = "uc://"  # a run's root naming a Unity Catalog catalog (Stage 10b): uc://<catalog>
 _ROOT_RE: Final = re.compile(r"^[A-Za-z0-9_\-./:]+$")
 _CATALOG_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 _SOURCE_KEY_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
@@ -50,9 +52,9 @@ class TableResolver(Protocol):
         ...
 
 
-def _check_root(root: str, what: str) -> str:
-    if not root.startswith(_ALLOWED_SCHEMES) or not _ROOT_RE.fullmatch(root) or "`" in root:
-        raise ResolverError(f"invalid {what} {root!r}: expected s3a://, s3:// or file:/ URI of safe characters")
+def _check_root(root: str, what: str, schemes: tuple[str, ...] = _ALLOWED_SCHEMES) -> str:
+    if not root.startswith(schemes) or not _ROOT_RE.fullmatch(root) or "`" in root:
+        raise ResolverError(f"invalid {what} {root!r}: expected one of {', '.join(schemes)} and safe characters")
     return root.rstrip("/")
 
 
@@ -113,7 +115,7 @@ class CatalogTableResolver:
     def __post_init__(self) -> None:
         if not _CATALOG_RE.fullmatch(self.catalog):
             raise ResolverError(f"invalid catalog name {self.catalog!r}")
-        object.__setattr__(self, "evidence_root", _check_root(self.evidence_root, "evidence root"))
+        object.__setattr__(self, "evidence_root", _check_root(self.evidence_root, "evidence root", _EVIDENCE_SCHEMES))
         fqn_re = re.compile(r"^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$")
         for key, fqn in self.landing_tables.items():
             if not _SOURCE_KEY_RE.fullmatch(key) or not fqn_re.fullmatch(fqn):
@@ -132,3 +134,14 @@ class CatalogTableResolver:
 
     def evidence_uri(self, *parts: str) -> str:
         return "/".join((self.evidence_root, *_check_parts(parts)))
+
+
+def resolver_for(root: str) -> TableResolver:
+    """The resolver a run's root names (Stage 10b): ``uc://<catalog>`` gives Unity Catalog names in that catalog, with
+    its evidence in the ``ops.evidence`` volume; anything else must be a storage root, as locally."""
+    if root.startswith(CATALOG_ROOT):
+        catalog = root[len(CATALOG_ROOT) :]
+        if not _CATALOG_RE.fullmatch(catalog):
+            raise ResolverError(f"invalid catalog root {root!r}: expected uc://<catalog>")
+        return CatalogTableResolver(catalog=catalog, evidence_root=f"/Volumes/{catalog}/ops/evidence")
+    return PathTableResolver(lake_root=root)

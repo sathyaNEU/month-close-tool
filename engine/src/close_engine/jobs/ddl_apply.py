@@ -26,7 +26,7 @@ from typing import Final
 from pyspark.sql import Row, SparkSession
 from pyspark.sql.types import DataType, IntegerType, StringType, StructField, StructType, TimestampType
 
-from close_contracts.resolver import PathTableResolver, TableResolver
+from close_contracts.resolver import TableResolver, resolver_for
 from close_contracts.tables import Tables
 from close_engine import __version__ as ENGINE_VERSION
 from close_engine.io.migrations import Migration, MigrationError, load, tables_in
@@ -129,7 +129,7 @@ def _parse(argv: Sequence[str] | None) -> tuple[RunContext, Path | None]:
 def main(argv: Sequence[str] | None = None) -> int:
     ctx, result_file = _parse(argv)
     spark = get_session("close-ddl-apply")
-    resolver = PathTableResolver(lake_root=ctx.root_uri)
+    resolver = resolver_for(ctx.root_uri)
     started = time.monotonic()
     outcome = apply_all(spark, resolver, ctx)
     result = {

@@ -8,7 +8,19 @@ import tomllib
 from pathlib import Path
 
 from tools.build_dist import databricks_pyproject
-from tools.databricks_dev import RESULT_PREFIX, job_dependencies, migrate_parameters, render_app_yaml, setup_result
+from tools.databricks_dev import (
+    APP_JOBS,
+    JOB_RESULT_PREFIX,
+    RESULT_PREFIX,
+    engine_jobs,
+    job_dependencies,
+    job_result,
+    migrate_parameters,
+    render_app_yaml,
+    run_parameters,
+    serverless_job,
+    setup_result,
+)
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "services" / "app" / "app.databricks.yaml"
 ENDPOINT = "projects/close-dev/branches/production/endpoints/primary"
@@ -67,3 +79,56 @@ def test_the_migration_job_installs_our_wheels_and_nothing_else() -> None:
         f"{folder}/close_app-0.1.0-py3-none-any.whl",
         f"{folder}/close_platform-0.1.0-py3-none-any.whl",
     ]
+
+
+def test_every_engine_job_becomes_a_serverless_wheel_job_without_retries() -> None:
+    jobs = {j.key: j for j in engine_jobs()}
+    assert {"smoke", "ddl_apply", "datagen", "post_journals", "journal_ref", "supporting_ref"} <= set(jobs)
+    wheels = ["/Workspace/Users/me/close-dev/engine/close_engine-0.1.0-py3-none-any.whl"]
+    overrides = {"root_uri": "uc://close_dev", "lakebase_endpoint": "projects/p/branches/b/endpoints/e", "rows": "9"}
+    for key, job in jobs.items():
+        settings = serverless_job(job, prefix="close-dev", wheels=wheels, overrides=overrides)
+        assert settings.name == f"close-dev-{key.replace('_', '-')}"
+        [environment] = settings.environments
+        assert (environment.spec.environment_version, environment.spec.dependencies) == ("6", wheels)
+        [task] = settings.tasks
+        assert (task.environment_key, task.max_retries) == ("engine", 0)
+        assert (task.python_wheel_task.package_name, task.python_wheel_task.entry_point) == ("close_engine",
+                                                                                            "close-job")  # fmt: skip
+        assert task.python_wheel_task.parameters == list(job.task.parameters)  # {{job.parameters.x}} stay references
+        assert task.python_wheel_task.parameters[0] == key  # close-job dispatches on the job's kind
+        defaults = {p.name: p.default for p in settings.parameters}
+        assert defaults["root_uri"] == "uc://close_dev"  # every job takes the catalog root
+        assert "lakebase_endpoint" not in defaults or defaults["lakebase_endpoint"] == overrides["lakebase_endpoint"]
+    reader_jobs = {k for k, j in jobs.items() if "lakebase_endpoint" in j.defaults()}
+    assert reader_jobs == {"journal_ref", "post_journals"}  # the jobs that read Postgres take the Lakebase target
+
+
+def test_the_app_yaml_gives_the_app_its_lake_root_and_job_ids_from_its_resources() -> None:
+    plain = render_app_yaml(TEMPLATE.read_text(), env="dev", lakebase_endpoint=ENDPOINT, bootstrap_admin_email="a@b")
+    assert "CLOSE_JOB_ID" not in plain  # 10a: an app without jobs
+    rendered = render_app_yaml(
+        TEMPLATE.read_text(), env="dev", lakebase_endpoint=ENDPOINT, bootstrap_admin_email="a@b",
+        lake_root="uc://close_dev", jobs=APP_JOBS,
+    )  # fmt: skip
+    assert '  - name: CLOSE_LAKE_ROOT\n    value: "uc://close_dev"\n' in rendered
+    assert '  - name: CLOSE_JOB_ID_JOURNAL_REF\n    valueFrom: "job-journal-ref"\n' in rendered
+    assert rendered.count("valueFrom:") == len(APP_JOBS) == 4
+    assert "{" not in rendered.replace('["python", "-m", "close_app"]', "")
+
+
+def test_the_migration_job_grants_the_jobs_identity_the_reader_role() -> None:
+    parameters = migrate_parameters(
+        endpoint=ENDPOINT, host="h", database="d", app_role="sp", folder="/f", reader_roles=["deployer@example.com"]
+    )
+    assert parameters[parameters.index("--reader-role") + 1] == "deployer@example.com"
+    assert not any("journaling" in p for p in parameters)  # the engine check opens its run itself, at run time
+
+
+def test_a_check_runs_on_its_own_lease_and_reads_one_result_line() -> None:
+    params = run_parameters("verify:smoke", 1_765_000_000, rows="100")
+    assert (params["lease_resource"], params["fencing_token"], params["rows"]) == ("verify:smoke", "1765000000", "100")
+    assert len(params["run_id"]) == 32
+    assert params["requested_at"].endswith("+00:00")
+    assert job_result(f"noise\n{JOB_RESULT_PREFIX}{json.dumps({'ok': True})}\n") == {"ok": True}
+    assert job_result("no result") is None

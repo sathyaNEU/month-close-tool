@@ -79,7 +79,7 @@ def _post(
     token: int,
 ) -> tuple[int, dict[str, Any]]:
     monkeypatch.setattr(
-        post_journals, "read_queue", lambda _run, entity: [q for q in queue if q["entity_id"] == entity]
+        post_journals, "read_queue", lambda _run, entity, _lakebase=None: [q for q in queue if q["entity_id"] == entity]
     )
     code = post_journals.main(
         [

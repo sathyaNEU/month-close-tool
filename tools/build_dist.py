@@ -216,6 +216,37 @@ def build_app_databricks() -> Path:
     return out
 
 
+def serverless_pins(requirements: str) -> list[str]:
+    """The locked third-party versions a serverless job environment installs beside our wheels (Stage 10b), as
+    ``name==version`` lines: the environment takes requirement specifiers, not hashes. A requirement only for Windows
+    is left out (the environment is Linux); every other marker must be one the environment satisfies."""
+    out = []
+    for name, block in sorted(requirement_blocks(requirements).items()):
+        requirement, marker, _ = _pin(block)
+        if marker == "sys_platform == 'win32'":
+            continue
+        if marker not in (None, "implementation_name != 'pypy'"):
+            raise SystemExit(f"{name} has a marker the serverless environment can't be checked against: {marker}")
+        out.append(requirement)
+    return out
+
+
+def build_engine_databricks() -> Path:
+    """dist/engine-databricks: the engine's wheels and their pinned dependencies for serverless jobs (Stage 10b).
+    Spark, Delta and Arrow come with the runtime, so only what the wheels need beyond it is pinned."""
+    out = _fresh(DIST / "engine-databricks")
+    _wheels(out / "wheels", "close-contracts", "close-engine", "close-datagen")
+    exported = _uv(
+        "export", "--frozen", "--no-default-groups", "--package", "close-engine", "--package", "close-datagen",
+        "--no-emit-workspace", "--no-header", "--format", "requirements-txt",
+    )  # fmt: skip
+    requirements = merge(exported)
+    out.joinpath("requirements.txt").write_text(requirements)
+    out.joinpath("dependencies.json").write_text(json.dumps(serverless_pins(requirements), indent=2) + "\n")
+    _manifest(out)
+    return out
+
+
 def build_spark() -> Path:
     out = _fresh(DIST / "spark")
     _wheels(out / "wheels", "close-contracts", "close-engine", "close-datagen", "close-jobs-emulator")
@@ -242,10 +273,11 @@ def main(argv: list[str]) -> int:
         "app": [build_app],
         "app-databricks": [build_app_databricks],
         "spark": [build_spark],
-        "all": [build_app, build_app_databricks, build_spark],
+        "engine-databricks": [build_engine_databricks],
+        "all": [build_app, build_app_databricks, build_spark, build_engine_databricks],
     }
     if len(argv) != 1 or argv[0] not in targets:
-        raise SystemExit("usage: build_dist.py app|app-databricks|spark|all")
+        raise SystemExit("usage: build_dist.py app|app-databricks|spark|engine-databricks|all")
     for build in targets[argv[0]]:
         out = build()
         files = sum(1 for p in out.rglob("*") if p.is_file())

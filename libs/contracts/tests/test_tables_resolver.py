@@ -3,7 +3,13 @@ from __future__ import annotations
 import pytest
 
 from close_contracts.enums import JobStatus, Schema
-from close_contracts.resolver import CatalogTableResolver, PathTableResolver, ResolverError, TableResolver
+from close_contracts.resolver import (
+    CatalogTableResolver,
+    PathTableResolver,
+    ResolverError,
+    TableResolver,
+    resolver_for,
+)
 from close_contracts.tables import LogicalTable, Tables
 
 
@@ -77,3 +83,18 @@ def test_catalog_resolver() -> None:
 
 def test_job_status_terminal() -> None:
     assert {s for s in JobStatus if s.is_terminal} == {JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED}
+
+
+def test_a_runs_root_names_its_resolver() -> None:
+    """Stage 10b: a storage root gives Delta paths, as locally; ``uc://<catalog>`` gives that catalog's names, with
+    its evidence in a volume; nothing else is accepted."""
+    local = resolver_for("s3a://close-lake/local")
+    assert isinstance(local, PathTableResolver)
+    assert local.table(Tables.LEDGER_GL_ROLLUP_LINES) == "delta.`s3a://close-lake/local/ledger/gl_rollup_lines`"
+    catalog = resolver_for("uc://close_dev")
+    assert isinstance(catalog, CatalogTableResolver)
+    assert catalog.table(Tables.LEDGER_GL_ROLLUP_LINES) == "`close_dev`.`ledger`.`gl_rollup_lines`"
+    assert catalog.evidence_uri("runs", "r1.json") == "/Volumes/close_dev/ops/evidence/runs/r1.json"
+    for bad in ("uc://Close", "uc://close-dev", "uc://", "uc://a.b", "http://x", "close_dev", "/Volumes/x"):
+        with pytest.raises(ResolverError):
+            resolver_for(bad)

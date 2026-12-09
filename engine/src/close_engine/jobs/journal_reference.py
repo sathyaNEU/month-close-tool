@@ -48,7 +48,7 @@ from close_contracts.config.journaling import (
     DimensionSet,
     EventType,
 )
-from close_contracts.resolver import PathTableResolver, TableResolver
+from close_contracts.resolver import TableResolver, resolver_for
 from close_contracts.table_schemas import ALL_TABLES, REGISTRY
 from close_contracts.tables import LogicalTable, Tables
 from close_engine import __version__ as ENGINE_VERSION
@@ -58,6 +58,7 @@ from close_engine.io.fence import Fence, FencedError
 from close_engine.io.rows import insert_missing
 from close_engine.io.tables import delta_table, read_table
 from close_engine.jobs import RESULT_PREFIX
+from close_engine.ledger_reader import Lakebase, add_lakebase_args, fetch, lakebase_from_args
 from close_engine.reference.journal.ledger import RollupLine, rollup
 from close_engine.reference.journal.posting import JournalConfig, Line
 from close_engine.reference.journal.runner import journal, reference_from
@@ -78,16 +79,13 @@ class RefusedError(Exception):
     """A run that must not write: its snapshot, inputs or entities don't match what it was started with."""
 
 
-def read_snapshot(snapshot_hash: str) -> dict[str, Any]:
-    """The run's snapshot, as ``close_ledger_reader`` (libpq ``PG*`` variables in the jobs service)."""
-    import psycopg
-
-    with psycopg.connect() as conn, conn.cursor() as cur:
-        cur.execute(SNAPSHOT_SQL, (snapshot_hash,))
-        found = cur.fetchone()
-    if found is None:
+def read_snapshot(snapshot_hash: str, lakebase: Lakebase | None = None) -> dict[str, Any]:
+    """The run's snapshot, as ``close_ledger_reader``: the jobs service's libpq ``PG*`` variables locally, the job's
+    own Lakebase login on Databricks (:mod:`close_engine.ledger_reader`)."""
+    found = fetch(lakebase, SNAPSHOT_SQL, (snapshot_hash,))
+    if not found:
         raise RefusedError(f"snapshot {snapshot_hash} is not visible (is its run still in progress?)")
-    content: dict[str, Any] = found[0]
+    content: dict[str, Any] = found[0]["content"]
     return content
 
 
@@ -225,15 +223,23 @@ def disagreements(existing: Iterable[Mapping[str, Any]], computed: Sequence[Mapp
     return sorted(out)
 
 
-def _parse(argv: Sequence[str] | None) -> tuple[RunContext, str, str, str, Path | None]:
+def _parse(argv: Sequence[str] | None) -> tuple[RunContext, str, str, str, Path | None, Lakebase | None]:
     parser = argparse.ArgumentParser(prog="close-job journal_ref", description=__doc__)
     add_contract_args(parser)
+    add_lakebase_args(parser)
     parser.add_argument("--entity-id", required=True)
     parser.add_argument("--snapshot-hash", required=True)
     parser.add_argument("--pinned-inputs", default="", help="the digest the first successful run pinned, if any")
     parser.add_argument("--result-file", type=Path, default=None, help="also write the JSON result here")
     args = parser.parse_args(argv)
-    return context_from_args(parser, args), args.entity_id, args.snapshot_hash, args.pinned_inputs, args.result_file
+    return (
+        context_from_args(parser, args),
+        args.entity_id,
+        args.snapshot_hash,
+        args.pinned_inputs,
+        args.result_file,
+        lakebase_from_args(parser, args),
+    )
 
 
 def _emit(result: dict[str, object], result_file: Path | None) -> None:
@@ -266,10 +272,16 @@ def _count(spark: SparkSession, resolver: TableResolver, table: LogicalTable, en
 
 
 def _prepare(
-    spark: SparkSession, resolver: TableResolver, snapshot_hash: str, pinned: str, entity_id: str
+    spark: SparkSession,
+    resolver: TableResolver,
+    snapshot_hash: str,
+    pinned: str,
+    entity_id: str,
+    *,
+    lakebase: Lakebase | None = None,
 ) -> tuple[dict[str, Any], JournalConfig, dict[str, int], dict[str, list[dict[str, Any]]], str]:
     """The verified snapshot, the engine's configuration and inputs, and the inputs' digest; or a refusal."""
-    snapshot = read_snapshot(snapshot_hash)
+    snapshot = read_snapshot(snapshot_hash, lakebase)
     if content_sha256(snapshot) != snapshot_hash:
         raise RefusedError("the snapshot's content doesn't hash to the run's snapshot hash")
     config, versions, functional = config_from(snapshot)
@@ -288,9 +300,9 @@ def _prepare(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    ctx, entity_id, snapshot_hash, pinned, result_file = _parse(argv)
+    ctx, entity_id, snapshot_hash, pinned, result_file, lakebase = _parse(argv)
     spark = get_session("close-journal-reference")
-    resolver = PathTableResolver(lake_root=ctx.root_uri)
+    resolver = resolver_for(ctx.root_uri)
     fence = Fence(spark, resolver, ctx, job="journal_ref")
     base: dict[str, object] = {
         "job": "journal_ref",
@@ -305,7 +317,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     fence.claim()
     pause_point("after_claim")
     try:
-        snapshot, config, versions, tables, digest = _prepare(spark, resolver, snapshot_hash, pinned, entity_id)
+        snapshot, config, versions, tables, digest = _prepare(
+            spark, resolver, snapshot_hash, pinned, entity_id, lakebase=lakebase
+        )
     except RefusedError as refused:
         _emit({**base, "refused": str(refused)}, result_file)
         return 0
@@ -333,8 +347,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     pause_point("before_commit")
     metadata = ctx.commit_metadata()
     within = F.col("t.entity_id") == F.lit(entity_id)
-    if lines:
-        insert_missing(spark, resolver, SUBLEDGER, line_rows, within=within, metadata=metadata)
+    # Whether every commit carries the run's userMetadata (not on serverless: close_engine.io.rows).
+    recorded = not lines or insert_missing(spark, resolver, SUBLEDGER, line_rows, within=within, metadata=metadata)
     pause_point("after_lines_commit")
     try:
         fence.check("before_rollups")  # every commit is preceded by a check (ADR-0007)
@@ -342,7 +356,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _emit({**base, "fenced": True, "fenced_stage": err.stage, "highest_token": err.highest}, result_file)
         return EXIT_FENCED
     if rollups:
-        insert_missing(spark, resolver, ROLLUPS, summed, within=within, metadata=metadata)
+        recorded = insert_missing(spark, resolver, ROLLUPS, summed, within=within, metadata=metadata) and recorded
     after = (_count(spark, resolver, SUBLEDGER.table, entity_id), _count(spark, resolver, ROLLUPS.table, entity_id))
     history = delta_table(spark, resolver, Tables.LEDGER_GL_ROLLUP_LINES).history(1).collect()
     result: dict[str, object] = {
@@ -357,6 +371,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "suspense_lines": sum(1 for ln in lines if ln.is_suspense),
         "prior_period_adjustments": sum(1 for ln in lines if ln.is_prior_period_adjustment),
         "commit_version": int(history[0]["version"]),
+        "commit_metadata": recorded,
     }
     try:
         fence.check("after_commit")

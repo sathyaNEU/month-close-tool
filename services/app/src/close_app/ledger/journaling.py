@@ -110,14 +110,17 @@ def snapshot_for(tx: Connection, entity_id: str) -> dict[str, Any]:
     return {"configuration": configuration, "periods": periods, "entity_id": entity_id}
 
 
-def start(
-    tx: Connection, coordinator: RunCoordinator, entity_id: str, *, p: Principal, request_id: str | None
-) -> RowMapping:
+def _ensure_free(tx: Connection, entity_id: str) -> None:
     if tx.execute(RUNNING, {"e": entity_id}).first() is not None:  # its job may be done, but its pin isn't written yet
         raise Problem(
             409, "The entity's ledger is busy", "an earlier journaling run hasn't been settled yet", kind="conflict"
         )
-    snapshot = snapshot_for(tx, entity_id)
+
+
+def _record(tx: Connection, entity_id: str, snapshot: dict[str, Any], by: str) -> tuple[UUID, str, str, str | None]:
+    """Record a running journaling run for ``snapshot``, and the snapshot: refused when the entity's ledger is pinned
+    to another configuration. Returns the run's id, the snapshot's hash, the configuration's, and the pinned inputs'
+    digest."""
     configuration_hash = content_sha256(snapshot["configuration"])
     pin = tx.execute(_PIN, {"e": entity_id}).mappings().first()
     if pin is not None and pin["configuration_hash"] != configuration_hash:
@@ -131,20 +134,23 @@ def start(
     snapshot_hash = content_sha256(snapshot)
     tx.execute(
         _SNAPSHOT,
-        {
-            "h": snapshot_hash,
-            "ch": configuration_hash,
-            "e": entity_id,
-            "content": json.dumps(snapshot),
-            "by": p.user_id,
-        },
+        {"h": snapshot_hash, "ch": configuration_hash, "e": entity_id, "content": json.dumps(snapshot), "by": by},
     )
     run_id = uuid.uuid4()
     pinned = pin["inputs_digest"] if pin is not None else None
     tx.execute(
         _INSERT_RUN,
-        {"id": run_id, "e": entity_id, "by": p.user_id, "h": snapshot_hash, "ch": configuration_hash, "pinned": pinned},
+        {"id": run_id, "e": entity_id, "by": by, "h": snapshot_hash, "ch": configuration_hash, "pinned": pinned},
     )
+    return run_id, snapshot_hash, configuration_hash, pinned
+
+
+def start(
+    tx: Connection, coordinator: RunCoordinator, entity_id: str, *, p: Principal, request_id: str | None
+) -> RowMapping:
+    _ensure_free(tx, entity_id)
+    snapshot = snapshot_for(tx, entity_id)
+    run_id, snapshot_hash, configuration_hash, pinned = _record(tx, entity_id, snapshot, p.user_id)
     try:
         coordinator.start(
             tx,
@@ -166,7 +172,7 @@ def start(
             "journaling.start",
             entity_ids=(entity_id,),
             target=f"journaling_run:{run_id}",
-            payload={"snapshot_hash": snapshot_hash, "configuration_hash": configuration_hash, "pinned": bool(pin)},
+            payload={"snapshot_hash": snapshot_hash, "configuration_hash": configuration_hash, "pinned": bool(pinned)},
         ),
         request_id,
     )
@@ -229,6 +235,41 @@ def _settle(tx: Connection, run: RowMapping, state: str, result: dict[str, Any] 
         None,
     )
     return status
+
+
+CHECKER: Final = "system:verify-engine"
+"""Who records the deploy check's journaling runs (Stage 10b): the check runs the job itself, as the control plane
+would, so the job can read its snapshot only while its run is in progress, and the run is settled as the app settles
+its own."""
+
+
+def open_check(tx: Connection, entity_id: str, snapshot: dict[str, Any]) -> dict[str, str]:
+    """Stage 10b, the dev workspace's deploy check: what :func:`start` records, for a run of the journaling job that
+    the check starts itself (``databricks_dev.py verify-engine``). Refused, as :func:`start` refuses, while another
+    run for the entity is in progress or when its ledger is pinned to another configuration."""
+    _ensure_free(tx, entity_id)
+    run_id, snapshot_hash, configuration_hash, pinned = _record(tx, entity_id, snapshot, CHECKER)
+    audit.append(
+        tx,
+        audit.Event(
+            CHECKER,
+            "journaling.start",
+            entity_ids=(entity_id,),
+            target=f"journaling_run:{run_id}",
+            payload={"snapshot_hash": snapshot_hash, "configuration_hash": configuration_hash, "pinned": bool(pinned)},
+        ),
+        None,
+    )
+    return {"journaling_run_id": run_id.hex, "snapshot_hash": snapshot_hash, "pinned_inputs": pinned or ""}
+
+
+def settle_check(tx: Connection, run_id: UUID, state: str, result: dict[str, Any] | None, error: str | None) -> str:
+    """Settle a deploy check's run as :func:`reconcile` settles the app's: reconciled (pinning an unpinned entity),
+    refused or failed. Only a check's own run in progress."""
+    run = tx.execute(_RUN_LOCKED, {"id": run_id}).mappings().first()
+    if run is None or run["status"] != "running" or run["requested_by"] != CHECKER:
+        raise Problem(409, "Not a deploy check's run in progress", str(run_id), kind="conflict")
+    return _settle(tx, run, state, result, error)
 
 
 def reconcile(engine: Engine) -> int:

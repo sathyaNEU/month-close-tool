@@ -5,6 +5,8 @@ Moved here from the generator (Stage 7b) so the posting job shares them; ``close
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
 from functools import reduce
 from typing import Any, Final
 
@@ -27,6 +29,7 @@ from pyspark.sql.types import (
 from close_contracts.resolver import TableResolver
 from close_contracts.table_schemas import TableSchema
 from close_engine.io.tables import delta_table
+from close_engine.session import on_databricks
 
 _SIMPLE: Final[dict[str, DataType]] = {
     "string": StringType(),
@@ -57,6 +60,21 @@ def frame(spark: SparkSession, schema: TableSchema, rows: list[dict[str, Any]]) 
     return spark.createDataFrame([tuple(row.get(n) for n in names) for row in rows], struct_of(schema))
 
 
+def record_commit_metadata(spark: SparkSession, metadata: str, environ: Mapping[str, str] = os.environ) -> bool:
+    """Record ``metadata`` as the next commit's ``userMetadata``, as a session setting: a MERGE takes no writer option.
+
+    Serverless compute refuses that setting (Stage 10b, ADR-0021). There the commit carries no ``userMetadata``, and
+    what links it to its run is the run id every row carries and the commit version the run reports. Any other
+    refusal fails the run. Returns whether it was recorded."""
+    try:
+        spark.conf.set(COMMIT_METADATA_CONF, metadata)
+    except Exception as exc:  # pyspark's errors differ by connector: CONFIG_NOT_AVAILABLE on serverless
+        if "CONFIG_NOT_AVAILABLE" in str(exc) and on_databricks(environ):
+            return False
+        raise
+    return True
+
+
 def insert_missing(
     spark: SparkSession,
     resolver: TableResolver,
@@ -65,22 +83,23 @@ def insert_missing(
     *,
     within: Column | None = None,
     metadata: str | None = None,
-) -> None:
+) -> bool:
     """Insert-only MERGE on the natural key: rows already present are left alone, so a rerun writes nothing twice.
 
     ``within`` narrows the target (a partition predicate, ADR-0002 feature 14), and ``metadata`` is recorded as the
-    commit's ``userMetadata``."""
+    commit's ``userMetadata`` where the compute allows it (:func:`record_commit_metadata`). Returns False only when
+    metadata was given and couldn't be recorded."""
     if not schema.natural_key:
         raise ValueError(f"{schema.table.key} has no natural key")
     condition = reduce(lambda a, b: a & b, [F.col(f"t.{k}") == F.col(f"s.{k}") for k in schema.natural_key])
     if within is not None:
         condition = condition & within
     source = frame(spark, schema, rows).alias("s")
-    if metadata is not None:
-        spark.conf.set(COMMIT_METADATA_CONF, metadata)
+    recorded = metadata is not None and record_commit_metadata(spark, metadata)
     try:
         target = delta_table(spark, resolver, schema.table).alias("t")
         target.merge(source, condition).whenNotMatchedInsertAll().execute()
     finally:
-        if metadata is not None:
+        if recorded:
             spark.conf.unset(COMMIT_METADATA_CONF)
+    return recorded or metadata is None

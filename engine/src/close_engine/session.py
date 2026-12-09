@@ -104,14 +104,44 @@ def on_databricks(environ: Mapping[str, str] = os.environ) -> bool:
     return "DATABRICKS_RUNTIME_VERSION" in environ
 
 
-def apply_pinned_conf(spark: SparkSession) -> dict[str, str]:
-    """Set every pinned value, read it back, and fail if any did not take effect."""
+# Settings serverless compute makes unavailable, accepted there by name (Stage 10b, ADR-0021). Schema auto-merge is
+# off on serverless unless a statement asks for schema evolution, which the engine never does, so it is pinned in
+# effect. Decimal precision loss is the platform's; the engine's Spark code does no DECIMAL arithmetic that could
+# need more than 38 digits (amounts are BIGINT minor units, rates are applied in Python), and code that would must
+# run on classic jobs compute, where the setting can be pinned.
+SERVERLESS_FIXED: Final = frozenset(
+    {"spark.sql.decimalOperations.allowPrecisionLoss", "spark.databricks.delta.schema.autoMerge.enabled"}
+)
+SERVERLESS_MARK: Final = "fixed by serverless"
+
+
+def apply_pinned_conf(spark: SparkSession, environ: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """Set every pinned value, read it back, and fail if any did not take effect.
+
+    Serverless compute refuses to set some settings it fixes itself (Stage 10b). A refused setting passes if it already
+    holds the pinned value, or, on Databricks, if it is one of :data:`SERVERLESS_FIXED`, recorded as fixed there."""
+    refused: dict[str, str] = {}
     for key, value in PINNED_CONF.items():
-        spark.conf.set(key, value)
-    effective = {key: str(spark.conf.get(key)) for key in PINNED_CONF}
-    wrong = {k: v for k, v in effective.items() if v.lower() != PINNED_CONF[k].lower()}
+        try:
+            spark.conf.set(key, value)
+        except Exception as exc:
+            refused[key] = (str(exc).splitlines() or [type(exc).__name__])[0][:200]
+    effective: dict[str, str] = {}
+    for key in PINNED_CONF:
+        try:
+            effective[key] = str(spark.conf.get(key))
+        except Exception as exc:
+            effective[key] = f"<unreadable: {(str(exc).splitlines() or [type(exc).__name__])[0][:120]}>"
+    for key in list(effective):
+        unavailable = "CONFIG_NOT_AVAILABLE" in refused.get(key, "")
+        if unavailable and key in SERVERLESS_FIXED and on_databricks(environ):
+            effective[key] = SERVERLESS_MARK
+    wrong = {k: v for k, v in effective.items() if v != SERVERLESS_MARK and v.lower() != PINNED_CONF[k].lower()}
     if wrong:
-        raise PinnedConfError(f"pinned Spark configuration did not take effect: {wrong}")
+        why = {k: refused[k] for k in wrong if k in refused}
+        raise PinnedConfError(
+            f"pinned Spark configuration did not take effect: {wrong}" + (f"; refused: {why}" if why else "")
+        )
     return effective
 
 

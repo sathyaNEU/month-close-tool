@@ -20,7 +20,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
-from close_contracts.resolver import PathTableResolver
+from close_contracts.resolver import resolver_for
 from close_contracts.table_schemas import ALL_TABLES
 from close_engine import __version__ as ENGINE_VERSION
 from close_engine.io.digest import dataframe_digest
@@ -58,7 +58,7 @@ def _emit(result: dict[str, object], result_file: Path | None) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     ctx, entity_id, through, result_file = _parse(argv)
     spark = get_session("close-supporting-reference")
-    resolver = PathTableResolver(lake_root=ctx.root_uri)
+    resolver = resolver_for(ctx.root_uri)
     base: dict[str, object] = {
         "job": "supporting_ref",
         "run_id": ctx.run_id,

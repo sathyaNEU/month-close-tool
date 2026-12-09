@@ -31,3 +31,16 @@ def test_an_unconditional_pin_covers_a_conditional_one(order: tuple[str, str]) -
 def test_a_real_disagreement_stops_the_build(other: str) -> None:
     with pytest.raises(SystemExit, match="exports disagree on tzdata"):
         merge(WINDOWS, other)
+
+
+def test_the_serverless_pins_are_plain_versions_for_linux() -> None:
+    from tools.build_dist import serverless_pins
+
+    exported = (
+        "pydantic==2.10.6 \\\n    --hash=sha256:aa\n"
+        "psycopg-binary==3.3.6 ; implementation_name != 'pypy' \\\n    --hash=sha256:bb\n"
+        "tzdata==2026.4 ; sys_platform == 'win32' \\\n    --hash=sha256:cc\n"
+    )
+    assert serverless_pins(exported) == ["psycopg-binary==3.3.6", "pydantic==2.10.6"]
+    with pytest.raises(SystemExit, match="marker"):
+        serverless_pins("numpy==2.0 ; python_version < '3.11' \\\n    --hash=sha256:dd\n")

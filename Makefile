@@ -45,7 +45,7 @@ UI_E2E_ARGS ?=
         wheel-smoke compose-up compose-down up-pg test-platform test-app test-emulator test-parity security ci \
         app-dist spark-dist images up down down-v smoke test-e2e lint-workflows scan read-benchmark uc-spike gate-0 \
         gate-1a \
-        gate-1b clean ui-deps ui ui-check ui-test ui-audit ui-e2e gate-9a gate-9b gate-9c gate-8c1 gate-8c2 gate-10a
+        gate-1b clean ui-deps ui ui-check ui-test ui-audit ui-e2e gate-9a gate-9b gate-9c gate-8c1 gate-8c2 gate-10a gate-10b
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -223,6 +223,9 @@ gate-8c1: ## Stage 8c-1: every 9c step as regression + account reconciliations a
 
 gate-8c2: ## Stage 8c-2: every 8c-1 step as regression + the supporting-balances job and its runs
 	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 8c2
+
+gate-10b: ## Stage 10b: every 8c-2 step as regression + the engine's jobs on serverless and Unity Catalog
+	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 10b
 
 gate-8a: ## Stage 8a: every 7c step as regression + the journaling stand-in, balances, the ERP tie-out, stack
 	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 8a

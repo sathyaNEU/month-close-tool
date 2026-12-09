@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Final
 
 from close_contracts.canonical_json import content_sha256
-from close_contracts.resolver import PathTableResolver, TableResolver
+from close_contracts.resolver import TableResolver, resolver_for
 from close_contracts.table_schemas import REGISTRY, TableSchema
 from close_datagen import __version__
 from close_datagen.controls import accumulate, actual, running
@@ -57,7 +57,7 @@ def append(spark: object, resolver: TableResolver, key: str, rows: list[dict[str
 
 def run(ctx: RunContext, profile_name: str, seed: int) -> dict[str, object]:
     spark = get_session("close-datagen")
-    resolver = PathTableResolver(lake_root=ctx.root_uri)
+    resolver = resolver_for(ctx.root_uri)
     started = time.monotonic()
     migrated = apply_all(spark, resolver, ctx)
     if not migrated["ok"]:

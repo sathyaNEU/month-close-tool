@@ -1,7 +1,8 @@
-# The Databricks App definition from Stage 10a (ADR-0021). tools/databricks_dev.py fills in the three values for a
-# target and deploys it. Lakebase injects PGHOST, PGPORT, PGDATABASE, PGUSER, PGSSLMODE and PGAPPNAME for the
-# attached database; the password is a token the app mints for the endpoint named here. DATABRICKS_APP_PORT,
-# DATABRICKS_HOST and the app's service principal credentials are set by the platform.
+# The Databricks App definition from Stage 10a (ADR-0021). tools/databricks_dev.py fills in the values for a target
+# and deploys it; from Stage 10b they include the lake's root and the ids of the jobs the app starts. Lakebase
+# injects PGHOST, PGPORT, PGDATABASE, PGUSER, PGSSLMODE and PGAPPNAME for the attached database; the password is a
+# token the app mints for the endpoint named here. DATABRICKS_APP_PORT, DATABRICKS_HOST and the app's service
+# principal credentials are set by the platform.
 command: ["python", "-m", "close_app"]
 health_check:
   path: /readyz  # the deployment goes live only when the schema is at the app's head

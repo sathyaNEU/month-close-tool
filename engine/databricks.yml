@@ -85,6 +85,12 @@ resources:
           default: ${var.lake_root}
         - name: entity_id
           default: ""
+        - name: lakebase_endpoint
+          default: ""
+        - name: lakebase_host
+          default: ""
+        - name: lakebase_database
+          default: ""
       tasks:
         - task_key: main
           max_retries: 0   # retries belong to the control plane (new attempt, new fencing token)
@@ -109,6 +115,12 @@ resources:
               - "{{job.parameters.root_uri}}"
               - --entity-id
               - "{{job.parameters.entity_id}}"
+              - --lakebase-endpoint
+              - "{{job.parameters.lakebase_endpoint}}"
+              - --lakebase-host
+              - "{{job.parameters.lakebase_host}}"
+              - --lakebase-database
+              - "{{job.parameters.lakebase_database}}"
 
     journal_ref:
       name: close-journal-ref
@@ -140,6 +152,12 @@ resources:
           default: ""
         - name: pinned_inputs
           default: ""
+        - name: lakebase_endpoint
+          default: ""
+        - name: lakebase_host
+          default: ""
+        - name: lakebase_database
+          default: ""
       tasks:
         - task_key: main
           max_retries: 0   # retries belong to the control plane (new attempt, new fencing token)
@@ -168,6 +186,12 @@ resources:
               - "{{job.parameters.snapshot_hash}}"
               - --pinned-inputs
               - "{{job.parameters.pinned_inputs}}"
+              - --lakebase-endpoint
+              - "{{job.parameters.lakebase_endpoint}}"
+              - --lakebase-host
+              - "{{job.parameters.lakebase_host}}"
+              - --lakebase-database
+              - "{{job.parameters.lakebase_database}}"
 
     supporting_ref:
       name: close-supporting-ref
@@ -299,7 +323,7 @@ resources:
         - task_key: main
           max_retries: 0
           python_wheel_task:
-            package_name: close_datagen
+            package_name: close_engine  # its close-job dispatches datagen; Databricks finds an entry point by package
             entry_point: close-job
             parameters:
               - datagen

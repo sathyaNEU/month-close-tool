@@ -22,7 +22,7 @@ from pathlib import Path
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from close_contracts.resolver import PathTableResolver
+from close_contracts.resolver import resolver_for
 from close_contracts.tables import Tables
 from close_engine import __version__ as ENGINE_VERSION
 from close_engine.faults import pause_point
@@ -74,10 +74,18 @@ def _emit(result: dict[str, object], result_file: Path | None) -> None:
         result_file.write_text(line + "\n", encoding="utf-8")
 
 
+def _master(spark: SparkSession) -> str:
+    """The session's master, for the result; serverless doesn't expose it (Stage 10b)."""
+    try:
+        return str(spark.conf.get("spark.master", "unknown"))
+    except Exception:  # pyspark's errors differ by connector: CONFIG_NOT_AVAILABLE on serverless
+        return "serverless"
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ctx, rows, result_file = _parse(argv)
     spark = get_session("close-smoke")
-    resolver = PathTableResolver(lake_root=ctx.root_uri)
+    resolver = resolver_for(ctx.root_uri)
     target = Tables.OPS_SMOKE_RESULTS
     fence = Fence(spark, resolver, ctx, job="smoke")
     base: dict[str, object] = {
@@ -87,7 +95,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "fencing_token": ctx.fencing_token,
         "table": resolver.table(target),
         "engine_version": ENGINE_VERSION,
-        "spark_master": str(spark.conf.get("spark.master", "unknown")),
+        "spark_master": _master(spark),
     }
 
     fence.claim()

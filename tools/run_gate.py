@@ -3084,6 +3084,109 @@ def _gate_8c2() -> Gate:
 
 GATES["8c2"] = _gate_8c2()
 
+# ---------------------------------------------------------------- Stage 10b: the engine on serverless and Unity Catalog
+_DEV_ENGINE = "dev workspace: the engine's jobs on serverless against the catalog, started as the app starts them"
+
+
+def _dev_engine(r: dict[str, StepResult]) -> tuple[bool, str]:
+    step = r[_DEV_ENGINE]
+    lines = [ln for ln in step.output.splitlines() if ln.startswith("CLOSE_DEV_ENGINE ")]
+    if not lines:
+        return False, "no CLOSE_DEV_ENGINE line (is DATABRICKS_HOST set, and `databricks_dev.py engine` run?)"
+    data = json.loads(lines[-1].split(" ", 1)[1])
+    checks = data.get("checks", {})
+    failed = sorted(name for name, ok in checks.items() if not ok)
+    passed = sum(1 for ok in checks.values() if ok)
+    journaling = (data.get("results", {}).get("journal_ref") or {}).get("result") or {}
+    settled = (data.get("journaling_run") or {}).get("settled") or {}
+    detail = (
+        f"{passed}/{len(checks)} passed in catalog {data.get('catalog')}"
+        + (f" (failed: {failed})" if failed else "")
+        + f"; the check's journaling run {settled.get('status', 'not settled')}: {journaling.get('lines')} lines, "
+        f"{journaling.get('lines_written')} written"
+    )
+    return step.ok and bool(data.get("ok")), detail
+
+
+def _adr_10b(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0021-the-app-and-lakebase-on-databricks.md"
+    found = adr.exists() and "## Stage 10b" in adr.read_text(encoding="utf-8")
+    return found, "ADR-0021 has its Stage 10b section" if found else "ADR-0021 has no Stage 10b section"
+
+
+_10B_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A run's root names its resolver: a storage root gives Delta paths, uc://<catalog> the catalog's names with "
+        "its evidence in a volume, and nothing else is accepted",
+        lambda _: _tests("unit", "test_a_runs_root_names_its_resolver"),
+    ),
+    (
+        "The jobs read Postgres as close_ledger_reader: on Databricks with a token minted for their identity over TLS "
+        "(the endpoint, host and database all given, or none for the jobs service), in a process of their own whose "
+        "rows come back with their types; a Spark setting serverless refuses to change passes only if it already "
+        "holds the pinned value or serverless fixes it, and a commit goes without its metadata only where serverless "
+        "refuses the setting",
+        lambda _: _tests(
+            "spark",
+            "test_the_lakebase_target_is_all_three_parameters_or_none",
+            "test_a_job_logs_in_as_its_identity_with_a_fresh_token_over_tls",
+            "test_rows_read_in_a_fresh_process_come_back_with_their_types",
+            "test_a_refused_setting_passes_only_when_it_holds_the_pinned_value_or_serverless_fixes_it",
+            "test_commit_metadata_is_skipped_only_where_serverless_refuses_it",
+            at_least=5,
+        ),
+    ),
+    (
+        "Every bundle job becomes a serverless wheel job (environment 6, our wheels and the pinned dependencies, no "
+        "retries, the catalog's root); the app gets its jobs' ids from its resources, and the migration job grants "
+        "the jobs' identity the reader role",
+        lambda _: _tests(
+            "unit",
+            "test_every_engine_job_becomes_a_serverless_wheel_job_without_retries",
+            "test_the_app_yaml_gives_the_app_its_lake_root_and_job_ids_from_its_resources",
+            "test_the_migration_job_grants_the_jobs_identity_the_reader_role",
+            "test_the_serverless_pins_are_plain_versions_for_linux",
+            at_least=4,
+        ),
+    ),
+    (
+        "The engine check's journaling run is opened and settled with the app's own code: refused while another run "
+        "of the app's is in progress, reconciled and pinned as the app's first run would be (the app's own runs "
+        "carry on from that pin), and settled as failed when its job never started or an earlier check left it "
+        "open, so the entity is freed",
+        lambda _: _tests(
+            "app",
+            "test_the_deploy_check_opens_and_settles_its_run_as_the_app_does_and_pins_what_the_app_would",
+            "test_a_check_whose_job_never_started_or_was_left_open_is_settled_as_failed_and_frees_the_entity",
+            at_least=2,
+        ),
+    ),
+    (
+        "On the dev workspace: ddl_apply, smoke, journal_ref (reading its snapshot as close_ledger_reader and writing "
+        "US01's ledger under the catalog's names), post_journals and supporting_ref each succeed on serverless with "
+        "the control plane's parameters, and the app has each job it starts as a CAN_MANAGE_RUN resource",
+        _dev_engine,
+    ),
+    ("ADR-0021 records 10b's decisions", _adr_10b),
+]
+
+
+def _gate_10b() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (8c-2): {name}", check)
+        for name, check in GATES["8c2"].criteria
+    ]
+    steps = [*_9a_steps("10b"), (_DEV_ENGINE, [*RUN, "python", "tools/databricks_dev.py", "verify-engine"], 0)]
+    return Gate(
+        number="10b",
+        title="Stage 10b: the engine on serverless jobs and Unity Catalog (the dev workspace)",
+        steps=steps,
+        criteria=[*_10B_CRITERIA, *regression],
+    )
+
+
+GATES["10b"] = _gate_10b()
+
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""

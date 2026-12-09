@@ -67,3 +67,36 @@ Facts from the workspace and the documentation (pages dated September to Novembe
   - who runs the migration job in a customer's workspace;
   - a second, clean workspace;
   - upgrades across installs.
+
+## Stage 10b: the engine on serverless jobs and Unity Catalog
+
+**Context.** 10a ran the app on the dev workspace with no jobs. 10b runs the engine's jobs there: serverless, against Unity Catalog, started by the app through the Jobs API ([stage-10-plan.md](../stages/stage-10-plan.md), "10b decisions").
+
+**Decision.**
+- **One catalog per install** holds the engine's schemas (`ops`, `ref`, `landing`, `match`, `ledger`) as managed Delta tables. A run's `root_uri` of `uc://<catalog>` gives the Unity Catalog resolver, and evidence files go to the catalog's `ops.evidence` volume. Every job builds its resolver through one helper, `resolver_for`.
+- **Creating the catalog.** The dev workspace's metastore has no storage root, and its account uses Default Storage. The catalogs API then refuses a catalog without a location. A `CREATE CATALOG` statement on a serverless SQL warehouse creates it on Default Storage, and the deploy script does that, stopping the warehouse again. An installer in another workspace may name a managed location instead (10d).
+- **The jobs on serverless.**
+  - **Definitions.** The deploy script reads every job in `engine/databricks.yml` with the jobs emulator's strict parser, and creates or updates it as a serverless job. It runs on environment 6 (Python 3.12), with our wheels and the locked versions of their third-party dependencies. Its task is the same wheel task, with no retries.
+  - **Where the wheels go.** They live in a folder of their own, beside the app's, which each app upload replaces.
+  - **Run parameters.** The run's parameters are the control plane's. The deploy script sets their defaults for the workspace: the catalog's root, and the Lakebase target for the jobs that read Postgres.
+- **The jobs' Lakebase access** (ADR-0017's recorded risk). A job that reads Postgres takes the Lakebase endpoint, host and database as parameters. It mints a token for its run-as identity and logs in as that identity's role over TLS. It then takes `close_ledger_reader` (`SET ROLE`), the role the migration job grants it, so it reads the snapshot and posting-queue views and nothing else. Locally the jobs service still logs in as the reader with libpq's environment.
+  - **In a process of its own.** On serverless, loading psycopg's bundled libpq into the job's own process could abort it. So on Databricks each read runs in a fresh Python process (`close_engine.ledger_reader`): the login, with its token, goes in on standard input, never in arguments, and the rows come back as JSON that keeps their types. The child also sets the search path to the `close` schema, which a login's own path doesn't name.
+- **Pinned Spark settings on serverless.** Serverless makes two pinned settings unavailable, so they can be neither set nor read:
+  - `spark.databricks.delta.schema.autoMerge.enabled`. Schema auto-merge is off there unless a statement asks for schema evolution, which the engine never does, so it is pinned in effect.
+  - `spark.sql.decimalOperations.allowPrecisionLoss`. This one is the platform's. The engine's Spark code does no DECIMAL arithmetic that could need more than 38 digits: amounts are BIGINT minor units, and rates are applied in Python. Code that would must run on classic jobs compute, where the setting can be pinned.
+
+  On Databricks these two are recorded in the run's effective settings as fixed by serverless. Any other refused setting still fails the run.
+- **Commit metadata on serverless.** Every commit records its run, attempt and fencing token in Delta's `userMetadata` (ADR-0007). Appends and overwrites pass it as a writer option, which serverless accepts. The insert-only MERGE of the journaling and posting jobs can pass it only as a session setting, which serverless refuses. There those commits carry none, and the job's result says so (`commit_metadata: false`). The run id on every row and the commit version the run reports still tie the data to its run, and fencing never reads commit metadata: it has its own claims table. Any other refusal of that setting still fails the run.
+- **The app starts the jobs.** The app gets each job it starts (smoke, posting, journaling, supporting balances) as an app resource with `CAN_MANAGE_RUN`, and reads its id through `valueFrom`. The lake's root comes from `app.yaml`.
+- **Sample data in dev.** The `datagen` job writes the `tiny` profile into the catalog.
+- **The engine check's journaling run** (dev only). The reader sees a snapshot only while a journaling run for it is in progress, so the check does what the control plane does around the job. The migration job, with the app's own code:
+  - opens a journaling run for US01 on the sample snapshot before the check runs the job, refused as the app's start is refused (another run in progress, or a ledger pinned to another configuration);
+  - settles it afterwards from the job's run, read as the app reads its runs: reconciled, and pinning the entity the first time, or refused or failed, with why.
+
+  The snapshot lists each kind's versions in the database's order of their ids, as the app reads them. Its configuration hash is then the one the app takes once the sample configuration is active, so the app's own runs carry on from the check's pin.
+
+**Consequences.**
+- **Classic compute for precise decimals.** Exact decimal semantics in Spark on serverless can't be pinned. The Spark rule compiler (rule 9) must keep its arithmetic in integers and Python, as the engine does now, or run on classic compute.
+- **Who the jobs run as.** In dev they run as the deploying user. A customer install needs a service principal for them, with the reader role, and that is 10d's.
+- **The checks' own leases.** The gate's checks start the jobs with their own `verify:` leases and tokens from the clock, so they never fence out the app's own runs.
+- **The check writes the dev install's sample ledger.** Its first journaling run writes and pins US01's sample ledger, as the app's first run would, and later checks write nothing. An installer's check on a customer's workspace (10d) must not write their ledger: it needs a dry run or an entity of its own.

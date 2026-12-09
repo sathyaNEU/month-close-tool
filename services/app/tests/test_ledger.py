@@ -24,8 +24,9 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import ProgrammingError
 from test_journal_posting import start_run as start_posting
 
-from close_app import api_models
+from close_app import api_models, lakebase_setup
 from close_app.context import AppContext
+from close_app.errors import Problem
 from close_app.ledger import balances, erp, journaling
 from close_contracts.canonical_json import content_sha256
 from close_contracts.config.envelope import ConfigKind
@@ -261,6 +262,81 @@ def test_the_reader_role_sees_only_snapshots_of_runs_in_progress(
     finally:
         reader.dispose()
     assert start(client, PREPARER).status_code == 403  # only the controller journals
+
+
+def test_the_deploy_check_opens_and_settles_its_run_as_the_app_does_and_pins_what_the_app_would(
+    client: TestClient, engine: Engine, ctx: AppContext, fake: FakeComputeBackend, relay: Relay, ready: None
+) -> None:
+    """Stage 10b: the dev workspace's engine check runs the journaling job itself, on a run the app's own code opens
+    (so the reader sees its snapshot) and settles; its pin is the one the app's first run would write."""
+    with engine.begin() as tx:
+        order = lambda ids: list(tx.execute(lakebase_setup.IN_DATABASE_ORDER, {"ids": ids}).scalars())  # noqa: E731
+        opened = journaling.open_check(tx, "US01", lakebase_setup.sample_snapshot("US01", order=order))
+    run_id = uuid.UUID(hex=opened["journaling_run_id"])
+    reader = engine_for("pg-ledger-reader.env")
+    try:
+        with reader.connect() as conn:
+            seen = conn.execute(text("SELECT snapshot_hash FROM job_config_snapshots")).scalars().all()
+        assert seen == [opened["snapshot_hash"]]
+    finally:
+        reader.dispose()
+    assert start(client).status_code == 409  # the entity's ledger is busy while the check's run is open
+    with pytest.raises(Problem, match="busy"), engine.begin() as tx:
+        journaling.open_check(tx, "US01", lakebase_setup.sample_snapshot("US01"))
+    with engine.connect() as conn:
+        run = dict(
+            conn.execute(text("SELECT * FROM journaling_runs WHERE run_id = :id"), {"id": run_id}).mappings().one()
+        )
+    assert (run["requested_by"], run["status"], opened["pinned_inputs"]) == (journaling.CHECKER, "running", "")
+    with engine.begin() as tx:
+        assert journaling.settle_check(tx, run_id, "succeeded", result_of(run), None) == "reconciled"
+    with pytest.raises(Problem, match="deploy check"), engine.begin() as tx:  # only a check's own run in progress
+        journaling.settle_check(tx, run_id, "succeeded", result_of(run), None)
+    with engine.connect() as conn:
+        pin = conn.execute(text("SELECT * FROM ledger_pins WHERE entity_id = 'US01'")).mappings().one()
+        trail = conn.execute(
+            text("SELECT actor, action FROM audit_events WHERE target = :t ORDER BY seq"),
+            {"t": f"journaling_run:{run_id}"},
+        ).all()
+    assert (pin["run_id"], pin["inputs_digest"]) == (run_id, DIGEST)
+    assert [tuple(r) for r in trail] == [
+        (journaling.CHECKER, "journaling.start"),
+        ("system:journaling", "journaling.reconciled"),
+    ]
+    after = start(client)  # with the sample configuration active, the app's runs carry on from the check's pin
+    assert after.status_code == 202, after.text
+    assert after.json()["configuration_hash"] == run["configuration_hash"]
+    assert params(relay, fake, after.json()["run_id"])["pinned_inputs"] == DIGEST
+
+
+def test_a_check_whose_job_never_started_or_was_left_open_is_settled_as_failed_and_frees_the_entity(
+    client: TestClient, engine: Engine, ready: None
+) -> None:
+    """The migration job's side of the check (``close_app.lakebase_setup``), which writes as ``close_migrator``."""
+    migrator = engine_for("pg-migrator.env")
+    try:
+        left = uuid.UUID(hex=lakebase_setup.open_journaling_check(migrator, "US01")["journaling_run_id"])
+        opened = lakebase_setup.open_journaling_check(migrator, "US01")  # settles the run an earlier check left open
+        assert set(opened) == {"journaling_run_id", "snapshot_hash", "pinned_inputs"}
+        run_id = uuid.UUID(hex=opened["journaling_run_id"])
+        settled = lakebase_setup.settle_journaling_check(migrator, None, run_id, 0)
+        assert settled == {"journaling_run_id": run_id.hex, "status": "failed"}
+        again = lakebase_setup.settle_journaling_check(migrator, None, run_id, 0)
+        assert again["refused"].startswith("Not a deploy check's run in progress")
+    finally:
+        migrator.dispose()
+    with engine.connect() as conn:
+        found = conn.execute(text("SELECT * FROM journaling_runs WHERE run_id = :id"), {"id": run_id}).mappings().one()
+        earlier = conn.execute(text("SELECT reason FROM journaling_runs WHERE run_id = :id"), {"id": left}).scalar()
+        pins = conn.execute(text("SELECT count(*) FROM ledger_pins")).scalar_one()
+    assert (found["status"], found["reason"], pins) == ("failed", "the check couldn't start its journaling job", 0)
+    assert earlier == "an earlier check left its run open"
+    assert start(client).status_code == 202  # the entity is free again, and an app's run in progress isn't a check's
+    with pytest.raises(Problem, match="busy"), engine_for("pg-migrator.env").begin() as tx:
+        journaling.open_check(tx, "US01", lakebase_setup.sample_snapshot("US01"))
+    assert lakebase_setup.open_journaling_check(engine_for("pg-migrator.env"), "US01")["refused"].startswith(
+        "The entity's ledger is busy"
+    )
 
 
 # ---------------------------------------------------------------------------------------------- balances

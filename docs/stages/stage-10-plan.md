@@ -89,3 +89,39 @@ Every Stage 8b criterion runs as regression, and:
    - `/api/v1/whoami` shows your identity from the Apps headers.
    - The first-admin bootstrap grants you `platform_admin`.
 4. **ADR-0021** is written.
+
+## 10b decisions
+
+10a put the app and its database on the dev workspace with no jobs. 10b puts the engine's jobs there: serverless, writing Delta tables under Unity Catalog names, started by the app through the Jobs API. The read path stays on Spark Connect locally, and reaching the GL from the app on Databricks is 10c's. These decisions were approved automatically, as you asked for plans.
+
+1. **One catalog per install, the engine's schemas inside it.**
+   - The engine's logical schemas (`ops`, `ref`, `landing`, `match`, `ledger`) are schemas of one catalog: `close_dev` in the dev workspace, chosen by the installer elsewhere.
+   - Its tables are managed Delta tables. The dev workspace's metastore has no storage root of its own, so the catalog uses the workspace's default storage, as the `workspace` catalog does. If that is refused, the plan falls back to a managed location the installer names.
+   - Evidence files go to a volume in the catalog (`ops.evidence`).
+2. **Jobs pick their resolver from their root.** A run's `root_uri` is either a storage path, as locally, or `uc://<catalog>`. The second gives the Unity Catalog resolver, with names that pass the same validation as every other identifier. One helper replaces the five places that build a resolver today.
+3. **The jobs on serverless.**
+   - **Definitions.** The deploy script creates or updates every job in `engine/databricks.yml`, with a serverless environment (version 6, Python 3.12) holding our wheels and the engine's pinned dependencies. Each task is a Python wheel task on the `close-job` entry point.
+   - **No CLI yet.** Bundles need the Databricks CLI, which waits for 10d (rule 13), so the script reads the same job definitions the jobs emulator does.
+   - **Retries** stay the control plane's (`max_retries: 0`).
+4. **The jobs' identity and their Lakebase access** (ADR-0017's recorded risk).
+   - **Who.** A job runs as its run-as identity: the deploying user in dev, a service principal the installer creates elsewhere (10d).
+   - **Reading Postgres.** A job that reads Postgres (journaling reads its snapshot) mints its own Lakebase token through the SDK and connects as that identity's role. The migration job makes that role a member of `close_ledger_reader` only, so the job reads the snapshot views and nothing else.
+   - **Connection details** (the endpoint and the database) are job parameters, not secrets.
+5. **The app starts the jobs.** The app gets each job as an app resource with `CAN_MANAGE_RUN`, and its id through `valueFrom`, so its job ids stop being empty. The run parameters are the ones the jobs emulator already checks.
+6. **Sample data in dev.** The `datagen` job writes the `tiny` sample profile into the catalog's `landing` and `ref` schemas, so the jobs have inputs. The data is generated, as locally (rule 14).
+7. **Compute stays off.** Serverless jobs stop when they end, and Lakebase suspends when idle. The gate's last step stops the app again.
+
+## Gate 10b
+
+Every Stage 8c-2 criterion runs as regression, and:
+1. **Locally.**
+   - The resolver helper: a storage root and a catalog root each give their resolver, and nothing else is accepted.
+   - The jobs' Lakebase connection: the token minted for the endpoint, the role named after the identity, TLS required.
+   - The job specifications built from the bundle: serverless, environment 6, the wheel task and its parameters, no retries.
+2. **On the dev workspace:**
+   - the catalog and its schemas;
+   - `ddl_apply` and `datagen` succeed;
+   - the app starts `smoke`, `journal_ref` (US01) and `post_journals` through the Jobs API, and each run succeeds;
+   - the journaling run reads its snapshot as `close_ledger_reader` and writes the ledger under the catalog's names.
+   Then the app is stopped.
+3. **ADR-0021's 10b section** records the decisions.

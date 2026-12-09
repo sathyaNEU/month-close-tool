@@ -108,7 +108,7 @@ def _run(
     pinned: str = "",
     claimed: str | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    monkeypatch.setattr(journal_reference, "read_snapshot", lambda _h: content)
+    monkeypatch.setattr(journal_reference, "read_snapshot", lambda _h, _lakebase=None: content)
     code = journal_reference.main(
         [
             "--run-id", run, "--attempt", "1", "--lease-resource", f"ledger:{ENTITY}", "--fencing-token", str(token),

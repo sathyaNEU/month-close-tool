@@ -34,7 +34,7 @@ from pyspark.sql import functions as F
 
 from close_contracts.canonical_json import canonical_json
 from close_contracts.fx import rate_text
-from close_contracts.resolver import PathTableResolver
+from close_contracts.resolver import resolver_for
 from close_contracts.table_schemas import REGISTRY
 from close_contracts.tables import Tables
 from close_engine import __version__ as ENGINE_VERSION
@@ -43,6 +43,7 @@ from close_engine.io.fence import Fence, FencedError
 from close_engine.io.rows import insert_missing
 from close_engine.io.tables import delta_table, read_table
 from close_engine.jobs import RESULT_PREFIX
+from close_engine.ledger_reader import Lakebase, add_lakebase_args, fetch, lakebase_from_args
 from close_engine.runctx import RunContext, add_contract_args, context_from_args
 from close_engine.session import get_session
 
@@ -58,14 +59,10 @@ QUEUE_SQL: Final = (
 )
 
 
-def read_queue(run_id: UUID, entity_id: str) -> list[dict[str, Any]]:
-    """The run's frozen lines, as ``close_ledger_reader`` (libpq ``PG*`` variables in the jobs service)."""
-    import psycopg
-    from psycopg.rows import dict_row
-
-    with psycopg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(QUEUE_SQL, (run_id, entity_id))
-        return list(cur.fetchall())
+def read_queue(run_id: UUID, entity_id: str, lakebase: Lakebase | None = None) -> list[dict[str, Any]]:
+    """The run's frozen lines, as ``close_ledger_reader``: the jobs service's libpq ``PG*`` variables locally, the
+    job's own Lakebase login on Databricks (:mod:`close_engine.ledger_reader`)."""
+    return fetch(lakebase, QUEUE_SQL, (run_id, entity_id))
 
 
 def ledger_rows(queue: list[dict[str, Any]], run_id: str, posted_at: datetime) -> list[dict[str, Any]]:
@@ -166,13 +163,14 @@ def posting_rows(lines: list[dict[str, Any]], run_id: str, posted_at: datetime) 
     return out
 
 
-def _parse(argv: Sequence[str] | None) -> tuple[RunContext, str, Path | None]:
+def _parse(argv: Sequence[str] | None) -> tuple[RunContext, str, Path | None, Lakebase | None]:
     parser = argparse.ArgumentParser(prog="close-job post_journals", description=__doc__)
     add_contract_args(parser)
+    add_lakebase_args(parser)
     parser.add_argument("--entity-id", required=True)
     parser.add_argument("--result-file", type=Path, default=None, help="also write the JSON result here")
     args = parser.parse_args(argv)
-    return context_from_args(parser, args), args.entity_id, args.result_file
+    return context_from_args(parser, args), args.entity_id, args.result_file, lakebase_from_args(parser, args)
 
 
 def _emit(result: dict[str, object], result_file: Path | None) -> None:
@@ -184,9 +182,9 @@ def _emit(result: dict[str, object], result_file: Path | None) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    ctx, entity_id, result_file = _parse(argv)
+    ctx, entity_id, result_file, lakebase = _parse(argv)
     spark = get_session("close-post-journals")
-    resolver = PathTableResolver(lake_root=ctx.root_uri)
+    resolver = resolver_for(ctx.root_uri)
     fence = Fence(spark, resolver, ctx, job="post_journals")
     base: dict[str, object] = {
         "job": "post_journals",
@@ -198,7 +196,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     fence.claim()
     pause_point("after_claim")
-    queue = read_queue(UUID(hex=ctx.run_id), entity_id)
+    queue = read_queue(UUID(hex=ctx.run_id), entity_id, lakebase)
     posted_at = ctx.requested_at  # the run's clock (Postgres time at the request): jobs never read the wall clock
     lines = ledger_rows(queue, ctx.run_id, posted_at)
     journals = sorted({ln["journal_id"] for ln in lines})
@@ -218,10 +216,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_FENCED
     pause_point("before_commit")
     metadata = ctx.commit_metadata()
+    recorded = True  # whether every commit carries the run's userMetadata (not on serverless: close_engine.io.rows)
     if lines:
-        insert_missing(
-            spark, resolver, LINES, lines, within=F.col("t.entity_id") == F.lit(entity_id), metadata=metadata
-        )
+        within = F.col("t.entity_id") == F.lit(entity_id)
+        recorded = insert_missing(spark, resolver, LINES, lines, within=within, metadata=metadata) and recorded
     commit_version = int(delta_table(spark, resolver, Tables.LEDGER_JOURNAL_LINES).history(1).collect()[0]["version"])
     pause_point("after_lines_commit")
     try:
@@ -230,10 +228,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         _emit({**base, "fenced": True, "fenced_stage": err.stage, "highest_token": err.highest}, result_file)
         return EXIT_FENCED
     if lines:
-        within = F.col("t.entity_id") == F.lit(entity_id)
-        insert_missing(
-            spark, resolver, POSTINGS, posting_rows(lines, ctx.run_id, posted_at), within=within, metadata=metadata
-        )
+        feed = posting_rows(lines, ctx.run_id, posted_at)
+        recorded = insert_missing(spark, resolver, POSTINGS, feed, within=within, metadata=metadata) and recorded
     result: dict[str, object] = {
         **base,
         "fenced": False,
@@ -242,6 +238,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "already_present": [j for j in journals if j in present],
         "lines": len(lines),
         "commit_version": commit_version,
+        "commit_metadata": recorded,
     }
     try:
         fence.check("after_commit")
