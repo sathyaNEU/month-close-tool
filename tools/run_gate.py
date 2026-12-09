@@ -3128,8 +3128,8 @@ _10B_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
         "The jobs read Postgres as close_ledger_reader: on Databricks with a token minted for their identity over TLS "
         "(the endpoint, host and database all given, or none for the jobs service), in a process of their own whose "
         "rows come back with their types; a Spark setting serverless refuses to change passes only if it already "
-        "holds the pinned value or serverless fixes it, and a commit goes without its metadata only where serverless "
-        "refuses the setting",
+        "holds the pinned value or serverless fixes it, a commit goes without its metadata only where serverless "
+        "refuses the setting, and the reading process gets no FIPS switch that says off",
         lambda _: _tests(
             "spark",
             "test_the_lakebase_target_is_all_three_parameters_or_none",
@@ -3137,7 +3137,8 @@ _10B_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
             "test_rows_read_in_a_fresh_process_come_back_with_their_types",
             "test_a_refused_setting_passes_only_when_it_holds_the_pinned_value_or_serverless_fixes_it",
             "test_commit_metadata_is_skipped_only_where_serverless_refuses_it",
-            at_least=5,
+            "test_the_reading_process_runs_without_a_fips_switch_that_says_off",
+            at_least=6,
         ),
     ),
     (
@@ -3283,6 +3284,79 @@ def _gate_10c() -> Gate:
 
 
 GATES["10c"] = _gate_10c()
+
+_DEV_INSTALL = "dev workspace: a clean install (close-test) from nothing, checked, then removed"
+
+
+def _adr_10d(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0021-the-app-and-lakebase-on-databricks.md"
+    found = adr.exists() and "## Stage 10d" in adr.read_text(encoding="utf-8")
+    return found, "ADR-0021 has its Stage 10d section" if found else "ADR-0021 has no Stage 10d section"
+
+
+def _clean_install(r: dict[str, StepResult]) -> tuple[bool, str]:
+    step = r[_DEV_INSTALL]
+    out = step.output
+    lines = out.splitlines()
+
+    def passed(prefix: str) -> bool:
+        found = [ln for ln in lines if ln.startswith(prefix)]
+        return bool(found) and json.loads(found[-1].split(" ", 1)[1]).get("ok") is True
+
+    marks = {
+        "planned from nothing": "create  catalog              close_test" in out,
+        "applied": "close-test stopped again" in out,
+        "jobs as its service principal": "run as close-test-jobs: True" in out,
+        "10a's checks": passed("CLOSE_DEV_VERIFY "),
+        "the engine's checks": passed("CLOSE_DEV_ENGINE "),
+        "the read path's checks": any(re.fullmatch(r"5 passed in .*", ln.strip()) for ln in lines),
+        "removed, nothing left": "removed the app close-test" in out and "still there:" not in out,
+    }
+    detail = ", ".join(f"{k} {'yes' if v else 'NO'}" for k, v in marks.items())
+    return step.ok and all(marks.values()), detail
+
+
+_10D_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The installer: every name of an install from its own, a plan of every object and what the workspace has, "
+        "the jobs' grants (the engine's schemas, their wheels, the database, nothing more), their jobs run as the "
+        "install's service principal (the installer holding its run-as role), and removal only with the install's "
+        "name typed again",
+        lambda _: _tests(
+            "unit",
+            "test_every_name_of_an_install_comes_from_its_own",
+            "test_the_plan_lists_every_object_of_an_install_and_what_the_workspace_has",
+            "test_the_jobs_may_write_the_engines_schemas_read_their_wheels_and_use_the_database_and_nothing_more",
+            "test_removing_an_install_needs_its_name_typed_again",
+            "test_the_engines_jobs_run_as_the_installs_service_principal",
+            "test_the_installer_may_set_its_jobs_run_as_and_the_principals_other_holders_stay",
+            at_least=6,
+        ),
+    ),
+    (
+        "On the dev workspace: close-test planned from nothing, installed, its checks passing with its jobs running "
+        "as its service principal, then removed with nothing of it left",
+        _clean_install,
+    ),
+    ("ADR-0021 records 10d's decisions", _adr_10d),
+]
+
+
+def _gate_10d() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (10c): {name}", check)
+        for name, check in GATES["10c"].criteria
+    ]
+    install = ["bash", "tools/clean_install_check.sh", "test"]
+    return Gate(
+        number="10d",
+        title="Stage 10d: one installer for any workspace (a clean install on the dev workspace)",
+        steps=[*GATES["10c"].steps, (_DEV_INSTALL, install, 0)],
+        criteria=[*_10D_CRITERIA, *regression],
+    )
+
+
+GATES["10d"] = _gate_10d()
 
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:

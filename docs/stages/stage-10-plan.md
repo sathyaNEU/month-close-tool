@@ -158,3 +158,29 @@ Every Stage 10b criterion runs as regression, and:
    - the app's service principal reads what it serves and may write nothing;
    - the warehouse is stopped again.
 3. **ADR-0021's 10c section** records the decisions.
+
+## 10d decisions
+
+10a to 10c set the dev workspace up a part at a time, with `databricks_dev.py`'s commands, the jobs running as the deploying user. 10d makes that one install, for any workspace, as a customer would run it. These decisions were approved automatically, as you asked for plans.
+
+1. **One installer, `tools/databricks_install.py`.** It installs, checks and removes a whole install from its name, through the Databricks SDK (no CLI, rule 13):
+   - `plan` lists every object it would create or change, and changes nothing;
+   - `apply` creates or brings up to date, idempotently: the catalog with its schemas and evidence volume, the Lakebase project and database, the jobs' service principal, the migration and engine jobs, the app with its resources, the grants, the cursor key, and a deployment behind `/readyz`; then it stops the app;
+   - `verify` runs 10a's, 10b's and 10c's checks against the install;
+   - `remove` deletes everything `apply` created, in reverse, after the install's name is typed again.
+   Names derive from the install's name (`close-<name>`, `close_<name>`), so installs never collide. The installer is built from `databricks_dev.py`'s parts, whose commands stay for `close-dev`.
+2. **The jobs run as their own service principal,** never as a person. The installer creates it with workspace access as its only entitlement, which a job's identity needs (no cluster creation, no SQL access). It grants it:
+   - `USE CATALOG`, and in the engine's schemas `USE SCHEMA`, `CREATE TABLE`, `SELECT` and `MODIFY`, with `READ VOLUME` and `WRITE VOLUME` on the evidence volume, and `READ VOLUME` on `ops.artifacts`, where the engine's wheels go so the jobs can read them;
+   - a Lakebase role created through the Postgres API, which the migration job makes a member of `close_ledger_reader` only;
+   - `CAN_USE` on the Lakebase project.
+   The app keeps `CAN_MANAGE_RUN` on the jobs. The installing admin only installs; nothing runs as them afterwards.
+3. **A clean install is the test.** The second, clean workspace the plan names needs one from you. Until then, a second install on the dev workspace (`close-test`), with its own catalog, database, service principal, jobs and app, is created from nothing, checked, and removed again. `close-dev` is left as it is.
+4. **Marketplace packaging** needs your provider profile and Databricks' security review of the app ([Marketplace listings](https://docs.databricks.com/aws/en/marketplace/create-listing)). An app listing declares its resources, which the consumer approves at install. The installer's `plan` is that list, and 10d writes it as the listing's resource declaration. Publishing waits for you.
+5. **CI/CD.** A GitHub Actions workflow builds the artifacts on a tag, installs into a target workspace with workload identity federation (OIDC, no stored token), and runs `verify`. It needs your federation policy and a GitHub environment, so until then it is linted (actionlint, zizmor) and dispatched by hand only.
+
+## Gate 10d
+
+Every Stage 10c criterion runs as regression, and:
+1. **Locally.** The installer's `plan` against a stand-in workspace: every object of an install from its name, nothing changed; `apply` twice changes nothing the second time; `remove` deletes in reverse and refuses without the install's name.
+2. **On the dev workspace:** `close-test` installed from nothing, its `verify` passing (the migration job's checks, the engine's six, and the read path's differential test), the jobs running as its service principal, then removed, with nothing of it left; `close-dev` untouched.
+3. **ADR-0021's 10d section** records the decisions.

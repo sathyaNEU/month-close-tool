@@ -80,7 +80,8 @@ Facts from the workspace and the documentation (pages dated September to Novembe
   - **Where the wheels go.** They live in a folder of their own, beside the app's, which each app upload replaces.
   - **Run parameters.** The run's parameters are the control plane's. The deploy script sets their defaults for the workspace: the catalog's root, and the Lakebase target for the jobs that read Postgres.
 - **The jobs' Lakebase access** (ADR-0017's recorded risk). A job that reads Postgres takes the Lakebase endpoint, host and database as parameters. It mints a token for its run-as identity and logs in as that identity's role over TLS. It then takes `close_ledger_reader` (`SET ROLE`), the role the migration job grants it, so it reads the snapshot and posting-queue views and nothing else. Locally the jobs service still logs in as the reader with libpq's environment.
-  - **In a process of its own.** On serverless, loading psycopg's bundled libpq into the job's own process could abort it. So on Databricks each read runs in a fresh Python process (`close_engine.ledger_reader`): the login, with its token, goes in on standard input, never in arguments, and the rows come back as JSON that keeps their types. The child also sets the search path to the `close` schema, which a login's own path doesn't name.
+  - **In a process of its own.** On Databricks each read runs in a fresh Python process (`close_engine.ledger_reader`): the login, with its token, goes in on standard input, never in arguments, and the rows come back as JSON that keeps their types. The child also sets the search path to the `close` schema, which a login's own path doesn't name. psycopg is never loaded into the job's own process.
+  - **Without a FIPS switch that says off.** Serverless compute runs on aarch64 and sets `OPENSSL_FORCE_FIPS_MODE=0`. psycopg's aarch64 wheel bundles, through Kerberos, a RHEL build of OpenSSL 1.1.1. That build turns FIPS mode on when the variable merely exists, then fails its self-test and aborts the process. That was the abort 10b first met. The reading process runs without the variable when its value says off; any other value is passed on, so where FIPS is really on, the read fails rather than run outside it. 10d's diagnostic run found the cause.
 - **Pinned Spark settings on serverless.** Serverless makes two pinned settings unavailable, so they can be neither set nor read:
   - `spark.databricks.delta.schema.autoMerge.enabled`. Schema auto-merge is off there unless a statement asks for schema evolution, which the engine never does, so it is pinned in effect.
   - `spark.sql.decimalOperations.allowPrecisionLoss`. This one is the platform's. The engine's Spark code does no DECIMAL arithmetic that could need more than 38 digits: amounts are BIGINT minor units, and rates are applied in Python. Code that would must run on classic jobs compute, where the setting can be pinned.
@@ -122,3 +123,27 @@ Facts from the workspace and the documentation (pages dated September to Novembe
 - **A cold warehouse delays the first read.** A stopped serverless warehouse starts on the first statement. In the check, the first three statements from a stopped warehouse took 19.5 seconds together, inside the read path's 30-second timeout per statement. It stops again when idle.
 - **`LIMIT` takes only an `INT`.** The differential test's first run found it: the page size was sent as a `BIGINT`. An integer that fits in 32 bits is now sent as an `INT`, and a larger one as a `BIGINT`; a `BIGINT` column compares the same with either.
 - **Deploys keep what each part set up.** `engine` keeps the read path when it redeploys, and 10a's `deploy` refuses an app that runs the engine's jobs, which it would have reset. 10d's installer replaces them with one install command.
+
+## Stage 10d: one installer for any workspace
+
+**Context.** 10a to 10c set the dev workspace up a part at a time, and its jobs ran as the deploying user. A customer installs the whole thing at once, and nothing should run as the person who installed it ([stage-10-plan.md](../stages/stage-10-plan.md), "10d decisions").
+
+**Decision.**
+- **One installer** (`tools/databricks_install.py`) with `plan`, `apply`, `verify` and `remove`, all through the Databricks SDK. An install's objects take their names from it (`close-<name>`, `close_<name>`), so installs never collide.
+  - `plan` reads only.
+  - `apply` is idempotent.
+  - `remove` deletes in reverse, the app first, after the app's name is typed again, and reports anything left.
+- **The jobs' own service principal.** Every engine job runs as it, never as a person. It gets:
+  - `USE CATALOG`, then `USE SCHEMA`, `CREATE TABLE`, `SELECT` and `MODIFY` in the engine's schemas;
+  - `READ VOLUME` on `ops.artifacts`, where the engine's wheels are uploaded, so the jobs can install them;
+  - `READ VOLUME` and `WRITE VOLUME` on the evidence volume;
+  - a Lakebase role created through the Postgres API, which the migration job makes a member of `close_ledger_reader` only;
+  - `CAN_USE` on the Lakebase project, to mint its own tokens.
+- **What the installer holds.** It needs `servicePrincipal.user` on the jobs' principal to create jobs that run as it, and grants itself that role in the principal's account rule set. It also takes `SELECT` on the install's `ref` schema, which `verify` compares; it gets nothing on the ledger, the matches or the landing data, whose tables the jobs' principal owns.
+- **The migration job** still runs as the installing admin. It is the only job that creates roles and grants, and only an install or an upgrade runs it.
+- **The principal outlives an install.** It is an identity of the account. `remove` takes it out of the workspace, only an account admin can delete it, and a later install of the same name reuses it. A removed install's Lakebase project is purged, so its name is free at once.
+- **The test is a clean install.** `tools/clean_install_check.sh test` plans `close-test` from nothing, applies it with sample data, runs `verify` (10a's, 10b's and 10c's checks, and the jobs' identity), and removes it, whatever happened. A second workspace replaces it when the owner provides one.
+
+**Consequences.**
+- **Marketplace.** An app listing declares the resources the consumer approves at install, and the installer's plan is that list. Publishing needs the owner's provider profile and Databricks' security review.
+- **CI/CD** needs the owner's workload identity federation and a GitHub environment before a workflow can install anything.

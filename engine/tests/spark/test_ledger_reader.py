@@ -25,6 +25,7 @@ from close_engine.io.rows import COMMIT_METADATA_CONF, record_commit_metadata
 from close_engine.ledger_reader import (
     Lakebase,
     add_lakebase_args,
+    child_environment,
     decode,
     encode,
     lakebase_from_args,
@@ -186,3 +187,12 @@ def test_commit_metadata_is_skipped_only_where_serverless_refuses_it() -> None:
         record_commit_metadata(_Spark(Refusing(refused)), metadata, {})
     with pytest.raises(RuntimeError, match="denied"):  # on Databricks, any other refusal still does
         record_commit_metadata(_Spark(Refusing("permission denied")), metadata, databricks)
+
+
+def test_the_reading_process_runs_without_a_fips_switch_that_says_off() -> None:
+    """Serverless sets OPENSSL_FORCE_FIPS_MODE=0; the OpenSSL 1.1.1 psycopg's aarch64 wheel bundles turns FIPS on when
+    the variable merely exists, then aborts. The child process doesn't get it when it says off, and nothing else."""
+    job = {"PATH": "/usr/bin", "OPENSSL_FORCE_FIPS_MODE": "0", "DATABRICKS_RUNTIME_VERSION": "client.6"}
+    assert child_environment(job) == {"PATH": "/usr/bin", "DATABRICKS_RUNTIME_VERSION": "client.6"}
+    assert child_environment(job | {"OPENSSL_FORCE_FIPS_MODE": "1"})["OPENSSL_FORCE_FIPS_MODE"] == "1"  # really on
+    assert child_environment({"PATH": "/usr/bin"}) == {"PATH": "/usr/bin"}

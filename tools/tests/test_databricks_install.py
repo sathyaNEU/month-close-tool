@@ -1,0 +1,181 @@
+"""The installer's names, plan, grants and removal guard (Stage 10d), against a stand-in workspace. The dev
+workspace's clean install (``close-test``) holds the rest to the real thing."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from databricks.sdk.errors import NotFound
+
+from tools import databricks_dev as dev
+from tools.databricks_install import (
+    RUN_AS_ROLE,
+    SCHEMA_WRITES,
+    Item,
+    Names,
+    _allow_run_as,
+    _grant_jobs,
+    _upsert_run_as,
+    inventory,
+    remove,
+)
+
+
+class Recorder:
+    """Records every call; ``answers`` gives a method's return value, or raises it when it is an exception."""
+
+    def __init__(self, **answers: Any) -> None:
+        self.answers = answers
+        self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    def __getattr__(self, name: str) -> Any:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            self.calls.append((name, args, kwargs))
+            found = self.answers.get(name)
+            if isinstance(found, Exception):
+                raise found
+            return found(*args, **kwargs) if callable(found) else found
+
+        return call
+
+
+def workspace(*, empty: bool) -> SimpleNamespace:
+    names = Names("test")
+    missing = NotFound("no such thing")
+    jobs = [] if empty else [
+        SimpleNamespace(job_id=i, settings=SimpleNamespace(name=n))
+        for i, n in enumerate([names.migration_job, *(names.engine_job(j.key) for j in dev.engine_jobs())])
+    ]  # fmt: skip
+    return SimpleNamespace(
+        catalogs=Recorder(get=missing if empty else {}),
+        schemas=Recorder(list=lambda **_: [] if empty else [SimpleNamespace(name=s) for s in dev.CATALOG_SCHEMAS]),
+        volumes=Recorder(
+            list=lambda **_: [] if empty else [SimpleNamespace(name=v) for v in ("evidence", "artifacts")]
+        ),
+        postgres=Recorder(get_project=missing if empty else SimpleNamespace(delete_time=None)),
+        service_principals=Recorder(
+            list=lambda **_: [] if empty else [SimpleNamespace(application_id="sp-1", id=7)],
+            get=missing if empty else {},
+        ),
+        apps=Recorder(get=missing if empty else {}),
+        jobs=Recorder(list=lambda: jobs),
+        secrets=Recorder(list_scopes=lambda: [] if empty else [SimpleNamespace(name=names.scope)]),
+    )
+
+
+def test_every_name_of_an_install_comes_from_its_own() -> None:
+    names = Names("test")
+    assert (names.app, names.catalog, names.project) == ("close-test", "close_test", "close-test")
+    assert (names.jobs_principal, names.scope, names.migration_job) == (
+        "close-test-jobs",
+        "close-test",
+        "close-test-migrate",
+    )
+    assert names.engine_job("journal_ref") == "close-test-journal-ref"
+    for bad in ("Test", "t", "close-test", "a" * 17, "1test", "te_st"):
+        with pytest.raises(ValueError, match="lowercase letters and digits"):
+            Names(bad)
+
+
+def test_the_plan_lists_every_object_of_an_install_and_what_the_workspace_has() -> None:
+    names = Names("test")
+    fresh = inventory(workspace(empty=True), names)
+    assert all(not item.present for item in fresh)
+    kinds = [item.kind for item in fresh]
+    assert kinds.count("schema") == len(dev.CATALOG_SCHEMAS)
+    assert kinds.count("job") == 1 + len(dev.engine_jobs())  # the migration job and the engine's
+    assert {"catalog", "volume", "lakebase project", "service principal", "app", "secret scope"} <= set(kinds)
+    installed = inventory(workspace(empty=False), names)
+    assert all(item.present for item in installed)
+    assert Item("app", "close-test", False).line() == "create  app                  close-test"
+    assert Item("app", "close-test", True).line().startswith("keep  ")
+
+
+def test_the_jobs_may_write_the_engines_schemas_read_their_wheels_and_use_the_database_and_nothing_more() -> None:
+    w = SimpleNamespace(grants=Recorder(), permissions=Recorder())
+    _grant_jobs(w, Names("test"), "sp-1")
+    grants = {
+        (args[0], args[1]): sorted(p.value for c in kw["changes"] for p in c.add) for _, args, kw in w.grants.calls
+    }
+    assert grants[("catalog", "close_test")] == ["USE_CATALOG"]  # no CREATE SCHEMA, no ownership
+    for schema in dev.CATALOG_SCHEMAS:
+        assert grants[("schema", f"close_test.{schema}")] == sorted(SCHEMA_WRITES)
+    assert grants[("volume", "close_test.ops.artifacts")] == ["READ_VOLUME"]
+    assert grants[("volume", "close_test.ops.evidence")] == ["READ_VOLUME", "WRITE_VOLUME"]
+    assert {c.principal for _, _, kw in w.grants.calls for c in kw["changes"]} == {"sp-1"}
+    ((_, args, kw),) = w.permissions.calls
+    assert args == ("database-projects", "close-test")
+    assert [(a.service_principal_name, a.permission_level.value) for a in kw["access_control_list"]] == [
+        ("sp-1", "CAN_USE")
+    ]
+
+
+def test_removing_an_install_needs_its_name_typed_again() -> None:
+    with pytest.raises(SystemExit, match="--confirm close-test"):
+        remove(workspace(empty=False), Names("test"), confirm="close-dev")
+
+
+def test_the_engines_jobs_run_as_the_installs_service_principal() -> None:
+    job = next(j for j in dev.engine_jobs() if j.key == "journal_ref")
+    settings = dev.serverless_job(job, prefix="close-test", wheels=[], overrides={}, run_as="sp-1")
+    assert settings.run_as.service_principal_name == "sp-1"
+    assert dev.serverless_job(job, prefix="close-dev", wheels=[], overrides={}).run_as is None  # dev: the creator
+
+
+def test_the_installer_may_set_its_jobs_run_as_and_the_principals_other_holders_stay() -> None:
+    from databricks.sdk.service.iam import GrantRule
+
+    others = [GrantRule(role="roles/servicePrincipal.manager", principals=["users/owner@example.com"]),
+              GrantRule(role=RUN_AS_ROLE, principals=["groups/ops"])]  # fmt: skip
+    proxy = Recorder(get_rule_set=SimpleNamespace(grant_rules=others, etag="e-1"))
+    w = SimpleNamespace(config=SimpleNamespace(account_id="acct"), account_access_control_proxy=proxy)
+    _allow_run_as(w, "sp-1", "admin@example.com")
+    name = "accounts/acct/servicePrincipals/sp-1/ruleSets/default"
+    (_, _, update) = proxy.calls[-1]
+    assert update["name"] == name
+    assert update["rule_set"].etag == "e-1"  # the update applies to the rule set as read
+    rules = {r.role: r.principals for r in update["rule_set"].grant_rules}
+    assert rules == {"roles/servicePrincipal.manager": ["users/owner@example.com"],
+                     RUN_AS_ROLE: ["groups/ops", "users/admin@example.com"]}  # fmt: skip
+    held = Recorder(
+        get_rule_set=SimpleNamespace(
+            grant_rules=[GrantRule(role=RUN_AS_ROLE, principals=["users/admin@example.com"])], etag="e-2"
+        )
+    )
+    _allow_run_as(
+        SimpleNamespace(config=SimpleNamespace(account_id="acct"), account_access_control_proxy=held),
+        "sp-1",
+        "admin@example.com",
+    )
+    assert [c[0] for c in held.calls] == ["get_rule_set"]  # already held: nothing written
+
+
+def test_a_job_waits_for_the_run_as_role_to_reach_the_jobs_service_and_nothing_else() -> None:
+    from databricks.sdk.errors import PermissionDenied
+
+    refusal = PermissionDenied("The user creating or updating the job must have 'servicePrincipal.user' role")
+    answers = [refusal, refusal, 42]
+
+    def create(**_: Any) -> Any:
+        found = answers.pop(0)
+        if isinstance(found, Exception):
+            raise found
+        return SimpleNamespace(job_id=found)
+
+    w = SimpleNamespace(jobs=Recorder(list=lambda **_: [], create=create))
+    settings = SimpleNamespace(name="close-test-smoke", as_shallow_dict=lambda: {"name": "close-test-smoke"})
+    assert _upsert_run_as(w, settings, wait_s=5, pause_s=0) == 42
+    other = SimpleNamespace(jobs=Recorder(list=lambda **_: [], create=PermissionDenied("no CAN_MANAGE")))
+    with pytest.raises(PermissionDenied, match="CAN_MANAGE"):  # any other refusal at once
+        _upsert_run_as(other, settings, wait_s=5, pause_s=0)
+
+
+def test_a_deleted_project_and_a_listed_but_deleted_principal_count_as_gone() -> None:
+    w = workspace(empty=False)
+    w.postgres = Recorder(get_project=SimpleNamespace(delete_time="2026-12-09T12:24:00Z"))  # deleted, not purged
+    w.service_principals = Recorder(list=lambda **_: [SimpleNamespace(id=7)], get=NotFound("deleted"))  # list lags
+    found = {item.kind: item.present for item in inventory(w, Names("test"))}
+    assert found["lakebase project"] is False
+    assert found["service principal"] is False

@@ -1,0 +1,484 @@
+"""Install, check and remove a whole month-close install on a Databricks workspace (Stage 10d, ADR-0021).
+
+    uv run python tools/databricks_install.py plan   --install test
+    uv run python tools/databricks_install.py apply  --install test --sample-data
+    uv run python tools/databricks_install.py verify --install test
+    uv run python tools/databricks_install.py remove --install test --confirm close-test
+
+An install's objects take their names from it (``close-<name>``, ``close_<name>``), so two installs never share one:
+
+- the catalog ``close_<name>``: the engine's schemas, the ``ops.evidence`` volume, and ``ops.artifacts``, which holds
+  the engine's wheels so the jobs can read them;
+- the Lakebase project ``close-<name>`` with its database, and the migration job ``close-<name>-migrate``;
+- the jobs' service principal ``close-<name>-jobs``, which the engine's jobs run as. It may write the engine's
+  schemas, read its wheels, and read Postgres as ``close_ledger_reader`` only. It is an identity of the account:
+  ``remove`` takes it out of the workspace, only an account admin can delete it, and a later install reuses it;
+- the engine's jobs ``close-<name>-<job>``, and the app ``close-<name>`` with its resources: the database, the jobs
+  it starts, the SQL warehouse, the cursor key and the tables it reads;
+- the secret scope ``close-<name>``, which holds the cursor key.
+
+``plan`` lists them, each to create or kept, and changes nothing. ``apply`` creates what is missing and brings the
+rest up to date; a second ``apply`` changes nothing new. It runs the migration job (which grants the roles) and the
+engine's DDL, writes sample data only if asked, deploys the app behind ``/readyz``, and stops it again. ``verify``
+runs 10a's, 10b's and 10c's checks against the install. ``remove`` deletes what ``apply`` created, the app first,
+after the install's app name is typed again. The installing admin's identity installs; nothing runs as them
+afterwards except the migration job, which only an install or an upgrade runs.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools import build_dist
+from tools import databricks_dev as dev
+
+REPO: Final = Path(__file__).resolve().parents[1]
+NAME_RE: Final = re.compile(r"^[a-z][a-z0-9]{1,15}$")
+ARTIFACTS: Final = "artifacts"  # ops.artifacts: the engine's wheels, readable by the jobs' service principal
+SCHEMA_WRITES: Final = ("USE_SCHEMA", "CREATE_TABLE", "SELECT", "MODIFY")  # the jobs' privileges in each schema
+PG_VERSION: Final = 17
+SUSPEND_AFTER_S: Final = 300  # the endpoint suspends after five idle minutes (compute stays off)
+
+
+@dataclass(frozen=True)
+class Names:
+    """Every name of one install, from the install's own."""
+
+    install: str
+
+    def __post_init__(self) -> None:
+        if not NAME_RE.fullmatch(self.install):
+            raise ValueError(f"an install's name is 2 to 16 lowercase letters and digits, not {self.install!r}")
+
+    @property
+    def app(self) -> str:
+        return f"close-{self.install}"
+
+    @property
+    def catalog(self) -> str:
+        return f"close_{self.install}"
+
+    @property
+    def project(self) -> str:
+        return f"close-{self.install}"
+
+    @property
+    def jobs_principal(self) -> str:
+        return f"close-{self.install}-jobs"
+
+    @property
+    def scope(self) -> str:
+        return self.app
+
+    @property
+    def migration_job(self) -> str:
+        return f"{self.app}-migrate"
+
+    def engine_job(self, key: str) -> str:
+        return f"{self.app}-{key.replace('_', '-')}"
+
+
+@dataclass(frozen=True)
+class Item:
+    """One object of an install, and whether the workspace has it."""
+
+    kind: str
+    name: str
+    present: bool
+
+    def line(self) -> str:
+        return f"{'keep  ' if self.present else 'create'}  {self.kind:<20} {self.name}"
+
+
+def _exists(call: Any) -> bool:
+    from databricks.sdk.errors import NotFound, ResourceDoesNotExist
+
+    try:
+        call()
+    except (NotFound, ResourceDoesNotExist):
+        return False
+    return True
+
+
+def inventory(w: Any, names: Names) -> list[Item]:
+    """What the install consists of, and which of it the workspace has. Reads only."""
+    catalog = _exists(lambda: w.catalogs.get(names.catalog))
+    schemas = {s.name for s in w.schemas.list(catalog_name=names.catalog)} if catalog else set()
+    volumes = (
+        {v.name for v in w.volumes.list(catalog_name=names.catalog, schema_name="ops")} if "ops" in schemas else set()
+    )
+    principal = _principal(w, names.jobs_principal)
+    jobs = {j.settings.name for j in w.jobs.list() if j.settings and j.settings.name.startswith(names.app + "-")}
+    scopes = {s.name for s in w.secrets.list_scopes()}
+    return [
+        Item("catalog", names.catalog, catalog),
+        *(Item("schema", f"{names.catalog}.{s}", s in schemas) for s in dev.CATALOG_SCHEMAS),
+        *(Item("volume", f"{names.catalog}.ops.{v}", v in volumes) for v in ("evidence", ARTIFACTS)),
+        Item("lakebase project", names.project, _project_exists(w, names)),
+        Item("service principal", names.jobs_principal, principal is not None),
+        Item("app", names.app, _exists(lambda: w.apps.get(names.app))),
+        Item("job", names.migration_job, names.migration_job in jobs),
+        *(Item("job", names.engine_job(j.key), names.engine_job(j.key) in jobs) for j in dev.engine_jobs()),
+        Item("secret scope", names.scope, names.scope in scopes),
+    ]
+
+
+def _principal(w: Any, display_name: str) -> Any | None:
+    """The service principal of that name, confirmed one by one: the directory's list still shows a principal for a
+    while after it is deleted."""
+    for listed in w.service_principals.list(filter=f'displayName eq "{display_name}"'):
+        if _exists(lambda listed=listed: w.service_principals.get(listed.id)):
+            return listed
+    return None
+
+
+def _project_exists(w: Any, names: Names) -> bool:
+    """A project that is deleted but not yet purged still answers, with its deletion time; it counts as gone."""
+    from databricks.sdk.errors import NotFound
+
+    try:
+        project = w.postgres.get_project(f"projects/{names.project}")
+    except NotFound:
+        return False
+    return project.delete_time is None
+
+
+def plan(w: Any, names: Names) -> int:
+    for item in inventory(w, names):
+        print(item.line(), flush=True)
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------- apply
+
+
+def _ensure_project(w: Any, names: Names) -> tuple[str, str, str, str]:
+    """The install's Lakebase project, created with its default branch, endpoint and database; its endpoint suspends
+    when idle. Returns the branch, the endpoint's name and host, and the database's resource name."""
+    from databricks.sdk.service.postgres import Project, ProjectDefaultEndpointSettings, ProjectSpec
+    from google.protobuf.duration_pb2 import Duration  # type: ignore[import-untyped]  # the SDK's own duration type
+
+    if not _project_exists(w, names):
+        print(f"creating the Lakebase project {names.project} (a few minutes)...", flush=True)
+        spec = ProjectSpec(
+            display_name=f"month-close-tool {names.install}",
+            pg_version=PG_VERSION,
+            default_endpoint_settings=ProjectDefaultEndpointSettings(
+                autoscaling_limit_min_cu=1.0,
+                autoscaling_limit_max_cu=1.0,
+                suspend_timeout_duration=Duration(seconds=SUSPEND_AFTER_S),
+            ),
+        )
+        w.postgres.create_project(Project(spec=spec), names.project).wait()
+    return dev._lakebase(w, names.project)
+
+
+WORKSPACE_ACCESS: Final = "workspace-access"  # what a job's identity needs; no cluster creation, no SQL access
+
+
+def _ensure_principal(w: Any, names: Names) -> str:
+    """The jobs' service principal, with workspace access as its only entitlement (a job's identity needs it); its
+    application id."""
+    from databricks.sdk.service.iam import ComplexValue, Patch, PatchOp, PatchSchema
+
+    found = _principal(w, names.jobs_principal)
+    if found is None:
+        print(f"creating the jobs' service principal {names.jobs_principal}...", flush=True)
+        found = w.service_principals.create(
+            display_name=names.jobs_principal, active=True, entitlements=[ComplexValue(value=WORKSPACE_ACCESS)]
+        )
+    elif WORKSPACE_ACCESS not in {e.value for e in found.entitlements or []}:
+        w.service_principals.patch(
+            found.id,
+            operations=[Patch(op=PatchOp.ADD, path="entitlements", value=[{"value": WORKSPACE_ACCESS}])],
+            schemas=[PatchSchema.URN_IETF_PARAMS_SCIM_API_MESSAGES_2_0_PATCH_OP],
+        )
+    return str(found.application_id)
+
+
+RUN_AS_ROLE: Final = "roles/servicePrincipal.user"
+
+
+def _allow_run_as(w: Any, application_id: str, user_name: str) -> None:
+    """Let the installing user make jobs run as the service principal: Databricks requires its servicePrincipal.user
+    role of whoever creates or updates such a job. The rule set is the principal's own, kept by the account."""
+    from databricks.sdk.service.iam import GrantRule, RuleSetUpdateRequest
+
+    name = f"accounts/{w.config.account_id}/servicePrincipals/{application_id}/ruleSets/default"
+    current = w.account_access_control_proxy.get_rule_set(name=name, etag="")
+    rules = list(current.grant_rules or [])
+    member = f"users/{user_name}"
+    holders = {p for r in rules if r.role == RUN_AS_ROLE for p in r.principals or []}
+    if member in holders:
+        return
+    rules = [r for r in rules if r.role != RUN_AS_ROLE] + [
+        GrantRule(role=RUN_AS_ROLE, principals=sorted({*holders, member}))
+    ]
+    w.account_access_control_proxy.update_rule_set(
+        name=name, rule_set=RuleSetUpdateRequest(name=name, etag=current.etag, grant_rules=rules)
+    )
+
+
+RUN_AS_WAIT_S: Final = 900  # a new run-as role took over three minutes to reach the Jobs service in the dev workspace
+
+
+def _upsert_run_as(w: Any, settings: Any, *, wait_s: float = RUN_AS_WAIT_S, pause_s: float = 20) -> int:
+    """Create or update a job that runs as the install's service principal, waiting while the installer's new run-as
+    role reaches the Jobs service (it refuses the job until then)."""
+    from databricks.sdk.errors import PermissionDenied
+
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            return dev._upsert_job(w, settings)
+        except PermissionDenied as exc:
+            if "servicePrincipal.user" not in str(exc) or time.monotonic() > deadline:
+                raise
+            print("waiting for the run-as role to reach the Jobs service...", flush=True)
+            time.sleep(pause_s)
+
+
+def _ensure_postgres_role(w: Any, branch: str, application_id: str) -> None:
+    """The service principal's Lakebase role, which logs in with its own OAuth tokens. The migration job then makes
+    it a member of close_ledger_reader, and of nothing else."""
+    from databricks.sdk.service.postgres import Role, RoleAuthMethod, RoleIdentityType, RoleRoleSpec
+
+    have = {r.status.postgres_role for r in w.postgres.list_roles(parent=branch) if r.status}
+    if application_id not in have:
+        spec = RoleRoleSpec(
+            postgres_role=application_id,
+            identity_type=RoleIdentityType.SERVICE_PRINCIPAL,
+            auth_method=RoleAuthMethod.LAKEBASE_OAUTH_V1,
+        )
+        w.postgres.create_role(parent=branch, role=Role(spec=spec)).wait()
+
+
+def _grant_jobs(w: Any, names: Names, application_id: str) -> None:
+    """The jobs' privileges: write the engine's schemas, read the wheels, read and write evidence, and use (mint
+    tokens for) the Lakebase project. Nothing on the catalog beyond USE CATALOG."""
+    from databricks.sdk.service.catalog import PermissionsChange, Privilege
+    from databricks.sdk.service.iam import AccessControlRequest, PermissionLevel
+
+    def grant(kind: str, full_name: str, *privileges: str) -> None:
+        change = PermissionsChange(principal=application_id, add=[Privilege(p) for p in privileges])
+        w.grants.update(kind, full_name, changes=[change])
+
+    grant("catalog", names.catalog, "USE_CATALOG")
+    for schema in dev.CATALOG_SCHEMAS:
+        grant("schema", f"{names.catalog}.{schema}", *SCHEMA_WRITES)
+    grant("volume", f"{names.catalog}.ops.{ARTIFACTS}", "READ_VOLUME")
+    grant("volume", f"{names.catalog}.ops.evidence", "READ_VOLUME", "WRITE_VOLUME")
+    w.permissions.update(
+        "database-projects",
+        names.project,
+        access_control_list=[
+            AccessControlRequest(service_principal_name=application_id, permission_level=PermissionLevel.CAN_USE)
+        ],
+    )
+
+
+def _grant_checker(w: Any, names: Names, user_name: str) -> None:
+    """The installing user may read the install's reference data (rates, calendars, entities), which ``verify``
+    compares with the app's lookups. Not the ledger, the matches or the landing data: the jobs own those tables."""
+    from databricks.sdk.service.catalog import PermissionsChange, Privilege
+
+    change = PermissionsChange(principal=user_name, add=[Privilege.SELECT])
+    w.grants.update("schema", f"{names.catalog}.ref", changes=[change])
+
+
+def _upload_wheels(w: Any, names: Names, built: Path) -> list[str]:
+    """The engine's wheels in the artifacts volume, where the jobs' service principal can read them."""
+    target = f"/Volumes/{names.catalog}/ops/{ARTIFACTS}/engine"
+    paths = []
+    for wheel in sorted((built / "wheels").glob("*.whl")):
+        with wheel.open("rb") as handle:
+            w.files.upload(f"{target}/{wheel.name}", handle, overwrite=True)
+        paths.append(f"{target}/{wheel.name}")
+    return paths
+
+
+def _ensure_jobs_identity(w: Any, names: Names, branch: str, user_name: str) -> str:
+    """The jobs' service principal with its run-as role for the installer, its Lakebase role and its grants, and
+    the installer's read of the reference data; the principal's application id."""
+    principal = _ensure_principal(w, names)
+    _allow_run_as(w, principal, user_name)
+    _ensure_postgres_role(w, branch, principal)
+    _grant_jobs(w, names, principal)
+    _grant_checker(w, names, user_name)
+    return principal
+
+
+def apply(w: Any, names: Names, *, sample_data: bool = False, keep_running: bool = False) -> int:
+    """Create what the install lacks and bring the rest up to date (see the module notes)."""
+    from databricks.sdk.service.apps import App, AppResource, AppResourceJob, AppResourceJobJobPermission
+    from databricks.sdk.service.catalog import VolumeType
+
+    me = w.current_user.me()
+    if not me.user_name:
+        raise SystemExit("install as a user: the install's first admin is the installing user's email")
+    folder = f"/Workspace/Users/{me.user_name}/{names.app}"
+    dev._ensure_catalog(w, names.catalog)
+    if ARTIFACTS not in {v.name for v in w.volumes.list(catalog_name=names.catalog, schema_name="ops")}:
+        w.volumes.create(catalog_name=names.catalog, schema_name="ops", name=ARTIFACTS, volume_type=VolumeType.MANAGED)
+    branch, endpoint, host, database = _ensure_project(w, names)
+    found = w.postgres.get_database(database).status
+    if found is None or not found.postgres_database:
+        raise SystemExit(f"{database} reports no Postgres database name")
+    database_name = str(found.postgres_database)
+    principal = _ensure_jobs_identity(w, names, branch, me.user_name)
+    app = dev._ensure_app(w, names.app, branch, database)
+    if not app.service_principal_client_id:
+        raise SystemExit(f"{names.app} has no service principal yet")
+    staged = dev._stage(names.app, env="dev", endpoint=endpoint, admin_email=me.user_name,
+                        lake_root=f"uc://{names.catalog}", jobs=dev.APP_JOBS, read_path=True)  # fmt: skip
+    print(f"uploading the app to {folder}...", flush=True)
+    dev._upload(w, staged, folder)
+    parameters = dev.migrate_parameters(
+        endpoint=endpoint, host=host, database=database_name, app_role=app.service_principal_client_id,
+        folder=folder, reader_roles=[principal],
+    )  # fmt: skip
+    migration = dev._migration_job(w, names.app, folder, parameters)
+    print("migration:", json.dumps(dev._run_migration(w, migration)["checks"], sort_keys=True), flush=True)
+    built = build_dist.build_engine_databricks()
+    wheels = _upload_wheels(w, names, built)
+    pins = json.loads((built / "dependencies.json").read_text())
+    overrides = {"root_uri": f"uc://{names.catalog}", "lakebase_endpoint": endpoint, "lakebase_host": host,
+                 "lakebase_database": database_name}  # fmt: skip
+    ids = {
+        job.key: _upsert_run_as(
+            w, dev.serverless_job(job, prefix=names.app, wheels=[*wheels, *pins], overrides=overrides, run_as=principal)
+        )
+        for job in dev.engine_jobs()
+    }
+    clock = int(time.time())
+    steps: list[tuple[str, str, dict[str, str]]] = [("ddl_apply", "ddl:lake", {})]
+    if sample_data:  # never in a customer's install: generated data (rule 14)
+        steps.append(("datagen", "datagen:lake", {"profile": "tiny", "seed": "11"}))
+    for key, lease, extra in steps:
+        print(f"running {key}...", flush=True)
+        outcome = dev._run_job(w, ids[key], dev.run_parameters(lease, clock, **extra))
+        if outcome["state"] != "SUCCESS":
+            raise SystemExit(f"{key} ended {outcome['state']}: {outcome.get('error')}")
+    warehouse = dev._serverless_warehouse(w)
+    dev._ensure_cursor_secret(w, names.scope)
+    dev._grant_use(w, names.catalog, app.service_principal_client_id)
+    resources = [
+        *(r for r in app.resources or [] if r.postgres is not None),
+        *(
+            AppResource(
+                name=dev.job_resource(key),
+                description=f"the {key} job",
+                job=AppResourceJob(id=str(ids[key]), permission=AppResourceJobJobPermission.CAN_MANAGE_RUN),
+            )
+            for key in dev.APP_JOBS
+        ),
+        *dev.read_path_resources(names.scope, names.catalog, warehouse.id),
+    ]
+    w.apps.update(names.app, App(name=names.app, description=app.description, resources=resources))
+    code = dev._redeploy(w, names.app, folder)
+    if not keep_running:
+        w.apps.stop_and_wait(names.app)
+        print(f"{names.app} stopped again", flush=True)
+    return code
+
+
+# ---------------------------------------------------------------------------------------------- verify and remove
+
+
+def verify(w: Any, names: Names) -> int:
+    """10a's, 10b's and 10c's checks against the install, and that its jobs run as its service principal."""
+    principal = _principal(w, names.jobs_principal)
+    run_as = {
+        j.settings.name: (j.settings.run_as.service_principal_name if j.settings.run_as else None)
+        for j in (w.jobs.get(j.job_id) for j in w.jobs.list() if j.settings and j.settings.name.startswith(names.app))
+        if j.settings and j.settings.name != names.migration_job
+    }
+    as_principal = bool(run_as) and principal is not None and set(run_as.values()) == {principal.application_id}
+    print(f"the engine's {len(run_as)} jobs run as {names.jobs_principal}: {as_principal}", flush=True)
+    codes = [
+        dev.verify(names.app),
+        dev.verify_engine(names.app, names.catalog),
+        subprocess.run(
+            [sys.executable, "-m", "pytest", "libs/platform/tests/test_workspace_read_path.py", "-q",
+             "-p", "no:cacheprovider"],
+            cwd=REPO,
+            env={**os.environ, "CLOSE_WORKSPACE_CHECK": "1", "CLOSE_CATALOG": names.catalog,
+                 "CLOSE_APP_NAME": names.app},
+            check=False,
+        ).returncode,
+    ]  # fmt: skip
+    return 0 if as_principal and not any(codes) else 1
+
+
+def remove(w: Any, names: Names, *, confirm: str) -> int:
+    """Delete everything the install consists of, the app first. ``confirm`` must be the install's app name."""
+    from databricks.sdk.errors import NotFound
+
+    if confirm != names.app:
+        raise SystemExit(f"type the install's app name to remove it: --confirm {names.app}")
+    me = w.current_user.me()
+    folder = f"/Workspace/Users/{me.user_name}/{names.app}"
+
+    def gone(what: str, call: Any) -> None:
+        try:
+            call()
+            print(f"removed {what}", flush=True)
+        except NotFound:
+            print(f"{what}: already gone", flush=True)
+
+    gone(f"the app {names.app}", lambda: w.apps.delete(names.app))
+    for job in [j for j in w.jobs.list() if j.settings and j.settings.name.startswith(names.app + "-")]:
+        gone(f"the job {job.settings.name}", lambda job=job: w.jobs.delete(job.job_id))
+    gone(f"the secret scope {names.scope}", lambda: w.secrets.delete_scope(names.scope))
+    gone(f"the catalog {names.catalog}", lambda: w.catalogs.delete(names.catalog, force=True))
+    gone(  # purged, not kept for undeleting: the name is free again at once, as removing the catalog frees its own
+        f"the Lakebase project {names.project}",
+        lambda: w.postgres.delete_project(f"projects/{names.project}", purge=True).wait(),
+    )
+    principal = _principal(w, names.jobs_principal)
+    if principal is not None:  # the workspace lets it go; the identity is the account's (ADR-0021)
+        gone(f"the service principal {names.jobs_principal} from the workspace",
+             lambda: w.service_principals.delete(principal.id))  # fmt: skip
+        print(f"{names.jobs_principal} stays an identity of the account: an account admin can delete it, and a "
+              "later install reuses it", flush=True)  # fmt: skip
+    gone(f"the folder {folder}", lambda: w.workspace.delete(folder, recursive=True))
+    left = [i for i in inventory(w, names) if i.present and i.kind != "service principal"]
+    for item in left:
+        print(f"still there: {item.kind} {item.name}", flush=True)
+    return 1 if left else 0
+
+
+def main(argv: list[str]) -> int:
+    from databricks.sdk import WorkspaceClient
+
+    parser = argparse.ArgumentParser(prog="databricks_install.py", description=__doc__.split("\n\n")[0])
+    parser.add_argument("command", choices=["plan", "apply", "verify", "remove"])
+    parser.add_argument("--install", required=True, help="the install's name: close-<name>, close_<name>")
+    parser.add_argument("--sample-data", action="store_true", help="apply: write the tiny sample profile (not real)")
+    parser.add_argument("--keep-running", action="store_true", help="apply: leave the app running afterwards")
+    parser.add_argument("--confirm", default="", help="remove: the install's app name, typed again")
+    args = parser.parse_args(argv)
+    names = Names(args.install)
+    w = WorkspaceClient()
+    if args.command == "plan":
+        return plan(w, names)
+    if args.command == "apply":
+        return apply(w, names, sample_data=args.sample_data, keep_running=args.keep_running)
+    if args.command == "verify":
+        return verify(w, names)
+    return remove(w, names, confirm=args.confirm)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -5,9 +5,14 @@
   that identity's role, and takes ``close_ledger_reader`` (``SET ROLE``), the role the migration job grants it. So
   the session reads the views the role may read (the journaling snapshot, the posting queue) and nothing else. TLS is
   required.
-- **In a process of its own.** A job's own process on serverless is a Databricks shell with its native libraries
-  loaded, and loading psycopg's bundled libpq there can abort it. So on Databricks the query runs in a fresh Python
-  process (:func:`fetch`): the login, with its token, goes in on stdin, and the rows come back as typed JSON.
+- **In a process of its own.** On Databricks the query runs in a fresh Python process (:func:`fetch`): the login,
+  with its token, goes in on stdin, and the rows come back as typed JSON. psycopg is never loaded into the job's own
+  process, so a failure in its native libraries can only end the read, which the job then reports.
+- **Without a FIPS switch that says off** (:func:`child_environment`). Serverless compute (aarch64) sets
+  ``OPENSSL_FORCE_FIPS_MODE=0``. psycopg's aarch64 wheel bundles a RHEL build of OpenSSL 1.1.1 (through Kerberos),
+  which turns FIPS mode on when that variable merely exists, then fails its self-test and aborts the process. The
+  child runs without the variable when its value says off; any other value is passed on, and where FIPS is really
+  on, the read fails rather than run outside it.
 
 The connection details (the endpoint, its host and the database) are job parameters: names, not secrets.
 """
@@ -16,11 +21,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -102,10 +108,20 @@ def fetch(target: Lakebase | None, sql: str, params: Sequence[Any]) -> list[dict
         text=True,
         timeout=600,
         check=False,
+        env=child_environment(os.environ),
     )
     if done.returncode != 0:
         raise LedgerReadError(f"the read as {READER} failed ({done.returncode}): {done.stderr[-1500:]}")
     return [{k: decode(v) for k, v in row.items()} for row in json.loads(done.stdout)]
+
+
+FIPS_SWITCH: Final = "OPENSSL_FORCE_FIPS_MODE"
+
+
+def child_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    """The reading process's environment: the job's, without a FIPS switch whose value says off (see the module
+    notes). Any other value is passed on."""
+    return {k: v for k, v in environ.items() if not (k == FIPS_SWITCH and v.strip() == "0")}
 
 
 def encode(value: Any) -> Any:

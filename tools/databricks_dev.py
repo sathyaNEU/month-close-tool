@@ -147,14 +147,18 @@ def engine_jobs() -> list[Any]:
     return sorted(load_bundle(BUNDLE).values(), key=lambda j: j.key)
 
 
-def serverless_job(job: Any, *, prefix: str, wheels: Sequence[str], overrides: dict[str, str]) -> Any:
+def serverless_job(
+    job: Any, *, prefix: str, wheels: Sequence[str], overrides: dict[str, str], run_as: str | None = None
+) -> Any:
     """A bundle job as a serverless job: environment 6 with our wheels, the same wheel task and arguments, the run
     parameters' defaults overridden for the workspace (the lake root, the Lakebase target), and no retries (Stage 10b).
-    """
+    Stage 10d: ``run_as`` names the service principal (its application id) the job runs as; without it, the job runs
+    as its creator."""
     from databricks.sdk.service.compute import Environment
     from databricks.sdk.service.jobs import (
         JobEnvironment,
         JobParameterDefinition,
+        JobRunAs,
         JobSettings,
         PythonWheelTask,
         QueueSettings,
@@ -163,6 +167,7 @@ def serverless_job(job: Any, *, prefix: str, wheels: Sequence[str], overrides: d
 
     defaults = job.defaults() | {k: v for k, v in overrides.items() if k in job.defaults()}
     return JobSettings(
+        run_as=JobRunAs(service_principal_name=run_as) if run_as else None,
         name=f"{prefix}-{job.key.replace('_', '-')}",
         description=f"month-close-tool: the engine's {job.key} job (Stage 10b; engine/databricks.yml)",
         max_concurrent_runs=job.max_concurrent_runs,
