@@ -34,6 +34,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # run as a script: the repository's `tools` package
+
 from tools import build_dist
 from tools import databricks_dev as dev
 
