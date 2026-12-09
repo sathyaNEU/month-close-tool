@@ -32,7 +32,7 @@ from close_contracts.fx import Rate, RateKey, check_keys, latest
 from close_contracts.query import QueryableTable, Row
 from close_contracts.queryable import QUERYABLE
 from close_contracts.resolver import TableResolver
-from close_contracts.tables import Tables
+from close_contracts.tables import LogicalTable, Tables
 from close_platform.query.calendars import EntityCalendar, check_range
 from close_platform.query.engine import (
     QueryBusyError,
@@ -41,14 +41,17 @@ from close_platform.query.engine import (
     QueryUnavailableError,
     TableMissingError,
 )
+from close_platform.query.history import HISTORY_COLUMNS
 from close_platform.query.rates import COLUMNS as RATE_COLUMNS
 from close_platform.query.sql import render
+from close_platform.query.writers import Commit, commit_of
 
 Param = str | int | date
 MISSING_MARKERS: Final = ("TABLE_OR_VIEW_NOT_FOUND", "DELTA_MISSING_DELTA_TABLE", "is not a Delta table")
 WAIT_MIN_S: Final = 5  # the API's wait_timeout is 5 to 50 seconds
 WAIT_MAX_S: Final = 50
 TRANSIENT: Final = (TooManyRequests, TemporarilyUnavailable, ResourceExhausted, DeadlineExceeded)  # a 503 to retry
+JOB: Final = frozenset({"job"})  # DESCRIBE HISTORY's struct of the job that committed
 
 
 class StatementError(RuntimeError):
@@ -93,15 +96,33 @@ def parameter(name: str, value: Param) -> Any:
     return StatementParameterListItem(name=name, value=value, type="STRING")
 
 
-def convert(types: Sequence[str], names: Sequence[str], data: Iterable[Sequence[str | None]], keep: set[str] | None
-            ) -> list[dict[str, Any]]:  # fmt: skip
-    """JSON_ARRAY rows as dicts of typed values, by the result's column types; ``keep`` limits the columns read."""
+def _struct(text: str) -> dict[str, Any]:
+    """A STRUCT value, which JSON_ARRAY gives as a JSON object's text."""
+    try:
+        found = json.loads(text)
+    except ValueError as exc:
+        raise StatementError("a struct column's value isn't a JSON object") from exc
+    if not isinstance(found, dict):
+        raise StatementError("a struct column's value isn't a JSON object")
+    return found
+
+
+def convert(types: Sequence[str], names: Sequence[str], data: Iterable[Sequence[str | None]], keep: set[str] | None,
+            structs: frozenset[str] = frozenset()) -> list[dict[str, Any]]:  # fmt: skip
+    """JSON_ARRAY rows as dicts of typed values, by the result's column types; ``keep`` limits the columns read, and
+    ``structs`` names the STRUCT columns a caller reads, as dicts (the writer check's ``job``; no read path table has
+    one)."""
     wanted = [(i, n, t) for i, (n, t) in enumerate(zip(names, types, strict=True)) if keep is None or n in keep]
+    converters: dict[str, Callable[[str], Any]] = {}
     for _, name, kind in wanted:
-        if kind not in CONVERTERS:
+        if kind == "STRUCT" and name in structs:
+            converters[name] = _struct
+        elif kind in CONVERTERS:
+            converters[name] = CONVERTERS[kind]
+        else:
             raise StatementError(f"column {name} has type {kind}, which the read path doesn't read")
     return [
-        {name: None if row[i] is None else CONVERTERS[kind](row[i]) for i, name, kind in wanted}  # type: ignore[arg-type]
+        {name: None if row[i] is None else converters[name](row[i]) for i, name, _ in wanted}  # type: ignore[arg-type]
         for row in data
     ]
 
@@ -137,17 +158,26 @@ class Warehouse:
             raise QueryUnavailableError("no Databricks client")
         return self._client
 
-    def rows(self, text: str, params: Mapping[str, Param], *, keep: set[str] | None = None) -> list[dict[str, Any]]:
+    def rows(
+        self,
+        text: str,
+        params: Mapping[str, Param],
+        *,
+        keep: set[str] | None = None,
+        structs: frozenset[str] = frozenset(),
+    ) -> list[dict[str, Any]]:
         """Run one statement and return its rows, typed. ``keep`` names the only columns to read (DESCRIBE HISTORY
-        has map columns this module doesn't convert)."""
+        has map columns this module doesn't convert), and ``structs`` the STRUCT columns read as dicts."""
         if not self._slots.acquire(timeout=self._timeout_s):
             raise QueryBusyError("every SQL warehouse slot is taken")
         try:
-            return self._run(text, params, keep)
+            return self._run(text, params, keep, structs)
         finally:
             self._slots.release()
 
-    def _run(self, text: str, params: Mapping[str, Param], keep: set[str] | None) -> list[dict[str, Any]]:
+    def _run(
+        self, text: str, params: Mapping[str, Param], keep: set[str] | None, structs: frozenset[str]
+    ) -> list[dict[str, Any]]:
         from databricks.sdk.service.sql import Disposition, ExecuteStatementRequestOnWaitTimeout, Format, StatementState
 
         wait = min(max(round(self._timeout_s), WAIT_MIN_S), WAIT_MAX_S)
@@ -186,7 +216,7 @@ class Warehouse:
             more = api.get_statement_result_chunk_n(response.statement_id or "", chunk)
             data += list(more.data_array or [])
             chunk = more.next_chunk_index
-        return convert(types, names, data, keep)
+        return convert(types, names, data, keep, structs)
 
 
 def history_version(warehouse: Warehouse, identifier: str) -> int:
@@ -211,6 +241,26 @@ class WarehouseBackend:
         rendered = render(plan, self._resolver.table(plan.table.table))
         rows: list[Row] = self._warehouse.rows(rendered.text, rendered.params)
         return rows
+
+
+class WarehouseHistory:
+    """The writer check's history reader (``close_platform.query.writers``) on a SQL warehouse: ``DESCRIBE HISTORY``
+    on the table's Unity Catalog name, its newest commits first. The app reads it with SELECT on each table it checks,
+    and reads nothing else of them (Stage 11a)."""
+
+    def __init__(self, warehouse: Warehouse, resolver: TableResolver) -> None:
+        self._warehouse = warehouse
+        self._resolver = resolver
+
+    def newest(self, table: LogicalTable, limit: int) -> list[Commit] | None:
+        identifier = self._resolver.table(table)
+        try:  # only a resolver's identifier and an integer are text
+            found = self._warehouse.rows(
+                f"DESCRIBE HISTORY {identifier} LIMIT {int(limit)}", {}, keep=set(HISTORY_COLUMNS), structs=JOB
+            )
+        except TableMissingError:
+            return None
+        return sorted((commit_of(table, row) for row in found), key=lambda c: c.version, reverse=True)
 
 
 READ_TABLES: Final = (

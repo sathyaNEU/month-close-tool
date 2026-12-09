@@ -1,13 +1,13 @@
-"""The read path's only SQL: reading a Delta table's latest version with ``DESCRIBE HISTORY``.
+"""The read path's only SQL: ``DESCRIBE HISTORY``, for a Delta table's latest version and its newest commits.
 
 There is no DataFrame API for it over Spark Connect (``DeltaTable`` needs the JVM), so this module is
 the second allow-listed ``spark.sql`` gateway (lint rule SB011). The identifier comes from a
-TableResolver, which only renders validated logical tables, and nothing else is interpolated.
+TableResolver, which only renders validated logical tables, and nothing else is interpolated but an integer.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Final
 
 from close_contracts.resolver import TableResolver
 from close_contracts.tables import LogicalTable
@@ -31,3 +31,19 @@ def latest_version(session: Any, resolver: TableResolver, table: LogicalTable) -
     if not versions:
         raise MissingTableError(table.key)
     return int(versions[0])
+
+
+HISTORY_COLUMNS: Final = ("version", "timestamp", "operation", "userName", "userMetadata", "job")
+
+
+def describe_history(session: Any, resolver: TableResolver, table: LogicalTable, limit: int) -> list[dict[str, Any]]:
+    """A table's newest ``limit`` commits as rows of :data:`HISTORY_COLUMNS` (the writer check, Stage 11a)."""
+    identifier = resolver.table(table)
+    try:
+        arrow = session.sql(f"DESCRIBE HISTORY {identifier} LIMIT {int(limit)}").select(*HISTORY_COLUMNS).toArrow()
+    except Exception as exc:  # as latest_version's
+        if any(marker in str(exc) for marker in _MISSING_MARKERS):
+            raise MissingTableError(table.key) from exc
+        raise
+    rows: list[dict[str, Any]] = arrow.to_pylist()
+    return rows

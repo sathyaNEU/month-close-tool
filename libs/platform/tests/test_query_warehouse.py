@@ -35,6 +35,7 @@ from querykit import TABLE, grouped_specs, row_specs
 
 from close_contracts.fx import RateKey
 from close_contracts.resolver import CatalogTableResolver
+from close_contracts.tables import Tables
 from close_platform.query.calendars import EntityCalendar
 from close_platform.query.engine import (
     QueryBusyError,
@@ -45,12 +46,15 @@ from close_platform.query.engine import (
 )
 from close_platform.query.sql import render
 from close_platform.query.warehouse import (
+    JOB,
     StatementError,
     Warehouse,
     WarehouseBackend,
     WarehouseCalendars,
+    WarehouseHistory,
     WarehouseRates,
 )
+from close_platform.query.writers import Commit
 
 RESOLVER = CatalogTableResolver(catalog="close_dev", evidence_root="/Volumes/close_dev/ops/evidence")
 Answer = StatementResponse | Exception | Callable[[], StatementResponse]
@@ -241,6 +245,48 @@ def test_a_tables_version_comes_from_its_history() -> None:
     assert statements.calls[0]["statement"] == "DESCRIBE HISTORY `close_dev`.`ops`.`smoke_results` LIMIT 1"
     with pytest.raises(TableMissingError):  # no history: nothing to read yet
         backend.current_version(TABLE)
+
+
+def test_the_writer_checks_history_is_describe_history_with_the_job_that_committed() -> None:
+    columns = [
+        ("version", ColumnInfoTypeName.LONG),
+        ("timestamp", ColumnInfoTypeName.TIMESTAMP),
+        ("userId", ColumnInfoTypeName.STRING),
+        ("userName", ColumnInfoTypeName.STRING),
+        ("operation", ColumnInfoTypeName.STRING),
+        ("operationParameters", ColumnInfoTypeName.MAP),  # left out: the check doesn't read it
+        ("job", ColumnInfoTypeName.STRUCT),
+        ("userMetadata", ColumnInfoTypeName.STRING),
+    ]
+    job = '{"jobId":"5","jobName":"close-test-journal-ref","jobRunId":"912","runId":"913","triggerType":"manual"}'
+    data = [
+        ["3", "2026-11-03T10:00:00.000Z", "77", "jobs-application", "MERGE", '{"predicate":"[]"}', job, None],
+        ["2", "2026-11-02T10:00:00Z", "88", "someone@example.com", "WRITE", "{}", None, None],
+    ]
+    missing = ended(StatementState.FAILED, "[TABLE_OR_VIEW_NOT_FOUND] The table cannot be found")
+    statements = FakeStatements(answer(columns, data), missing)
+    reader = WarehouseHistory(warehouse(statements), RESOLVER)
+    found = reader.newest(Tables.LEDGER_JOURNAL_LINES, 1000)
+    lines = "ledger.journal_lines"
+    assert found == [
+        Commit(lines, 3, datetime(2026, 11, 3, 10, tzinfo=UTC), "MERGE", user_name="jobs-application", job_run="912"),
+        Commit(lines, 2, datetime(2026, 11, 2, 10, tzinfo=UTC), "WRITE", user_name="someone@example.com"),
+    ]
+    (call,) = statements.calls
+    assert call["statement"] == "DESCRIBE HISTORY `close_dev`.`ledger`.`journal_lines` LIMIT 1000"
+    assert call["parameters"] == []
+    assert reader.newest(Tables.LEDGER_JOURNAL_LINES, 1000) is None  # no such table
+
+
+def test_a_struct_is_read_only_where_a_caller_names_it_and_only_as_a_json_object() -> None:
+    columns = [("job", ColumnInfoTypeName.STRUCT)]
+    with pytest.raises(StatementError, match="STRUCT"):
+        warehouse(FakeStatements(answer(columns, [['{"jobId": "5"}']]))).rows("DESCRIBE HISTORY t", {})
+    named = warehouse(FakeStatements(answer(columns, [['{"jobId": "5"}'], [None]])))
+    assert named.rows("DESCRIBE HISTORY t", {}, structs=JOB) == [{"job": {"jobId": "5"}}, {"job": None}]
+    for bad in ('["5"]', "not json"):
+        with pytest.raises(StatementError, match="JSON object"):
+            warehouse(FakeStatements(answer(columns, [[bad]]))).rows("DESCRIBE HISTORY t", {}, structs=JOB)
 
 
 def test_rates_go_in_as_one_parameter_and_the_latest_of_each_comes_back() -> None:
