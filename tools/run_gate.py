@@ -3005,6 +3005,85 @@ def _gate_8c1() -> Gate:
 
 GATES["8c1"] = _gate_8c1()
 
+# ---------------------------------------------------------------- Stage 8c-2: supporting balances
+
+_8C2_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "Computations: the stored-value roll-forward, the open seller payables and the providers' balances are "
+        "exact on hand-made rows, each entry converted at its own day's rate, a payout that never completed paying "
+        "nothing, and the providers' payouts included; a missing rate or an unknown entry is an error",
+        lambda _: _tests(
+            "reference",
+            "test_stored_value_rolls_forward_each_entry_at_its_own_days_rate",
+            "test_seller_payables_are_open_until_a_payout_item_completes",
+            "test_the_providers_balances_include_their_payouts_and_only_the_entitys_accounts",
+            "test_compute_covers_every_period_from_the_first_with_data",
+            "test_amounts_and_days_are_read_exactly",
+            at_least=5,
+        ),
+    ),
+    (
+        "The job on the host Spark: its balances for every period and source equal the reference on the lake's "
+        "rows, it reports the digest of its inputs, and an entity the reference data doesn't know is refused",
+        lambda _: _tests(
+            "spark",
+            "test_the_job_equals_the_reference_on_the_lakes_rows",
+            "test_an_entity_the_reference_data_doesnt_know_is_refused",
+            at_least=2,
+        ),
+    ),
+    (
+        "Runs: started by the controller only, through the entity's latest period, never two at once for an entity; "
+        "settled with their balances, refused with the reason, or failed with nothing kept",
+        lambda _: _tests(
+            "app",
+            "test_a_run_is_started_by_the_controller_through_the_latest_period_and_never_twice_at_once",
+            "test_a_settled_run_keeps_its_balances_and_a_bad_result_keeps_nothing",
+            at_least=2,
+        ),
+    ),
+    (
+        "Reconciliations: a refresh records the latest settled run's balance and its run, a computed balance can't "
+        "be typed in, one no run has computed says so, and a moved balance sends a certified one back to open",
+        lambda _: _tests("app", "test_a_reconciliation_reads_the_latest_runs_balance_and_its_run"),
+    ),
+    (
+        "Governance: the authorization matrix, the route inventory and idempotency cover the runs, and migration "
+        "0012 runs up, down and up",
+        lambda _: _tests(
+            "app",
+            "test_authorization_matrix",
+            "test_the_matrix_covers_every_operation",
+            "test_every_post_replays_byte_identically_without_a_second_effect",
+            "test_up_down_up_is_clean_and_keeps_the_privilege_rules",
+            at_least=4,
+        ),
+    ),
+    (
+        "The browser suite on the stack, 8c-2's flow too: the controller computes the supporting balances with the "
+        "job on the stack, and a computed reconciliation reads them; in Chromium with axe on each page, and the "
+        "smoke flows in Firefox and WebKit too",
+        lambda r: _browsers(r, {"chromium": 34, "firefox": 12, "webkit": 12}),
+    ),
+]
+
+
+def _gate_8c2() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (8c-1): {name}", check)
+        for name, check in GATES["8c1"].criteria
+        if not name.startswith("The browser suite on the stack, 8c-1")
+    ]
+    return Gate(
+        number="8c2",
+        title="Stage 8c-2: supporting balances (the subledger side of templates 8 and 12, computed by a job)",
+        steps=_9a_steps("8c2"),
+        criteria=[*_8C2_CRITERIA, *regression],
+    )
+
+
+GATES["8c2"] = _gate_8c2()
+
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""

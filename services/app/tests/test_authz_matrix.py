@@ -156,12 +156,14 @@ JR = "/api/v1/journaling/runs"  # Stage 8a
 T = "/api/v1/close/tasks/{entity_id}/{period}/{task_id}"  # Stage 8b
 RC = "/api/v1/reconciliations"  # Stage 8c
 RCO = RC + "/{entity_id}/{period}/{profile_id}"
+SR = "/api/v1/supporting/runs"  # Stage 8c-2
 LISTED = {J: "journal_id", B: "batch_id", P: "period", R: "run_id", JR: "run_id"}  # filtered: allowed means listed
 QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need their entity and period
     "/api/v1/close/checklists": "entity_id=US01&period=2026-09",
     "/api/v1/flux": "entity_id=US01&period=2026-09",
     RC: "entity_id=US01&period=2026-09",
     RC + "/summary": "entity_id=US01&period=2026-09",
+    SR: "entity_id=US01",
     "/api/v1/gl/balances": "entity_id=US01&period=2026-09",
     "/api/v1/gl/roll-forward": "entity_id=US01&from=2026-08&to=2026-09",
     "/api/v1/gl/erp-tie-out": "entity_id=US01&period=2026-09",
@@ -272,6 +274,9 @@ RECONCILIATION_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8c: assigned 
     ("POST", RCO + ":send-back", in_us01(CLOSE_REVIEWERS), {"reason": "matrix"}),
     ("POST", RCO + ":reopen", in_us01(CONTROLLERS), {"reason": "matrix"}),
     ("POST", RCO + ":reassign", in_us01(CONTROLLERS), {"reviewer": "matrix-reviewer"}),
+    ("POST", SR, in_us01(CONTROLLERS), {"entity_id": "US01"}),  # Stage 8c-2: supporting-balances runs
+    ("GET", SR, in_us01(READERS), None),
+    ("GET", SR + "/{run_id}", in_us01(READERS), None),
 ]
 
 MATRIX: list[tuple[str, str, Rule, Any]] = [
@@ -467,7 +472,7 @@ def _ledger_world(engine: Engine) -> dict[str, str]:
 
 def _close_world(engine: Engine) -> dict[str, str]:
     """Stage 8b: US01's September checklist with one automatic task, written directly; and (8c) a reconciliation."""
-    item_id = uuid.uuid4()
+    item_id, supporting_run = uuid.uuid4(), uuid.uuid4()
     with engine.begin() as tx:
         tx.execute(
             text(
@@ -499,7 +504,19 @@ def _close_world(engine: Engine) -> dict[str, str]:
             ),
             {"id": item_id},
         )
-    return {"task_id": "matrix_check", "profile_id": "matrix_rec", "item_id": str(item_id)}
+        tx.execute(  # Stage 8c-2: a settled supporting-balances run
+            text(
+                "INSERT INTO supporting_runs (run_id, entity_id, through, requested_by, status, inputs_digest, "
+                "balances, settled_at) VALUES (:id, 'US01', '2026-09', 'matrix', 'succeeded', :d, 0, clock_timestamp())"
+            ),
+            {"id": supporting_run, "d": "f" * 64},
+        )
+    return {
+        "task_id": "matrix_check",
+        "profile_id": "matrix_rec",
+        "item_id": str(item_id),
+        "supporting_run_id": str(supporting_run),
+    }
 
 
 @pytest.fixture
@@ -536,6 +553,8 @@ def _call(client: TestClient, engine: Engine, world: dict[str, str], user: str, 
         values["run_id"] = world["posting_run_id"]
     if path.startswith(JR):
         values["run_id"] = world["journaling_run_id"]
+    if path.startswith(SR):
+        values["run_id"] = world["supporting_run_id"]
     url = path.format(**values)
     if path.startswith(("/api/v1/gl/", "/api/v1/erp/")) or path in QUERY:
         url += "?" + QUERY.get(path, "entity_id=US01")

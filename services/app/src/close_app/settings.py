@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     job_id_smoke: int | None = None  # the app's smoke-job resource; optional until Stage 10b wires the jobs (ADR-0021)
     job_id_post_journals: int | None = None  # Stage 7b; the app's job resource in production
     job_id_journal_ref: int | None = None  # Stage 8a: the journaling stand-in
+    job_id_supporting_ref: int | None = None  # Stage 8c-2: the supporting-balances stand-in
     lake_root: str = "s3a://close-lake/local"
     # Stage 9a: the built UI. None means the copy packaged with the app (close_app/ui_dist), if there is one.
     ui_dir: str | None = None

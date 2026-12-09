@@ -100,3 +100,28 @@ test("a high-risk reconciliation goes from its preparer through review to approv
   await expect(page.getByRole("list").filter({ hasText: "Approved" }).first()).toBeVisible();
   await expectAccessible(page);
 });
+
+// Stage 8c-2: the supporting-balances job runs on the stack, so this takes the time a Spark job does.
+test("the controller computes the supporting balances, and a computed reconciliation reads them", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(360_000);
+  await cashOpen(request); // December's reconciliations generated
+  await signIn(page, "dave");
+  await page.goto("/reconciliations");
+  await workIn(page, "US01", PERIOD);
+  const runs = page.getByRole("region", { name: "Supporting balances" });
+  await runs.getByRole("button", { name: "Compute the supporting balances" }).click();
+  await expect(runs.getByText("Computing")).toBeVisible({ timeout: 30_000 });
+  await expect(runs.getByText("Computed", { exact: true })).toBeVisible({ timeout: 300_000 });
+  await expectAccessible(page);
+
+  await signIn(page, "alice");
+  await page.goto(`/reconciliations/US01/${PERIOD}/stored_value`);
+  await expect(page.getByText("The stored-value ledger (template 8)")).toBeVisible();
+  await page.getByRole("button", { name: "Refresh the GL balance" }).click();
+  await expect(page.getByText(/^stored_value, computed by run /)).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByLabel("Supporting balance (USD)")).toHaveCount(0); // a computed balance isn't typed in
+  await expectAccessible(page);
+});

@@ -194,3 +194,42 @@ Every 9c criterion runs as regression, and:
 5. **Auto-certification.** Each rule certifies when it holds and never for high risk, with its evidence recorded.
 6. **The close gate.** `reconciliations_certified` passes only when every reconciliation is certified and current.
 7. **Governance and the UI.** The matrix, route inventory and idempotency cover every new operation, the answers are as described, migration 0011 runs up, down and up, the audit chain verifies, and the browser suite works a reconciliation from generation to approval.
+
+## 8c-2 decisions
+
+8c-1 reconciles every account against a supporting balance its preparer enters. 8c-2 computes the supporting balance for the accounts whose subledger is in the lake, the balance side of templates 8 and 12. These decisions were approved automatically, as you asked for plans.
+
+1. **Three computed sources,** each a subledger balance at a period's end, per entity, in the entity's functional currency and in the GL's sign (a debit positive):
+   - `stored_value` (template 8): the stored-value ledger rolled forward: opening, issued, redeemed, expired, breakage, escheat and closing. Each entry is converted at its day's daily spot rate, half-even, as the GL converts journal lines. The liability is a credit, so the supporting balance is the closing balance negated.
+   - `seller_payables` (template 12): the payables recorded by the period's end, less the payout items completed by then. A returned, failed or unclaimed item paid nothing. A credit, so negated.
+   - `psp_balance` (template 12): each payment provider's ending balance for the entity: Stripe's balance transactions and Adyen's settlement details, net, their payouts included. Each account maps to its entity as its data source maps it. A debit.
+2. **A job computes them:** `supporting_ref`, a stand-in like the journaling one. It runs pure Python over its inputs, so it is for sample volumes only.
+   - **Inputs:** the landing tables, and `ref` currencies, entities and rates.
+   - **Output:** it is read-only on the lake. Its result line carries every period's balances, with the digest of its inputs.
+   - **Refusals:** a missing rate or currency, or an entity whose functional currency differs from the entity set's, is refused, never a silent zero.
+3. **Runs.** The controller starts a run for an entity. It computes every period from the first with data to the latest the entity has.
+   - **Settling.** A scheduler task settles it, as journaling runs are settled, and stores its balances in Postgres by run (`supporting_balances`, migration 0012).
+   - **Overlap.** A run takes the entity's `supporting:<entity>` lease, so it never overlaps another one, but it can overlap posting and journaling.
+4. **Reconciliations read them.** A profile's `supporting` names `entered` or one of the three sources.
+   - **On refresh,** a reconciliation records, with its GL balance, the latest settled run's balance for its entity, period and source, and the run it came from.
+   - **No typed balance.** A computed source's balance can't be typed in.
+   - **No run yet:** while no run has computed it, the supporting balance stays empty and the reconciliation says so.
+5. **Who:** starting a run needs `period.manage`; reading runs and their balances, `journal.read`.
+6. **Coverage:**
+   - reference tests of each computation on hand-made rows, multi-currency rounding, a returned payout and a payout transaction included;
+   - the job on the host Spark and on the stack;
+   - the app's runs: start, settle, refuse, fail;
+   - a refresh reading a run's balance;
+   - the matrix, route inventory and idempotency;
+   - migration 0012 up, down and up;
+   - the runs on the reconciliations screen;
+   - the browser suite starting a run and refreshing a computed reconciliation.
+
+## Gate 8c-2
+
+Every 8c-1 criterion runs as regression, and:
+1. **Computations.** Each source's reference computation is exact on hand-made rows, including conversion at each entry's day's rate, a payout that never completed, and the providers' payouts.
+2. **The job.** On the host Spark and on the stack, it computes every period for an entity, reports the digest of its inputs, and refuses a missing rate.
+3. **Runs.** A run is started by the controller only, never overlaps another for its entity, and is settled with its balances, refused with its reason, or failed.
+4. **Reconciliations.** A refresh records the latest settled run's balance and its run, a computed balance can't be typed in, and a reconciliation with no run says so.
+5. **Governance and the UI.** The matrix, route inventory and idempotency cover every new operation, the answers are as described, migration 0012 runs up, down and up, and the browser suite starts a run and refreshes a computed reconciliation.

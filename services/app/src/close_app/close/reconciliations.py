@@ -20,10 +20,13 @@ close tasks (:mod:`close_app.close.checklists`).
     reassigns one that isn't certified.
   - Acting on a reconciliation assigned to someone else is a 409, never a 403, because the role allows it.
 - **Auto-certification.** When a refresh leaves a low or medium risk reconciliation open and its profile has a rule,
-  the rule is tried. It uses the entered supporting balance or, when none is entered, the rule's own: zero for
-  ``zero_balance``, otherwise the previous certified reconciliation's. When it holds, the reconciliation is certified
-  by ``system:auto-certification`` with the evidence. A person who sends one back or reopens it turns the rule off
-  for that reconciliation, so a person certifies it.
+  the rule is tried. It uses the entered (or computed) supporting balance or, when there is none, the rule's own:
+  zero for ``zero_balance``, otherwise the previous certified reconciliation's. When it holds, the reconciliation is
+  certified by ``system:auto-certification`` with the evidence. A person who sends one back or reopens it turns the
+  rule off for that reconciliation, so a person certifies it.
+- **Computed supporting balances** (Stage 8c-2): a profile whose supporting balance comes from the supporting-balances
+  job reads, on each refresh, the latest settled run's balance for its entity, period and source, with the run; a
+  balance that moved sends a signed-off reconciliation back to open, as a moved GL balance does. It can't be typed in.
 - **Moves take turns** on an entity's period (an advisory lock), then hold the period ``FOR SHARE``: they happen only
   while it takes entries (open or soft-closed), and never interleave with its close.
 - **The close** waits for every generated reconciliation to be certified and current (:mod:`close_app.close.gate`).
@@ -44,7 +47,7 @@ from sqlalchemy import Connection, RowMapping, text
 
 from close_app import audit, close_configs
 from close_app.authz import Action, holds
-from close_app.close import gate
+from close_app.close import gate, supporting
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.identity import Principal
@@ -66,8 +69,8 @@ FIELDS: Final = (
     "entity_id", "period", "profile_id", "profiles_id", "profiles_version", "name", "account", "risk", "frequency",
     "preparer", "reviewer", "approver", "supporting_source", "currency", "tolerance_minor", "auto_rule",
     "instructions", "status", "gl_minor", "activity_minor", "gl_lines", "gl_read_at", "supporting_minor",
-    "supporting_note", "prepared_by", "prepared_at", "reviewed_by", "reviewed_at", "approved_by", "approved_at",
-    "certified_at", "auto_evidence", "generated_by", "generated_at", "row_version",
+    "supporting_note", "supporting_run_id", "prepared_by", "prepared_at", "reviewed_by", "reviewed_at", "approved_by",
+    "approved_at", "certified_at", "auto_evidence", "generated_by", "generated_at", "row_version",
 )  # fmt: skip
 ITEM_FIELDS: Final = (
     "item_id", "kind", "description", "reference", "amount_minor", "arose_on", "expected_clear_on", "journal_id",
@@ -155,6 +158,10 @@ _OPENED: Final = text(  # back to open by a person, who also turns its auto-cert
     "UPDATE reconciliations SET status = 'open', prepared_by = NULL, prepared_at = NULL, reviewed_by = NULL, "
     "reviewed_at = NULL, approved_by = NULL, approved_at = NULL, certified_at = NULL, auto_evidence = NULL, "
     "auto_rule = NULL, row_version = row_version + 1 WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_COMPUTED: Final = text(  # Stage 8c-2: a computed supporting balance and the run it came from
+    "UPDATE reconciliations SET supporting_minor = :s, supporting_note = :n, supporting_run_id = :run, "
+    "row_version = row_version + 1 WHERE entity_id = :e AND period = :p AND profile_id = :r"
 )
 _SUPPORTED: Final = text(
     "UPDATE reconciliations SET supporting_minor = :s, supporting_note = :n, row_version = row_version + 1 "
@@ -683,7 +690,8 @@ def _record(
         "lines": lines,
         "read_at": read.started.isoformat(),
     }
-    if row["status"] != "open" and gl != row["gl_minor"]:
+    supporting_moved = _computed(tx, row, detail) if row["supporting_source"] != "entered" else False
+    if row["status"] != "open" and (gl != row["gl_minor"] or supporting_moved):
         tx.execute(_RESET, _key(row))
         detail["reset_from"] = row["status"]
     new = _reload(tx, row)
@@ -702,12 +710,27 @@ def _record(
     return done, "auto_certified"
 
 
+def _computed(tx: Connection, row: RowMapping, detail: dict[str, Any]) -> bool:
+    """Record the latest settled supporting-balances run's balance for a computed source (Stage 8c-2); whether it
+    differs from the one the reconciliation had."""
+    found = supporting.latest(tx, row["entity_id"], row["period"], row["supporting_source"])
+    if found is None:
+        detail["supporting"] = "no supporting-balances run has computed it"
+        return False
+    value, run_id = int(found["balance_minor"]), found["run_id"]
+    if value != row["supporting_minor"] or run_id != row["supporting_run_id"]:
+        note = f"{row['supporting_source']}, computed by run {run_id}"
+        tx.execute(_COMPUTED, _key(row) | {"s": value, "n": note, "run": run_id})
+    detail |= {"supporting_minor": value, "supporting_run_id": str(run_id)}
+    return row["supporting_minor"] is not None and value != row["supporting_minor"]
+
+
 def _try_rule(tx: Connection, row: RowMapping) -> tuple[bool, dict[str, Any]]:
     """Try an open reconciliation's auto-certification rule on its recorded balances, certifying it if it holds."""
     rule = row["auto_rule"]
     total, _ = _items_total(tx, row)
     previous = tx.execute(_PREVIOUS, _key(row)).mappings().first()
-    supporting, source = row["supporting_minor"], "entered"
+    supporting, source = row["supporting_minor"], "entered" if row["supporting_source"] == "entered" else "computed"
     if supporting is None and rule == "zero_balance":
         supporting, source = 0, "rule"
     elif supporting is None and previous is not None:
@@ -736,6 +759,7 @@ def _try_rule(tx: Connection, row: RowMapping) -> tuple[bool, dict[str, Any]]:
     if ok:
         note = {
             "entered": row["supporting_note"],
+            "computed": row["supporting_note"],
             "rule": "zero: the rule certifies a zero balance on both sides",
             "previous": f"the supporting balance certified for {previous['period'] if previous else ''}",
         }[source]
@@ -756,6 +780,9 @@ def support(
 ) -> RowMapping:
     """The preparer enters the supporting balance, with its source and document."""
     row = _open_for_preparer(tx, entity_id, period, profile_id, p=p)
+    if row["supporting_source"] != "entered":
+        why = f"it comes from {row['supporting_source']}: refresh to read the latest supporting-balances run's"
+        raise _conflict("The supporting balance is computed", why)
     tx.execute(_SUPPORTED, _key(row) | {"s": supporting_minor, "n": note})
     new = _reload(tx, row)
     detail = {"supporting_minor": supporting_minor, "previous_minor": row["supporting_minor"]}
@@ -896,6 +923,9 @@ def prepare(
     row = _open_for_preparer(tx, entity_id, period, profile_id, p=p, verb="prepare")
     if row["gl_read_at"] is None:
         raise _conflict("Refresh the GL balance first")
+    if row["supporting_minor"] is None and row["supporting_source"] != "entered":
+        why = f"start a supporting-balances run for {entity_id}, then refresh"
+        raise _conflict("No supporting-balances run has computed its balance", why)
     if row["supporting_minor"] is None:
         raise _conflict("Enter the supporting balance first")
     _current(tx, row)

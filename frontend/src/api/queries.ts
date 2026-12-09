@@ -324,6 +324,25 @@ export function useReconciliationChanges(entityId: string, period: string) {
   return { generate, refreshAll, move, addItem, moveItem };
 }
 
+/** An entity's supporting-balances runs, refreshed while one is working (Stage 8c-2). */
+export const useSupportingRuns = (entityId: string | undefined) =>
+  useQuery({
+    queryKey: ["supporting-runs", entityId ?? ""] as const,
+    queryFn: ({ signal }) => api.supportingRuns(entityId ?? "", signal),
+    enabled: Boolean(entityId),
+    refetchInterval: (query) => (query.state.data?.items.some((run) => run.status === "running") ? 3_000 : false),
+  });
+
+export function useStartSupportingRun(entityId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.startSupportingRun(entityId, newId()),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["supporting-runs", entityId] });
+    },
+  });
+}
+
 export const useFlux = (entityId: string | undefined, period: string | undefined) =>
   useQuery({
     queryKey: closeKeys.flux(entityId ?? "", period ?? ""),

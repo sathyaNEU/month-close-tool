@@ -180,7 +180,12 @@ def test_inside_a_databricks_app_the_password_is_a_lakebase_token_never_a_static
 @pytest.mark.pg
 def test_a_deployment_without_jobs_is_ready_and_answers_503_for_runs(engine: Any, settings: Settings) -> None:
     no_jobs = settings.model_copy(
-        update={"job_id_smoke": None, "job_id_post_journals": None, "job_id_journal_ref": None}
+        update={
+            "job_id_smoke": None,
+            "job_id_post_journals": None,
+            "job_id_journal_ref": None,
+            "job_id_supporting_ref": None,
+        }
     )
     for user_id, entity in GRANTS:
         assign(engine, user_id, "match_preparer", entity)

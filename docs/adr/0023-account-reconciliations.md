@@ -65,3 +65,30 @@ The rule uses the entered supporting balance or, when none is entered, its own: 
 - **Refusing a refresh once prepared.** It would leave a certified reconciliation stale until the controller reopened it, whatever moved. A balance that didn't move needs no new sign-off, as in BlackLine.
 - **An audit event per reconciliation for a period's refresh.** At 2,000 reconciliations that is 2,000 events for reads that change nothing; the history keeps each read, and the audit log the changes.
 - **Generating once, as the checklist is.** A profile added mid-close would then never be reconciled that period.
+
+## Stage 8c-2: supporting balances
+
+**Context.** 8c-1's supporting balances are entered by the preparer. For the accounts whose subledger is in the lake, the balance side of templates 8 and 12, a job can compute them instead.
+
+**Decision.**
+- **Three computed sources,** each a balance at a period's end for one entity, in the entity's functional currency and in the GL's sign (a debit positive), so a reconciliation compares it with the GL balance as it is:
+  - `stored_value` (template 8): the stored-value ledger rolled forward (opening, issued, redeemed, expired, breakage, escheat, closing), each entry converted at its own day's daily spot rate, half-even, as the GL converts a journal line; the liability's closing balance, negated;
+  - `seller_payables` (template 12): the payables recorded by the period's end, less the payout items completed by then (a returned, failed or unclaimed item paid nothing), negated;
+  - `psp_balance` (template 12): the payment providers' ending balances, net, their payouts included, each account mapped to its entity as its data source maps it.
+- **A stand-in job computes them,** `supporting_ref`, like the journaling stand-in. It reads its inputs into Python (sample volumes only) and runs a pure-Python reference (`close_engine.reference.supporting`), the oracle a Spark job will be held to.
+  - **Read-only.** It reads the lake and writes nothing to it, so it needs no writer fence.
+  - **Its result line** carries every period's balances and the digest of its inputs.
+  - **Refusals.** Inputs it can't compute from exactly (a rate or currency the reference data lacks, an entry of an unknown kind, an amount finer than its currency) end the run `refused`, never with a silent zero.
+- **Runs.** The controller starts a run for an entity (`POST /api/v1/supporting/runs`), through the latest period the entity has.
+  - **The lease.** A run takes the entity's `supporting:<entity>` lease, so two never overlap, while posting and journaling, which hold the ledger's lease, carry on.
+  - **Settling.** A scheduler task settles a finished run. A succeeded run's balances are kept in Postgres (`supporting_balances`, insert-only, migration 0012). A refusal keeps its reason. A result that doesn't hold what a run reports (its entity, its digest, well-formed and unique balances) fails the run, with nothing kept.
+- **Reconciliations read them.**
+  - **The source.** A profile's `supporting` names `entered` or a computed source; the sample profiles compute PSP clearing, stored value and seller payables.
+  - **On refresh**, a computed reconciliation records the latest succeeded run's balance for its entity, period and source, and that run. A computed balance that moved sends a signed-off reconciliation back to open, as a moved GL balance does.
+  - **Nothing typed.** A computed balance can't be typed in.
+  - **No run yet.** Preparing one that no run has computed says to start a run.
+- **Who.** Starting a run needs `period.manage`; reading runs and their balances, `journal.read`.
+
+**Consequences.**
+- **Postgres keeps the balances, not the lake.** They are small (entities × periods × three), they belong to the run that computed them, and a reconciliation reads them in its own transaction. The Spark job that replaces the stand-in can write them to a Delta table as well, for analysis, without changing how reconciliations read them.
+- **The stand-in reads everything into Python.** Like the journaling stand-in, it is for sample volumes; the Spark job is Stage 12's production-volume work.

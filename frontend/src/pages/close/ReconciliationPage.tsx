@@ -178,7 +178,7 @@ export function ReconciliationPage() {
           )}
         </div>
       )}
-      {allowed.has("edit") && (
+      {allowed.has("edit") && r.supporting_source === "entered" && (
         <Support
           rec={r}
           exponent={exponent}
@@ -254,7 +254,9 @@ function Balances({ rec, exponent }: { rec: ReconciliationDetail; exponent: numb
       <div className="recon-balance">
         <div className="recon-balance__label">{t("recs.supporting")}</div>
         <div className="recon-balance__value">{money(rec.supporting_minor)}</div>
-        <div className="muted">{rec.supporting_note ?? t("recs.notEntered")}</div>
+        <div className="muted">
+          {rec.supporting_note ?? (rec.supporting_source === "entered" ? t("recs.notEntered") : t("recs.notComputed"))}
+        </div>
       </div>
       <div className="recon-balance">
         <div className="recon-balance__label">{t("recs.items", { count: rec.item_count })}</div>
@@ -298,6 +300,10 @@ function Facts({ rec, exponent }: { rec: ReconciliationDetail; exponent: number 
             </dd>
           </div>
         )}
+        <div className="facts__row">
+          <dt>{t("recs.supportingSource")}</dt>
+          <dd>{t(`recs.source.${rec.supporting_source}`)}</dd>
+        </div>
         <div className="facts__row">
           <dt>{t("recs.frequency")}</dt>
           <dd>{t(`recs.frequency.${rec.frequency}`)}</dd>

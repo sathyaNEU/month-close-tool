@@ -94,8 +94,13 @@
           "type": "string"
         },
         "supporting": {
-          "const": "entered",
           "default": "entered",
+          "enum": [
+            "entered",
+            "stored_value",
+            "seller_payables",
+            "psp_balance"
+          ],
           "title": "Supporting",
           "type": "string"
         },

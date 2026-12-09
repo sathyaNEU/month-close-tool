@@ -41,6 +41,8 @@ import type {
   RecurringSchedule,
   RefreshedReconciliations,
   RoleInfo,
+  SupportingRun,
+  SupportingRunList,
   UserRoles,
   RollForward,
   WhoAmI,
@@ -161,6 +163,17 @@ export const api = {
         method: "POST",
         idempotencyKey: key,
         ...(body === undefined ? {} : { body }),
+      }),
+    ),
+  // Stage 8c-2: supporting-balances runs.
+  supportingRuns: (entityId: string, signal?: AbortSignal) =>
+    data(request<SupportingRunList>("/api/v1/supporting/runs", { query: { entity_id: entityId }, signal })),
+  startSupportingRun: (entityId: string, key: string) =>
+    data(
+      request<SupportingRun>("/api/v1/supporting/runs", {
+        method: "POST",
+        body: { entity_id: entityId },
+        idempotencyKey: key,
       }),
     ),
   flux: (entityId: string, period: string, signal?: AbortSignal) =>

@@ -169,6 +169,61 @@ resources:
               - --pinned-inputs
               - "{{job.parameters.pinned_inputs}}"
 
+    supporting_ref:
+      name: close-supporting-ref
+      description: >-
+        Sample stand-in for the supporting-balances job (Stage 8c-2): the subledger side of templates 8 and 12 for one
+        entity, computed from the lake and reported in its result line. Sample volumes only; it writes nothing.
+      max_concurrent_runs: 1
+      timeout_seconds: 1800
+      queue:
+        enabled: true
+      parameters:
+        - name: run_id
+          default: ""
+        - name: attempt
+          default: "1"
+        - name: lease_resource
+          default: "supporting:default"
+        - name: fencing_token
+          default: "1"
+        - name: requested_at
+          default: "2000-01-01T00:00:00+00:00"
+        - name: request_id
+          default: "none"
+        - name: root_uri
+          default: ${var.lake_root}
+        - name: entity_id
+          default: ""
+        - name: through
+          default: ""
+      tasks:
+        - task_key: main
+          max_retries: 0   # retries belong to the control plane (new attempt, new fencing token)
+          python_wheel_task:
+            package_name: close_engine
+            entry_point: close-job
+            parameters:
+              - supporting_ref
+              - --run-id
+              - "{{job.parameters.run_id}}"
+              - --attempt
+              - "{{job.parameters.attempt}}"
+              - --lease-resource
+              - "{{job.parameters.lease_resource}}"
+              - --fencing-token
+              - "{{job.parameters.fencing_token}}"
+              - --requested-at
+              - "{{job.parameters.requested_at}}"
+              - --request-id
+              - "{{job.parameters.request_id}}"
+              - --root-uri
+              - "{{job.parameters.root_uri}}"
+              - --entity-id
+              - "{{job.parameters.entity_id}}"
+              - --through
+              - "{{job.parameters.through}}"
+
     ddl_apply:
       name: close-ddl-apply
       description: Apply the packaged V### Delta migrations to the lake, each exactly once.

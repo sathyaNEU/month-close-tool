@@ -98,6 +98,7 @@ def test_default_job_ids_never_collide_with_configured_ones() -> None:
         "journal_ref",
         "post_journals",
         "smoke",
+        "supporting_ref",
     ]
     with pytest.raises(BundleError, match="repeat"):
         load_bundle(path, job_ids={"smoke": 1001, "datagen": 1001})

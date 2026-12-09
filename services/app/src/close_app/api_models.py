@@ -453,7 +453,7 @@ class Reconciliation(_Described):
     preparer: str
     reviewer: str
     approver: str | None
-    supporting_source: str
+    supporting_source: Literal["entered", "stored_value", "seller_payables", "psp_balance"]
     currency: str
     tolerance_minor: int
     auto_rule: Literal["zero_balance", "no_activity", "within_tolerance_of_last"] | None
@@ -465,6 +465,7 @@ class Reconciliation(_Described):
     gl_read_at: str | None
     supporting_minor: int | None
     supporting_note: str | None
+    supporting_run_id: str | None  # Stage 8c-2: the run a computed supporting balance came from
     prepared_by: str | None
     prepared_at: str | None
     reviewed_by: str | None
@@ -583,6 +584,38 @@ class GeneratedReconciliations(_Described):
     profiles_version: int
     generated: list[str]
     carried_items: int
+
+
+class SupportingRun(_Described):
+    """A run of the supporting-balances job for an entity (Stage 8c-2)."""
+
+    run_id: str
+    entity_id: str
+    through: str
+    requested_by: str
+    requested_at: str
+    status: Literal["running", "succeeded", "refused", "failed"]
+    inputs_digest: str | None
+    balances: int | None  # how many it stored
+    reason: str | None
+    settled_at: str | None
+    row_version: int
+
+
+class SupportingRunList(_Described):
+    items: list[SupportingRun]
+
+
+class SupportingBalance(_Described):
+    period: str
+    source: Literal["stored_value", "seller_payables", "psp_balance"]
+    currency: str
+    balance_minor: int  # in the GL's sign: a debit positive
+    components: dict[str, int]  # how it was reached (a roll-forward's opening, movements and closing, for example)
+
+
+class SupportingRunDetail(SupportingRun):
+    items: list[SupportingBalance]
 
 
 class RefreshedReconciliations(_Described):

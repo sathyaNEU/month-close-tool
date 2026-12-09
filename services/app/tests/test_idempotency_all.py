@@ -23,10 +23,12 @@ from sqlalchemy import Engine, text
 from test_journal_posting import play_job
 from test_route_inventory import operations
 
+from close_app.close import supporting
 from close_app.context import AppContext
 from close_app.journals import tasks as journal_tasks
 from close_contracts.default_sources import BY_ID as SOURCES
 from close_contracts.templates import BY_ID as TEMPLATES
+from close_platform.compute.base import JobStatus
 from close_platform.compute.fake import FakeComputeBackend
 from close_platform.outbox import Relay
 from close_platform.query.reference import ReferenceBackend
@@ -334,8 +336,9 @@ def _close(r: Replayer, client: TestClient) -> None:
         r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active[resource]["etag"])
 
 
-def _reconciliations(r: Replayer, client: TestClient) -> None:
-    """Stage 8c: the sample reconciliation profiles, and October's reconciliations taken through every move."""
+def _reconciliations(r: Replayer, client: TestClient, ctx: AppContext, fake: FakeComputeBackend) -> None:
+    """Stage 8c: the sample reconciliation profiles, a supporting-balances run, and October's reconciliations taken
+    through every move."""
     base, config_id = "/api/v1/reconciliation-profiles", "sample_reconciliations"
     body = _journaling_body("reconciliation-profiles", config_id)
     active = _flow(r, base, config_id, body["spec"], body["effective_from"])
@@ -351,9 +354,22 @@ def _reconciliations(r: Replayer, client: TestClient) -> None:
     def move(profile_id: str, verb: str, user: str, body: Any = None) -> Any:
         return r.post(f"{one}:{verb}", f"{rc}/US01/2026-10/{profile_id}:{verb}", user, body)
 
-    for profile_id in ("seller_payables", "cash_operating"):
-        gl = move(profile_id, "refresh", "1001")["gl_minor"]
-        move(profile_id, "support", "1001", {"supporting_minor": gl, "note": "the subledger's report"})
+    # Stage 8c-2: seller payables' supporting balance is computed: a run reports the GL's own balance for it.
+    run = r.post("/api/v1/supporting/runs", "/api/v1/supporting/runs", ADMIN, {"entity_id": "US01"})
+    gl = move("seller_payables", "refresh", "1001")["gl_minor"]
+    relay = Relay(ctx.engine, ctx.coordinator.handlers(), instance_id="idempotency-relay")
+    relay.run_once()
+    ext = fake.by_token[next(t for t in fake.by_token if uuid.UUID(run["run_id"]).hex in t)]
+    computed = {"period": "2026-10", "source": "seller_payables", "currency": "USD", "balance_minor": gl,
+                "components": {"open_minor": -gl}}  # fmt: skip
+    result = {"job": "supporting_ref", "fenced": False, "entity_id": "US01", "inputs_digest": "e" * 64,
+              "balances": [computed]}  # fmt: skip
+    fake.advance(ext, JobStatus.SUCCEEDED, result=result)
+    assert ctx.coordinator.poll() == 1
+    assert supporting.reconcile(ctx.engine) == 1
+    assert move("seller_payables", "refresh", "1001")["supporting_minor"] == gl
+    gl_cash = move("cash_operating", "refresh", "1001")["gl_minor"]
+    move("cash_operating", "support", "1001", {"supporting_minor": gl_cash, "note": "the bank statement"})
     item = {"kind": "timing", "description": "payout in transit", "amount_minor": 5, "arose_on": "2026-10-30",
             "expected_clear_on": "2026-11-02"}  # fmt: skip
     added = r.post(items, f"{rc}/US01/2026-10/seller_payables/items", "1001", item)
@@ -440,7 +456,7 @@ def test_every_post_replays_byte_identically_without_a_second_effect(
         _journals(r, engine)
         _posting(r, ctx, fake, lake)
         _close(r, client)  # before _ledger, whose journaling run stays in progress and would hold off the soft close
-        _reconciliations(r, client)  # on _close's soft-closed October, which still takes the close's work
+        _reconciliations(r, client, ctx, fake)  # on _close's soft-closed October, which still takes the close's work
         _ledger(r)
         _retire_workflow(r, active)
 

@@ -17,6 +17,7 @@ JOB_MODULES: Final = MappingProxyType(
         "ddl_apply": "close_engine.jobs.ddl_apply",
         "post_journals": "close_engine.jobs.post_journals",  # Stage 7b
         "journal_ref": "close_engine.jobs.journal_reference",  # Stage 8a: the sample journaling stand-in
+        "supporting_ref": "close_engine.jobs.supporting_reference",  # Stage 8c-2: the supporting-balances stand-in
         "datagen": "close_datagen.job",  # test data only: the close-datagen wheel is installed where it runs
     }
 )

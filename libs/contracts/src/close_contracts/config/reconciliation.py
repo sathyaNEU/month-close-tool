@@ -29,7 +29,9 @@ from close_contracts.config.journaling import ACCOUNT_CODE, ENTITY, NAME
 
 Risk = Literal["low", "medium", "high"]
 Frequency = Literal["monthly", "quarterly"]
-SupportingSource = Literal["entered"]  # 8c-2 adds the sources its supporting-balances job computes
+# Entered by the preparer, or computed by the supporting-balances job (8c-2): the stored-value roll-forward (template
+# 8), the open seller payables and the payment providers' balances (template 12).
+SupportingSource = Literal["entered", "stored_value", "seller_payables", "psp_balance"]
 AutoRule = Literal["zero_balance", "no_activity", "within_tolerance_of_last"]
 ItemKind = Literal["timing", "adjustment", "list_component"]
 AgeBucket = Literal["0-30", "31-60", "61-90", "over-90"]

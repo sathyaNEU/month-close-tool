@@ -80,3 +80,7 @@ export type ReconRisk = Reconciliation["risk"];
 export type GeneratedReconciliations = Schemas["GeneratedReconciliations"];
 export type RefreshedReconciliations = Schemas["RefreshedReconciliations"];
 export type ItemAdded = Schemas["ItemAdded"];
+// Stage 8c-2: supporting balances.
+export type SupportingRun = Schemas["SupportingRun"];
+export type SupportingRunList = Schemas["SupportingRunList"];
+export type SupportingRunDetail = Schemas["SupportingRunDetail"];

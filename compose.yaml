@@ -21,6 +21,7 @@ x-app: &app
     CLOSE_JOB_ID_SMOKE: "1001"  # in production, the app's job resource (valueFrom in app.yaml)
     CLOSE_JOB_ID_POST_JOURNALS: "1004"  # Stage 7b: the posting job
     CLOSE_JOB_ID_JOURNAL_REF: "1005"  # Stage 8a: the journaling stand-in
+    CLOSE_JOB_ID_SUPPORTING_REF: "1006"  # Stage 8c-2: the supporting-balances stand-in
     DATABRICKS_APP_PORT: "8000"
     CLOSE_SPARK_REMOTE: sc://spark-connect:15002  # the read path (Stage 1b)
   depends_on:
@@ -134,7 +135,7 @@ services:
       - .local/secrets/s3-writer.env
       - .local/secrets/pg-ledger-reader.env  # Stage 7b: the posting job reads one view, nothing else
     environment:
-      EMULATOR_JOB_IDS: smoke=1001,ddl_apply=1002,datagen=1003,post_journals=1004,journal_ref=1005
+      EMULATOR_JOB_IDS: smoke=1001,ddl_apply=1002,datagen=1003,post_journals=1004,journal_ref=1005,supporting_ref=1006
       EMULATOR_DRIVER_MEMORY: 1g
       MALLOC_ARENA_MAX: "2"  # inherited by every spark-submit; the same measured fix as spark-connect
     init: true  # reaps spark-submit process trees

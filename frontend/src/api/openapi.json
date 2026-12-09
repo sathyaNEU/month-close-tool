@@ -3655,7 +3655,24 @@
             ],
             "title": "Supporting Note"
           },
+          "supporting_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Run Id"
+          },
           "supporting_source": {
+            "enum": [
+              "entered",
+              "stored_value",
+              "seller_payables",
+              "psp_balance"
+            ],
             "title": "Supporting Source",
             "type": "string"
           },
@@ -3711,6 +3728,7 @@
           "gl_read_at",
           "supporting_minor",
           "supporting_note",
+          "supporting_run_id",
           "prepared_by",
           "prepared_at",
           "reviewed_by",
@@ -7040,7 +7058,24 @@
             ],
             "title": "Supporting Note"
           },
+          "supporting_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Run Id"
+          },
           "supporting_source": {
+            "enum": [
+              "entered",
+              "stored_value",
+              "seller_payables",
+              "psp_balance"
+            ],
             "title": "Supporting Source",
             "type": "string"
           },
@@ -7096,6 +7131,7 @@
           "gl_read_at",
           "supporting_minor",
           "supporting_note",
+          "supporting_run_id",
           "prepared_by",
           "prepared_at",
           "reviewed_by",
@@ -7455,7 +7491,24 @@
             ],
             "title": "Supporting Note"
           },
+          "supporting_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Run Id"
+          },
           "supporting_source": {
+            "enum": [
+              "entered",
+              "stored_value",
+              "seller_payables",
+              "psp_balance"
+            ],
             "title": "Supporting Source",
             "type": "string"
           },
@@ -7511,6 +7564,7 @@
           "gl_read_at",
           "supporting_minor",
           "supporting_note",
+          "supporting_run_id",
           "prepared_by",
           "prepared_at",
           "reviewed_by",
@@ -7880,7 +7934,24 @@
             ],
             "title": "Supporting Note"
           },
+          "supporting_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Run Id"
+          },
           "supporting_source": {
+            "enum": [
+              "entered",
+              "stored_value",
+              "seller_payables",
+              "psp_balance"
+            ],
             "title": "Supporting Source",
             "type": "string"
           },
@@ -7936,6 +8007,7 @@
           "gl_read_at",
           "supporting_minor",
           "supporting_note",
+          "supporting_run_id",
           "prepared_by",
           "prepared_at",
           "reviewed_by",
@@ -8572,6 +8644,285 @@
           "note"
         ],
         "title": "SupportBody",
+        "type": "object"
+      },
+      "SupportingBalance": {
+        "additionalProperties": false,
+        "properties": {
+          "balance_minor": {
+            "title": "Balance Minor",
+            "type": "integer"
+          },
+          "components": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Components",
+            "type": "object"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "stored_value",
+              "seller_payables",
+              "psp_balance"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "source",
+          "currency",
+          "balance_minor",
+          "components"
+        ],
+        "title": "SupportingBalance",
+        "type": "object"
+      },
+      "SupportingBody": {
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "pattern": "^[A-Z0-9]{2,16}$",
+            "title": "Entity Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id"
+        ],
+        "title": "SupportingBody",
+        "type": "object"
+      },
+      "SupportingRun": {
+        "additionalProperties": false,
+        "description": "A run of the supporting-balances job for an entity (Stage 8c-2).",
+        "properties": {
+          "balances": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balances"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "inputs_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputs Digest"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "requested_at": {
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "settled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled At"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "succeeded",
+              "refused",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "through": {
+            "title": "Through",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "entity_id",
+          "through",
+          "requested_by",
+          "requested_at",
+          "status",
+          "inputs_digest",
+          "balances",
+          "reason",
+          "settled_at",
+          "row_version"
+        ],
+        "title": "SupportingRun",
+        "type": "object"
+      },
+      "SupportingRunDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "balances": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balances"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "inputs_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputs Digest"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SupportingBalance"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "requested_at": {
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "settled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled At"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "succeeded",
+              "refused",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "through": {
+            "title": "Through",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "entity_id",
+          "through",
+          "requested_by",
+          "requested_at",
+          "status",
+          "inputs_digest",
+          "balances",
+          "reason",
+          "settled_at",
+          "row_version",
+          "items"
+        ],
+        "title": "SupportingRunDetail",
+        "type": "object"
+      },
+      "SupportingRunList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SupportingRun"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SupportingRunList",
         "type": "object"
       },
       "TaskEvent": {
@@ -27889,6 +28240,165 @@
         },
         "summary": "Cancel Smoke Run",
         "x-close-access": "smoke.run"
+      }
+    },
+    "/api/v1/supporting/runs": {
+      "get": {
+        "operationId": "list_supporting_runs_api_v1_supporting_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{2,16}$",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportingRunList",
+                  "title": "Response List Supporting Runs Api V1 Supporting Runs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Supporting Runs",
+        "x-close-access": "journal.read"
+      },
+      "post": {
+        "operationId": "start_supporting_run_api_v1_supporting_runs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportingRun",
+                  "title": "Response Start Supporting Run Api V1 Supporting Runs Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Supporting Run",
+        "x-close-access": "period.manage"
+      }
+    },
+    "/api/v1/supporting/runs/{run_id}": {
+      "get": {
+        "operationId": "get_supporting_run_api_v1_supporting_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Period"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportingRunDetail",
+                  "title": "Response Get Supporting Run Api V1 Supporting Runs  Run Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Supporting Run",
+        "x-close-access": "journal.read"
       }
     },
     "/api/v1/users": {

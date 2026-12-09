@@ -20,11 +20,19 @@ import {
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { usePeriods, useReconciliationChanges, useReconciliations, useReconciliationSummary, useSetup } from "../../api/queries";
-import type { ReconciliationRow, ReconciliationSummary } from "../../api/types";
+import {
+  usePeriods,
+  useReconciliationChanges,
+  useReconciliations,
+  useReconciliationSummary,
+  useSetup,
+  useStartSupportingRun,
+  useSupportingRuns,
+} from "../../api/queries";
+import type { ReconciliationRow, ReconciliationSummary, SupportingRun } from "../../api/types";
 import { useWorkingContext, useWorkspace } from "../../app/workspace";
 import { Loading, Money, PageHeader, PersonName, ProblemNotice } from "../../components/common";
-import { formatPeriod } from "../../i18n/format";
+import { formatDateTime, formatPeriod } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import { RISK_COLOR, RISKS, STATUS_COLOR, STATUSES, differenceState, waitingOn } from "./recs";
 
@@ -77,6 +85,7 @@ export function ReconciliationsPage() {
         actions={manages && <Controls entity={entity} period={period} summary={s} />}
       />
       <Counts summary={s} />
+      <SupportingPanel entity={entity} manages={manages} />
       {s.total === 0 ? (
         <p className="empty-state">{s.profiles === null ? t("recs.noProfiles") : t("recs.none")}</p>
       ) : (
@@ -193,6 +202,55 @@ function Counts({ summary }: { summary: ReconciliationSummary }) {
         />
       )}
     </>
+  );
+}
+
+const RUN_COLOR: Record<SupportingRun["status"], "blue" | "green" | "magenta" | "red"> = {
+  running: "blue",
+  succeeded: "green",
+  refused: "magenta",
+  failed: "red",
+};
+
+/** Stage 8c-2: the latest supporting-balances run for the entity, and starting one (the controller). Reconciliations
+ * whose supporting balance is computed read the latest succeeded run's when they are refreshed. */
+function SupportingPanel({ entity, manages }: { entity: string; manages: boolean }) {
+  const runs = useSupportingRuns(entity);
+  const start = useStartSupportingRun(entity);
+  const last = runs.data?.items[0];
+  return (
+    <section className="supporting-panel" aria-label={t("recs.supportingRuns")}>
+      <h2 className="section-title">{t("recs.supportingRuns")}</h2>
+      <div aria-live="polite">
+        {last === undefined ? (
+          <p className="muted">{t("recs.noRuns")}</p>
+        ) : (
+          <p>
+            <Tag size="sm" type={RUN_COLOR[last.status]}>
+              {t(`recs.run.${last.status}`)}
+            </Tag>{" "}
+            {t("recs.runThrough", {
+              period: formatPeriod(last.through),
+              at: formatDateTime(last.settled_at ?? last.requested_at),
+            })}
+            {last.reason !== null && <span className="muted"> · {last.reason}</span>}
+          </p>
+        )}
+      </div>
+      {manages && (
+        <Button
+          kind="tertiary"
+          size="sm"
+          disabled={start.isPending || last?.status === "running"}
+          onClick={() => {
+            start.mutate();
+          }}
+        >
+          {t("recs.runSupporting")}
+        </Button>
+      )}
+      {start.error !== null && <ProblemNotice error={start.error} lowContrast />}
+    </section>
   );
 }
 

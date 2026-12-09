@@ -711,3 +711,11 @@
     @include type-style("productive-heading-03");
   }
 }
+
+.supporting-panel {
+  margin-bottom: $spacing-05;
+
+  > * + * {
+    margin-top: $spacing-03;
+  }
+}

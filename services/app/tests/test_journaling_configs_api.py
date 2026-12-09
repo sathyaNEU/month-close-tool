@@ -64,7 +64,7 @@ def samples(resource: str) -> list[dict[str, Any]]:
 
 def test_every_sample_goes_from_draft_to_active(client: TestClient, engine: Engine, people: None) -> None:
     published = journal_samples()
-    assert len(published) == 47  # Stage 7c added the foreign-currency template, 8b the checklist and flux rules
+    assert len(published) == 48  # 7c added the foreign-currency template, 8b the checklist and flux rules, 8c profiles
     for resource, body in published:
         assert activate(client, resource, body)["status"] == "active"
     with engine.connect() as conn:
@@ -85,6 +85,7 @@ def test_every_sample_goes_from_draft_to_active(client: TestClient, engine: Engi
         "recurring_journal": 2,
         "close_checklist": 1,  # Stage 8b
         "flux_rules": 1,
+        "reconciliation_profiles": 1,  # Stage 8c
     }
 
 

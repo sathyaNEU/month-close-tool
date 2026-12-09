@@ -5,6 +5,8 @@ reviews them, and erin 1005 approves the high-risk ones after him. The accounts 
 
 - **High risk, monthly:** operating cash and PSP clearing, each approved after review.
 - **Medium risk, monthly:** stored value and seller payables, with a tolerance of 1.00 for an unexplained difference.
+- **Computed supporting balances** (Stage 8c-2): PSP clearing, stored value and seller payables read theirs from the
+  supporting-balances job; operating cash's is entered from the bank statement.
 - **Low risk:** suspense, certified automatically at a zero balance; and the chargeback reserve, quarterly, certified
   automatically when it is within 100.00 of the last certified balance.
 """
@@ -42,6 +44,7 @@ SAMPLE_RECON_PROFILES: Final = ReconProfiles(
             preparer=ALICE,
             reviewer=DAVE,
             approver=ERIN,
+            supporting="psp_balance",
             instructions="Captures not yet settled by the providers; settled but unmatched items are timing items.",
         ),
         ReconProfile(
@@ -51,6 +54,7 @@ SAMPLE_RECON_PROFILES: Final = ReconProfiles(
             entities=US01,
             preparer=ALICE,
             reviewer=DAVE,
+            supporting="stored_value",
             tolerance_minor={"USD": 100},
             instructions="Issued, less redeemed, expired and breakage, equals the liability (template 8).",
         ),
@@ -61,6 +65,7 @@ SAMPLE_RECON_PROFILES: Final = ReconProfiles(
             entities=US01,
             preparer=ALICE,
             reviewer=DAVE,
+            supporting="seller_payables",
             tolerance_minor={"USD": 100},
             instructions="The payables the subledger holds open at the period's end (template 12).",
         ),

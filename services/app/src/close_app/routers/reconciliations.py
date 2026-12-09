@@ -4,6 +4,9 @@
     GET  /reconciliations/summary?entity_id=&period=            counted by status and risk, and what isn't generated
     POST /reconciliations                                       generate the period's from the active profiles
     POST /reconciliations:refresh                               read every one's GL balance again (auto-certifying)
+    POST /supporting/runs                                       start the supporting-balances job for an entity (8c-2)
+    GET  /supporting/runs?entity_id=                            an entity's latest runs
+    GET  /supporting/runs/{run_id}?period=                      one run, with its balances (a period's, if named)
     GET  /reconciliations/{entity_id}/{period}/{profile_id}     one, with its items, their ages and its history
     POST .../{profile_id}:refresh                               its preparer reads its GL balance
     POST .../{profile_id}:support                               its preparer enters the supporting balance
@@ -17,11 +20,11 @@
     POST .../{profile_id}:reopen                                the controller reopens it (a reason)
     POST .../{profile_id}:reassign                              the controller reassigns it
 
-Reads need ``journal.read`` in the entity. Generating, refreshing the period's, reopening and reassigning need
-``period.manage``; a reconciliation's own refresh, its supporting balance, its items and preparing it
-``close.prepare``; reviewing, approving and sending back ``close.review``. Acting on a reconciliation assigned to
-someone else is a 409. A refresh reads the GL before its transaction, after the idempotent replay check, like 8b's
-checks.
+Reads need ``journal.read`` in the entity. Generating, refreshing the period's, starting a supporting-balances run,
+reopening and reassigning need ``period.manage``; a reconciliation's own refresh, its supporting balance, its items
+and preparing it ``close.prepare``; reviewing, approving and sending back ``close.review``. Acting on a
+reconciliation assigned to someone else is a 409. A refresh reads the GL before its transaction, after the idempotent
+replay check, like 8b's checks.
 """
 
 from __future__ import annotations
@@ -44,10 +47,13 @@ from close_app.api_models import (
     ReconciliationPage,
     ReconciliationSummary,
     RefreshedReconciliations,
+    SupportingRun,
+    SupportingRunDetail,
+    SupportingRunList,
     described,
 )
 from close_app.authz import Action, access
-from close_app.close import reconciliations
+from close_app.close import reconciliations, supporting
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, require
@@ -254,6 +260,69 @@ def refresh_reconciliations(
         return 200, out, where
 
     return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
+
+
+# ---------------------------------------------------------------------------------------------- supporting balances
+
+
+class SupportingBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    entity_id: str = Field(pattern=ENTITY)
+
+
+@router.post(
+    "/supporting/runs",
+    status_code=202,
+    openapi_extra=access(Action.PERIOD_MANAGE),
+    name="start_supporting_run",
+    responses=described(SupportingRun, status=202),
+)
+def start_supporting_run(
+    request: Request,
+    p: Caller,
+    body: SupportingBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    require(p, Action.PERIOD_MANAGE, [body.entity_id], target=f"supporting:{body.entity_id}")
+    ctx = _ctx(request)
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        try:
+            run = supporting.start(tx, ctx.coordinator, body.entity_id, p=p, request_id=request_id_var.get())
+        except KeyError:
+            raise Problem(
+                503, "Supporting balances aren't configured", "the supporting_ref job id is not set"
+            ) from None
+        return 202, supporting.run_json(run), supporting.target(run["run_id"])
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, body.model_dump(mode="json"), effect)
+
+
+@router.get(
+    "/supporting/runs",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="list_supporting_runs",
+    responses=described(SupportingRunList),
+)
+def list_supporting_runs(request: Request, p: Caller, entity_id: Entity) -> dict[str, Any]:
+    readable_entities(p, Action.JOURNAL_READ, entity_id)
+    with _ctx(request).engine.connect() as conn:
+        return {"items": supporting.runs(conn, entity_id)}
+
+
+@router.get(
+    "/supporting/runs/{run_id:uuid}",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="get_supporting_run",
+    responses=described(SupportingRunDetail),
+)
+def get_supporting_run(
+    request: Request, p: Caller, run_id: UUID, period: Annotated[str | None, Query(pattern=PERIOD)] = None
+) -> dict[str, Any]:
+    with _ctx(request).engine.connect() as conn:
+        row = supporting.one(conn, run_id)
+        require(p, Action.JOURNAL_READ, [row["entity_id"]], target=supporting.target(run_id))
+        return supporting.run_json(row) | {"items": supporting.balances_of(conn, run_id, period)}
 
 
 # ---------------------------------------------------------------------------------------------- one
