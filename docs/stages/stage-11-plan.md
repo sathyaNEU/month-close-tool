@@ -39,3 +39,23 @@ Every Stage 10d criterion runs as regression, and:
 3. The writer check finds a commit by anyone but the jobs' identity, and passes a period with none.
 4. The UI: the pack's download on the close page, the review on the governance pages, in the browser suite with axe.
 5. ADR-0024 records the decisions.
+
+## 11b decisions
+
+1. **The threat model is a document in the repository** ([docs/security/threat-model.md](../security/threat-model.md)), of the system as built. It covers:
+   - its components and the trust boundaries between them: the browser, the platform's proxy, the app, Postgres or Lakebase, the jobs, the lake, the read path, the installer and CI;
+   - what is worth protecting: the ledger, the journals and their approvals, the audit chain, who holds which role, the configurations, the credentials, and the personal data in the landing tables;
+   - the threats, by STRIDE, at each boundary.
+2. **Every threat names its controls and the tests that hold them,** or says why its risk is accepted and which stage would close it.
+3. **The gate holds the model to the code.** Gate 11b reads the model's table of threats: every test it names must exist and pass in the gate's own run, in the JUnit reports or the browser suite's results. A renamed or deleted test fails the gate, so the model can't drift from what is built.
+4. **Fixes for what the model finds,** each with its test, in the parts of the app it touches. The evidence pack's formula guard (11a) is the first such finding.
+5. **Out of scope, and said so in the model:**
+   - a penetration test by a third party, which needs the owner;
+   - the Databricks platform's own controls (single sign-on, SCIM, network policies, the Apps proxy), which the model relies on and names but does not test.
+
+## Gate 11b
+
+Every 11a criterion runs as regression, and:
+1. The threat model: every threat has a control and a test, or an accepted risk with its reason; every test it names passes in the gate's run.
+2. Each fix the model found, with its test.
+3. ADR-0025 records the decisions.

@@ -3524,6 +3524,117 @@ def _gate_11a() -> Gate:
 GATES["11a"] = _gate_11a()
 
 
+# ---------------------------------------------------------------- Stage 11b: the threat model
+def _threat_model(_: dict[str, StepResult]) -> tuple[bool, str]:
+    """Every test the threat model names passed in this run (ADR-0025): no row claims a control nobody checks."""
+    from tools.threat_model import load
+
+    try:
+        threats = load()
+    except (OSError, ValueError) as exc:
+        return False, f"the threat model can't be read: {exc}"
+    failed, named = [], 0
+    for threat in threats:
+        for suite, name in threat.tests:
+            named += 1
+            ok, detail = _browser_tests(name) if suite == "browser" else _tests(suite, name)
+            if not ok:
+                failed.append(f"{threat.id} {suite}::{name} ({detail})")
+    accepted = sum(1 for t in threats if t.status == "accepted")
+    fixed = sum(1 for t in threats if t.status == "fixed")
+    detail = (
+        f"{len(threats)} threats: {len(threats) - accepted - fixed} held, {fixed} fixed in 11b, {accepted} accepted; "
+        f"{named} named tests"
+    )
+    return not failed, detail + (f"; not passing: {'; '.join(failed[:8])}" if failed else ", every one passing")
+
+
+def _adr_11b(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0025-the-threat-model.md"
+    found = adr.exists() and "Status: proposed with Stage 11b" in adr.read_text(encoding="utf-8")
+    return found, "ADR-0025 records 11b's decisions" if found else "ADR-0025 is missing"
+
+
+_11B_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The threat model (docs/security/threat-model.md): every threat by STRIDE at the system's trust boundaries "
+        "holds, is fixed, or is accepted with its reason, and every test it names passed in this run",
+        _threat_model,
+    ),
+    (
+        "The model's table is well formed: every kind of threat considered, and only tests that exist named",
+        lambda _: _tests(
+            "unit", "test_the_models_threats_are_well_formed_and_every_test_they_name_exists", "test_a_malformed_row"
+        ),
+    ),
+    (
+        "What the model found, fixed: a body's size and length, writes from another site, each user's write rate, the "
+        "security headers on every answer, no API documentation served, the caller in the access log, the bootstrap "
+        "admin once ever, no statement's values in an error, no exception text on readiness, the population export "
+        "audited, stored answers purged",
+        lambda _: _tests(
+            "app",
+            "test_a_body_larger_than_any_route_takes_or_of_no_stated_length_is_refused_before_it_is_read",
+            "test_a_write_from_another_site_is_refused_and_the_apps_own_and_machine_clients_pass",
+            "test_each_users_writes_are_a_token_bucket_and_a_write_over_it_says_when_to_retry",
+            "test_every_answer_carries_the_security_headers_unless_it_sets_its_own",
+            "test_there_is_no_interactive_api_documentation_or_schema_to_fetch",
+            "test_the_access_log_names_who_asked_and_never_an_unchecked_value",
+            "test_once_an_admin_has_existed_revoking_every_admin_never_hands_the_role_back",
+            "test_a_database_error_never_lists_the_statements_values",
+            "test_a_failing_dependency_makes_the_instance_unready_and_says_only_what_kind_of_failure",
+            "test_an_export_of_the_population_is_audited_with_exactly_what_it_took",
+            "test_expired_stored_responses_are_purged_in_batches_and_live_ones_stay",
+            at_least=11,
+        ),
+    ),
+    (
+        "And in the build: no container of the stack can gain privileges, every third-party image is pinned by its "
+        "digest, the workflows hold no standing permissions and pin every action, the production UI has no dev "
+        "sign-in, and the jar fetcher tries again when Maven Central is busy",
+        lambda _: _tests(
+            "unit",
+            "test_no_container_of_the_stack_can_gain_privileges_and_most_have_no_capabilities",
+            "test_every_third_party_image_is_pinned_by_its_digest",
+            "test_every_workflow_has_no_standing_permissions_and_pins_every_action",
+            "test_the_production_build_has_no_dev_sign_in",
+            "test_a_busy_or_dropped_answer_is_tried_again_after_the_pause_it_asks_for",
+            at_least=7,
+        ),
+    ),
+    (
+        "Controls that held untested, now tested: every request body refuses unknown fields, the import's limits, a "
+        "workbook's limits and nested entities, and the access reviews' tables kept",
+        lambda _: _tests(
+            "app",
+            "test_every_request_body_refuses_fields_it_does_not_know",
+            "test_a_file_over_its_limits_is_refused_whole_and_recorded",
+            "test_a_workbook_of_too_many_parts_or_too_large_or_of_nested_entities_is_refused_and_the_app_stays_up",
+            "test_up_down_up_is_clean_and_keeps_the_privilege_rules",
+            at_least=4,
+        ),
+    ),
+    ("ADR-0025 records 11b's decisions", _adr_11b),
+]
+
+
+def _gate_11b() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (11a): {name}", check)
+        for name, check in GATES["11a"].criteria
+    ]
+    install = ["bash", "tools/clean_install_check.sh", "test"]
+    return Gate(
+        number="11b",
+        title="Stage 11b: the threat model, and what it found fixed",
+        steps=[*_10c_steps("11b"), (_DEV_INSTALL, install, 0)],
+        criteria=[*_11B_CRITERIA, *regression],
+    )
+
+
+GATES["11b"] = _gate_11b()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 
