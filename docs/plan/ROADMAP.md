@@ -921,3 +921,8 @@ def lower(ir: RuleIR) -> CompiledRule: ...                              # close_
     - a uv-built artifact on Python 3.12;
     - the first-admin bootstrap ([ADR-0021](../adr/0021-the-app-and-lakebase-on-databricks.md)).
 
+- **2026-12-08.** A second fix pass took most of the 2026-12-07 list (RE2 and the scale items stay open), and CI passed on GitHub for the first time. Gate 10a passed 134 of 134 criteria in the cloud container, the first gate run off the Mac ([docs/stages/stage-10a-report.md](../stages/stage-10a-report.md)).
+- **2026-12-09.** You signed off 10a ([docs/stages/stage-10a-signoff.md](../stages/stage-10a-signoff.md)) and accepted ADR-0021.
+  - **The UI's packages are approved,** with Node.js LTS ([docs/stages/stage-9-plan.md](../stages/stage-9-plan.md)). Node 26 is the active LTS line.
+  - **Gates no longer stop for sign-off.** Each part's gate still runs in full and writes its report, and you read the reports when convenient (CLAUDE.md rule 1).
+  - **Next: Stage 9,** the enterprise UI, starting with 9a.

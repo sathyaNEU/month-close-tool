@@ -1,6 +1,15 @@
 # Where we are, and what happens next (resume note)
 
-## Progress checkpoint (2026-12-08, Stage 10a built and its gate passed on Linux; waiting for the owner's sign-off)
+## Progress checkpoint (2026-12-09, 10a signed off; Stage 9a, the UI's first part, under way)
+
+- **The owner's decisions on 2026-12-09** ([stage-10a-signoff.md](stage-10a-signoff.md)):
+  - 10a is signed off, and ADR-0021 is accepted.
+  - The UI's packages in [stage-9-plan.md](stage-9-plan.md) are approved, with Node.js LTS. Node 26 is the active LTS line (supported until 2029-04-30).
+  - **Gates no longer stop for sign-off** ([CLAUDE.md](../../CLAUDE.md) rule 1). Each part's gate still runs in full and writes its report, and the owner reads the reports when convenient.
+  - Still open: `X-Forwarded-User`'s real format, which needs a person signed in at `/api/v1/whoami` on the dev workspace.
+- **Next:** Stage 9a, the UI's shell and journals ([stage-9-plan.md](stage-9-plan.md)); then 9b and 9c, 8c, 10b to 10d, and Stages 11 and 12.
+
+## Progress checkpoint (2026-12-08, Stage 10a built and its gate passed on Linux; signed off on 2026-12-09)
 
 - **The owner's decisions on 2026-12-07.**
   - **The product:** a Databricks App that companies install from Databricks Marketplace into their own workspace, for 10,000+ users, with an enterprise-grade UI.

@@ -1,8 +1,8 @@
-# Stage 9 plan: the enterprise UI (draft, waiting for your decisions below)
+# Stage 9 plan: the enterprise UI
 
 The roadmap's Stage 9 is the React and TypeScript frontend. Since 2026-12-07 it serves a different product: an app any company installs from Databricks Marketplace into its own workspace, for 10,000+ users, so the UI is what customers judge it by. It is built and tested entirely on the local stack: no Databricks compute until 10d packages it.
 
-This is a draft. Building starts once you approve the packages (CLAUDE.md rule 3) and sign off 10a, or tell me to go on past sign-offs.
+On 2026-12-09 the owner approved the packages below, Node.js LTS and Carbon, and signed off 10a ([stage-10a-signoff.md](stage-10a-signoff.md)). Building started with 9a.
 
 ## Decisions
 
@@ -73,9 +73,9 @@ This is a draft. Building starts once you approve the packages (CLAUDE.md rule 3
 - **The app serves the built UI,** and the artifact holds it.
 - **Regression:** every 10a step.
 
-## Needs your decision
+## Decided on 2026-12-09
 
-1. **The packages** (rule 3). Versions are pinned in `frontend/package-lock.json` when the work starts, and `npm audit` and trivy run on them in the gate.
+1. **The packages** (rule 3), approved. Versions are pinned in `frontend/package-lock.json` when the work starts, and `npm audit` and trivy run on them in the gate.
 
    | Used for | Packages, with the latest version on npm on 2026-12-08 | Licence |
    |---|---|---|
@@ -91,5 +91,5 @@ This is a draft. Building starts once you approve the packages (CLAUDE.md rule 3
    | | `@axe-core/playwright` 4.14.1 | MPL-2.0 (tests only, never shipped) |
 
    They bring a few hundred transitive npm packages, as any React toolchain does. Only the first block ships to customers.
-2. **Node.js LTS** in the toolchain (22 is what this cloud container has), for building and testing the UI. The deployed app doesn't run it.
-3. **Carbon or Fluent.** I recommend Carbon.
+2. **Node.js 26** in the toolchain, the active LTS line since 2026-10-28 and supported until 2029-04-30, for building and testing the UI. The deployed app doesn't run it.
+3. **Carbon,** as recommended.
