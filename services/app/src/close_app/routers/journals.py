@@ -56,7 +56,7 @@ from close_app.api_models import (
 )
 from close_app.authz import APPROVE_LEVEL, Action, access, holds
 from close_app.context import AppContext
-from close_app.errors import Problem
+from close_app.errors import Problem, busy
 from close_app.guard import Caller, deny, not_found, require
 from close_app.identity import Principal
 from close_app.journals import attachments, batches, evidence, imports, store, tasks, workflow, xlsx
@@ -138,7 +138,7 @@ def lookup_rates(ctx: AppContext, keys: set[RateKey]) -> dict[RateKey, Rate]:
     try:
         return ctx.rates.rates(keys)
     except QueryBusyError:
-        raise Problem(503, "The read path is busy", "retry shortly") from None
+        raise busy("The read path is busy") from None
     except QueryTimeoutError:
         raise Problem(504, "The rate lookup timed out") from None
 
@@ -221,7 +221,7 @@ def list_journals(
         at = paging.decode(cursor, fp)
         if not (isinstance(at.get("e"), str) and isinstance(at.get("n"), int)):
             raise paging.invalid("it can't be read")  # pragma: no cover - only an edited cursor gets here
-        sql += " AND (j.entity_id > :ce OR (j.entity_id = :ce AND j.number < :cn))"
+        sql += " AND j.entity_id >= :ce AND (j.entity_id > :ce OR j.number < :cn)"  # a range the index can start at
         params |= {"ce": at["e"], "cn": at["n"]}
     with _ctx(request).engine.connect() as conn:
         if awaiting == "me":

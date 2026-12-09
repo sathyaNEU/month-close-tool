@@ -2,6 +2,8 @@
 
     uv run python tools/databricks_install.py plan   --install test
     uv run python tools/databricks_install.py apply  --install test --sample-data
+    uv run python tools/databricks_install.py apply  --install acme --lakebase-cu 2:8 --app-size LARGE \
+        --app-instances 3 --app-setting db_pool_size=20
     uv run python tools/databricks_install.py verify --install test
     uv run python tools/databricks_install.py remove --install test --confirm close-test
 
@@ -25,6 +27,11 @@ engine's DDL, writes sample data only if asked, deploys the app behind ``/readyz
 runs 10a's, 10b's and 10c's checks against the install. ``remove`` deletes what ``apply`` created, the app first,
 after the install's app name is typed again. The installing admin's identity installs; nothing runs as them
 afterwards except the migration job, which only an install or an upgrade runs.
+
+How big an install runs is an option of ``plan`` and ``apply`` (Stage 12a): Lakebase's autoscaling range, the app's
+size and instance count, and the app's capacity settings. The defaults are the dev workspace's (Lakebase fixed at
+1 CU, one app instance of the workspace's default size). ``Sizing`` refuses a size whose app instances could open more
+connections than Lakebase accepts at that range.
 """
 
 from __future__ import annotations
@@ -36,6 +43,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -54,6 +62,119 @@ SUSPEND_AFTER_S: Final = 300  # the endpoint suspends after five idle minutes (c
 HISTORY_S: Final = 7 * 86400  # Stage 11c: point-in-time restore to any second of the last 7 days
 SNAPSHOT_HOUR: Final = 3  # Stage 11c: a daily snapshot at 03:00 UTC...
 SNAPSHOT_KEPT_S: Final = 30 * 86400  # ...kept 30 days
+
+
+# ---------------------------------------------------------------------------------------------- sizing (Stage 12a)
+
+# Lakebase's documented limits: an autoscaling range from 0.5 to 64 CU, at most 16 CU wide. A range's connection limit
+# is the table's for the smaller of its top and 8 times its bottom (CU, connections).
+LAKEBASE_MIN_CU: Final = 0.5
+LAKEBASE_MAX_CU: Final = 64.0
+LAKEBASE_MAX_SPREAD_CU: Final = 16.0
+LAKEBASE_CONNECTIONS: Final = ((0.5, 105), (1.0, 218), (2.0, 443), (4.0, 894), (8.0, 1795), (16.0, 3597), (24.0, 3993))
+OTHER_CONNECTIONS: Final = 20  # the migration job, the engine's ledger reads and an administrator's session
+APP_SIZES: Final = ("MEDIUM", "LARGE", "XLARGE")
+MAX_APP_INSTANCES: Final = 5  # a workspace's default quota for one app
+# The app's settings an install may set, each a field of close_app.settings.Settings (CLOSE_<NAME>), with its type.
+TUNABLES: Final[dict[str, type[int] | type[float]]] = {
+    "db_pool_size": int,
+    "db_max_overflow": int,
+    "db_pool_wait_s": float,
+    "query_slot_wait_s": float,
+    "query_concurrency": int,
+    "query_timeout_s": int,
+    "worker_threads": int,
+    "write_burst": int,
+    "writes_per_second": float,
+}
+MAY_BE_ZERO: Final = frozenset({"write_burst", "writes_per_second"})  # 0 turns the write limit off
+APP_POOL: Final = {"db_pool_size": 10, "db_max_overflow": 10}  # the app's own defaults, held to Settings by a test
+
+
+def lakebase_connections(min_cu: float, max_cu: float) -> int:
+    """The connection limit of an autoscaling range; a size between two of the table's rows gets the lower one's."""
+    size = min(max_cu, 8 * min_cu)
+    return max(n for cu, n in LAKEBASE_CONNECTIONS if cu <= size)
+
+
+@dataclass(frozen=True)
+class Sizing:
+    """How big an install runs. The defaults are the dev workspace's."""
+
+    lakebase_min_cu: float = 1.0
+    lakebase_max_cu: float = 1.0
+    app_size: str | None = None  # None: the workspace's default (MEDIUM)
+    app_instances: int | None = None  # None: one, as an app without horizontal scaling runs
+    settings: tuple[tuple[str, str], ...] = ()  # (name, value) of TUNABLES, in the order given
+
+    def __post_init__(self) -> None:
+        low, high = self.lakebase_min_cu, self.lakebase_max_cu
+        if not LAKEBASE_MIN_CU <= low <= high <= LAKEBASE_MAX_CU:
+            raise ValueError(f"Lakebase's range runs from {LAKEBASE_MIN_CU} to {LAKEBASE_MAX_CU} CU, not {low}:{high}")
+        if high - low > LAKEBASE_MAX_SPREAD_CU:
+            raise ValueError(f"Lakebase's range is at most {LAKEBASE_MAX_SPREAD_CU:g} CU wide, not {high - low:g}")
+        if self.app_size is not None and self.app_size not in APP_SIZES:
+            raise ValueError(f"an app's size is one of {', '.join(APP_SIZES)}, not {self.app_size!r}")
+        if self.app_instances is not None and not 1 <= self.app_instances <= MAX_APP_INSTANCES:
+            raise ValueError(f"an app runs 1 to {MAX_APP_INSTANCES} instances, not {self.app_instances}")
+        names = [key for key, _ in self.settings]
+        if len(set(names)) != len(names):
+            raise ValueError("each app setting is given once")
+        for key, value in self.settings:
+            kind = TUNABLES.get(key)
+            if kind is None:
+                raise ValueError(f"{key} is not an app setting an install sets; these are: {', '.join(TUNABLES)}")
+            try:
+                parsed = kind(value)
+            except ValueError:
+                raise ValueError(
+                    f"{key} is a whole number{'' if kind is int else ' or a decimal'}, not {value!r}"
+                ) from None
+            if parsed < 0 or (parsed == 0 and key not in MAY_BE_ZERO):
+                raise ValueError(f"{key} must be more than 0, not {value!r}")
+        limit = lakebase_connections(low, high) - OTHER_CONNECTIONS
+        if self.connections() > limit:
+            raise ValueError(
+                f"{self.instances()} app instance(s) may open {self.connections()} connections, more than the {limit} "
+                f"Lakebase leaves them at {low:g}:{high:g} CU: a larger range, or smaller pools"
+            )
+
+    def instances(self) -> int:
+        return self.app_instances or 1
+
+    def connections(self) -> int:
+        """The most connections the app's instances may open together: each instance's pool and its overflow."""
+        given = {**{k: str(v) for k, v in APP_POOL.items()}, **dict(self.settings)}
+        return self.instances() * (int(given["db_pool_size"]) + int(given["db_max_overflow"]))
+
+    def line(self) -> str:
+        settings = "".join(f", {key}={value}" for key, value in self.settings)
+        return (
+            f"sizing: Lakebase {self.lakebase_min_cu:g}:{self.lakebase_max_cu:g} CU "
+            f"({lakebase_connections(self.lakebase_min_cu, self.lakebase_max_cu)} connections), "
+            f"app {self.app_size or 'MEDIUM (the default)'} x {self.instances()} "
+            f"({self.connections()} connections at most){settings}"
+        )
+
+
+def parse_sizing(
+    lakebase_cu: str | None, app_size: str | None, app_instances: int | None, app_settings: Sequence[str]
+) -> Sizing:
+    """The command line's sizing: ``--lakebase-cu LOW:HIGH`` (or one size), ``--app-setting NAME=VALUE`` each."""
+    low = high = 1.0
+    if lakebase_cu is not None:
+        parts = lakebase_cu.split(":")
+        try:
+            low, high = (float(parts[0]), float(parts[-1])) if len(parts) <= 2 else (0.0, -1.0)
+        except ValueError:
+            raise ValueError(f"--lakebase-cu is LOW:HIGH in CU, such as 2:8, not {lakebase_cu!r}") from None
+    settings: list[tuple[str, str]] = []
+    for given in app_settings:
+        key, sep, value = given.partition("=")
+        if not sep:
+            raise ValueError(f"--app-setting is NAME=VALUE, not {given!r}")
+        settings.append((key.strip(), value.strip()))
+    return Sizing(low, high, app_size.upper() if app_size else None, app_instances, tuple(settings))
 
 
 @dataclass(frozen=True)
@@ -164,18 +285,20 @@ def _project_exists(w: Any, names: Names) -> bool:
     return project.delete_time is None
 
 
-def plan(w: Any, names: Names) -> int:
+def plan(w: Any, names: Names, sizing: Sizing | None = None) -> int:
     for item in inventory(w, names):
         print(item.line(), flush=True)
+    print((sizing or Sizing()).line(), flush=True)
     return 0
 
 
 # ---------------------------------------------------------------------------------------------- apply
 
 
-def _ensure_project(w: Any, names: Names) -> tuple[str, str, str, str]:
+def _ensure_project(w: Any, names: Names, sizing: Sizing) -> tuple[str, str, str, str]:
     """The install's Lakebase project, created with its default branch, endpoint and database; its endpoint suspends
-    when idle. Returns the branch, the endpoint's name and host, and the database's resource name."""
+    when idle and autoscales in the sizing's range. Returns the branch, the endpoint's name and host, and the
+    database's resource name."""
     from databricks.sdk.service.postgres import Project, ProjectDefaultEndpointSettings, ProjectSpec
     from google.protobuf.duration_pb2 import Duration  # type: ignore[import-untyped]  # the SDK's own duration type
 
@@ -185,8 +308,8 @@ def _ensure_project(w: Any, names: Names) -> tuple[str, str, str, str]:
             display_name=f"month-close-tool {names.install}",
             pg_version=PG_VERSION,
             default_endpoint_settings=ProjectDefaultEndpointSettings(
-                autoscaling_limit_min_cu=1.0,
-                autoscaling_limit_max_cu=1.0,
+                autoscaling_limit_min_cu=sizing.lakebase_min_cu,
+                autoscaling_limit_max_cu=sizing.lakebase_max_cu,
                 suspend_timeout_duration=Duration(seconds=SUSPEND_AFTER_S),
             ),
             history_retention_duration=Duration(seconds=HISTORY_S),
@@ -194,7 +317,27 @@ def _ensure_project(w: Any, names: Names) -> tuple[str, str, str, str]:
         w.postgres.create_project(Project(spec=spec), names.project).wait()
     found = dev._lakebase(w, names.project)
     ensure_backups(w, f"projects/{names.project}", found[0])
+    ensure_lakebase_range(w, found[1], sizing)
     return found
+
+
+def ensure_lakebase_range(w: Any, endpoint: str, sizing: Sizing) -> bool:
+    """Stage 12a: the read-write endpoint autoscales in the sizing's range; an install made with another range is
+    brought to it. True when it changed."""
+    from databricks.sdk.common.types.fieldmask import FieldMask
+    from databricks.sdk.service.postgres import Endpoint, EndpointSpec, EndpointType
+
+    status = w.postgres.get_endpoint(endpoint).status
+    wanted = (sizing.lakebase_min_cu, sizing.lakebase_max_cu)
+    if status is not None and (status.autoscaling_limit_min_cu, status.autoscaling_limit_max_cu) == wanted:
+        return False
+    print(f"Lakebase autoscales from {wanted[0]:g} to {wanted[1]:g} CU...", flush=True)
+    spec = EndpointSpec(  # the mask updates the range alone
+        EndpointType.ENDPOINT_TYPE_READ_WRITE, autoscaling_limit_min_cu=wanted[0], autoscaling_limit_max_cu=wanted[1]
+    )
+    mask = FieldMask(field_mask=["spec.autoscaling_limit_min_cu", "spec.autoscaling_limit_max_cu"])  # type: ignore[no-untyped-call]
+    w.postgres.update_endpoint(endpoint, Endpoint(name=endpoint, spec=spec), update_mask=mask).wait()
+    return True
 
 
 BACKUPS_PREFIX: Final = "CLOSE_BACKUPS "
@@ -391,9 +534,10 @@ def _ensure_jobs_identity(w: Any, names: Names, branch: str, user_name: str) -> 
     return principal
 
 
-def apply(w: Any, names: Names, *, sample_data: bool = False, keep_running: bool = False) -> int:
+def apply(
+    w: Any, names: Names, *, sample_data: bool = False, keep_running: bool = False, sizing: Sizing | None = None
+) -> int:
     """Create what the install lacks and bring the rest up to date (see the module notes)."""
-    from databricks.sdk.service.apps import App, AppResource, AppResourceJob, AppResourceJobJobPermission
     from databricks.sdk.service.catalog import VolumeType
 
     me = w.current_user.me()
@@ -403,7 +547,9 @@ def apply(w: Any, names: Names, *, sample_data: bool = False, keep_running: bool
     dev._ensure_catalog(w, names.catalog)
     if ARTIFACTS not in {v.name for v in w.volumes.list(catalog_name=names.catalog, schema_name="ops")}:
         w.volumes.create(catalog_name=names.catalog, schema_name="ops", name=ARTIFACTS, volume_type=VolumeType.MANAGED)
-    branch, endpoint, host, database = _ensure_project(w, names)
+    sizing = sizing or Sizing()
+    print(sizing.line(), flush=True)
+    branch, endpoint, host, database = _ensure_project(w, names, sizing)
     found = w.postgres.get_database(database).status
     if found is None or not found.postgres_database:
         raise SystemExit(f"{database} reports no Postgres database name")
@@ -414,7 +560,7 @@ def apply(w: Any, names: Names, *, sample_data: bool = False, keep_running: bool
         raise SystemExit(f"{names.app} has no service principal yet")
     staged = dev._stage(names.app, env="dev", endpoint=endpoint, admin_email=me.user_name,
                         lake_root=f"uc://{names.catalog}", jobs=dev.APP_JOBS, read_path=True,
-                        jobs_identity=principal)  # fmt: skip
+                        jobs_identity=principal, settings=sizing.settings)  # fmt: skip
     print(f"uploading the app to {folder}...", flush=True)
     dev._upload(w, staged, folder)
     parameters = dev.migrate_parameters(
@@ -449,6 +595,18 @@ def apply(w: Any, names: Names, *, sample_data: bool = False, keep_running: bool
     dev._ensure_cursor_secret(w, names.scope)
     dev._grant_use(w, names.catalog, app.service_principal_client_id)
     dev.grant_history(w, names.catalog, app.service_principal_client_id)
+    _update_app(w, names, app=app, ids=ids, warehouse_id=warehouse.id, sizing=sizing)
+    code = dev._redeploy(w, names.app, folder)
+    if not keep_running:
+        w.apps.stop_and_wait(names.app)
+        print(f"{names.app} stopped again", flush=True)
+    return code
+
+
+def _update_app(w: Any, names: Names, *, app: Any, ids: dict[str, int], warehouse_id: str, sizing: Sizing) -> None:
+    """The app's resources (its database, the jobs it starts and the read path's) and its size."""
+    from databricks.sdk.service.apps import App, AppResource, AppResourceJob, AppResourceJobJobPermission, ComputeSize
+
     resources = [
         *(r for r in app.resources or [] if r.postgres is not None),
         *(
@@ -459,14 +617,22 @@ def apply(w: Any, names: Names, *, sample_data: bool = False, keep_running: bool
             )
             for key in dev.APP_JOBS
         ),
-        *dev.read_path_resources(names.scope, names.catalog, warehouse.id),
+        *dev.read_path_resources(names.scope, names.catalog, warehouse_id),
     ]
-    w.apps.update(names.app, App(name=names.app, description=app.description, resources=resources))
-    code = dev._redeploy(w, names.app, folder)
-    if not keep_running:
-        w.apps.stop_and_wait(names.app)
-        print(f"{names.app} stopped again", flush=True)
-    return code
+    compute = app_compute(app, sizing, ComputeSize)
+    w.apps.update(names.app, App(name=names.app, description=app.description, resources=resources, **compute))
+
+
+def app_compute(app: Any, sizing: Sizing, sizes: Any) -> dict[str, Any]:
+    """The app's size and instance count for its update: the sizing's, or what the app has when the sizing leaves
+    them to the workspace (an update without them could set them back)."""
+    size = sizes(sizing.app_size) if sizing.app_size else app.compute_size
+    if sizing.app_instances is not None:
+        low = high = sizing.app_instances
+    else:
+        low, high = app.compute_min_instances, app.compute_max_instances
+    found = {"compute_size": size, "compute_min_instances": low, "compute_max_instances": high}
+    return {key: value for key, value in found.items() if value is not None}
 
 
 # ---------------------------------------------------------------------------------------------- verify and remove
@@ -570,13 +736,24 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--sample-data", action="store_true", help="apply: write the tiny sample profile (not real)")
     parser.add_argument("--keep-running", action="store_true", help="apply: leave the app running afterwards")
     parser.add_argument("--confirm", default="", help="remove: the install's app name, typed again")
+    sizing = parser.add_argument_group("sizing (plan and apply; Stage 12a)")
+    sizing.add_argument("--lakebase-cu", help="Lakebase's autoscaling range in CU, LOW:HIGH (default 1:1)")
+    sizing.add_argument("--app-size", choices=[s.lower() for s in APP_SIZES], help="the app's compute size")
+    sizing.add_argument("--app-instances", type=int, help=f"how many app instances run, 1 to {MAX_APP_INSTANCES}")
+    sizing.add_argument(
+        "--app-setting", action="append", default=[], metavar="NAME=VALUE", help=f"one of: {', '.join(TUNABLES)}"
+    )
     args = parser.parse_args(argv)
     names = Names(args.install)
+    try:
+        size = parse_sizing(args.lakebase_cu, args.app_size, args.app_instances, args.app_setting)
+    except ValueError as refused:
+        parser.error(str(refused))
     w = WorkspaceClient()
     if args.command == "plan":
-        return plan(w, names)
+        return plan(w, names, size)
     if args.command == "apply":
-        return apply(w, names, sample_data=args.sample_data, keep_running=args.keep_running)
+        return apply(w, names, sample_data=args.sample_data, keep_running=args.keep_running, sizing=size)
     if args.command == "verify":
         return verify(w, names)
     return remove(w, names, confirm=args.confirm)

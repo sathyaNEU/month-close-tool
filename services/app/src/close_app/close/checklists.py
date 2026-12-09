@@ -41,7 +41,7 @@ from close_app.authz import Action
 from close_app.errors import Problem
 from close_app.identity import Principal
 from close_app.journals import periods, store, workflow
-from close_app.journals.tasks import holders, notify
+from close_app.journals.tasks import Holders, Notice, notify_all
 from close_contracts.config.close import CloseChecklist, CloseTask, calendar_window, due_date, topological
 from close_platform.query.calendars import CalendarLookup
 
@@ -521,37 +521,25 @@ def history(tx: Connection, entity_id: str, period: str, task_id: str) -> list[d
 
 def run_reminders(engine: Engine, as_of: datetime | None = None) -> int:
     """Remind whoever each due task waits on, once a day, and tell the controller once a day when it is overdue by
-    the checklist's days. Postgres only, and idempotent: a notification's key holds its day. Returns how many were
-    created."""
-    created = 0
+    the checklist's days. Postgres only, and idempotent: a notification's key holds its day. Each entity's
+    controllers are looked up once, and a tick's notifications are written in one statement (Stage 12a). Returns how
+    many were created."""
     with engine.begin() as tx:
         today = (as_of or workflow.now(tx)).date()
+        controllers, notices = Holders(tx), []
         for t in tx.execute(_DUE, {"today": today}).mappings().all():
             ref = f"{t['entity_id']}:{t['period']}:{t['task_id']}"
+            about = {"entity_id": t["entity_id"], "task_ref": ref}
             waiting_on = t["preparer"] if t["status"] == "open" else t["reviewer"]
             if waiting_on:
                 verb = "prepare" if t["status"] == "open" else "review"
-                created += _notice(
-                    tx,
-                    user_id=waiting_on,
-                    kind="task_due",
-                    key=f"task_due:{ref}:{today}",
-                    t=t,
-                    message=f"{t['name']}: due {t['due_on']}, {verb} it",
-                )
-            if (today - t["due_on"]).days >= t["escalate_after_days"]:
-                for controller in sorted(holders(tx, t["entity_id"], Action.PERIOD_MANAGE)):
-                    message = f"{t['name']} is {(today - t['due_on']).days} days overdue ({t['status']})"
-                    key = f"task_escalation:{ref}:{controller}:{today}"
-                    created += _notice(tx, user_id=controller, kind="task_escalation", key=key, t=t, message=message)
-    return created
-
-
-def _notice(tx: Connection, *, user_id: str, kind: str, key: str, t: RowMapping, message: str) -> int:
-    inserted = notify(tx, user_id=user_id, kind=kind, key=key, entity_id=t["entity_id"], message=message)
-    if inserted:
-        tx.execute(
-            text("UPDATE notifications SET task_ref = :r WHERE dedup_key = :k"),
-            {"r": f"{t['entity_id']}:{t['period']}:{t['task_id']}", "k": key},
-        )
-    return int(inserted)
+                message = f"{t['name']}: due {t['due_on']}, {verb} it"
+                notices.append(Notice(waiting_on, "task_due", f"task_due:{ref}:{today}", message=message, **about))
+            late = (today - t["due_on"]).days
+            if late >= t["escalate_after_days"]:
+                message = f"{t['name']} is {late} days overdue ({t['status']})"
+                notices += [
+                    Notice(user, "task_escalation", f"task_escalation:{ref}:{user}:{today}", message=message, **about)
+                    for user in sorted(controllers(t["entity_id"], Action.PERIOD_MANAGE))
+                ]
+        return notify_all(tx, notices)

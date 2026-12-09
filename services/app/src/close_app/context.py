@@ -15,7 +15,7 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.core import Config
 from sqlalchemy import Engine, text
 
-from close_app import idempotency, pii
+from close_app import housekeeping, idempotency, pii
 from close_app.close import checklists as close_checklists
 from close_app.close import supporting as close_supporting
 from close_app.journals import posting as journal_posting
@@ -47,7 +47,7 @@ from close_platform.query.writers import DataFrameHistory, HistoryReader
 from close_platform.runs import Attempt, Run
 from close_platform.scheduler import PeriodicTask, Scheduler
 
-SCHEMA_HEAD = "0014"  # must equal the Alembic head; asserted by tests/test_migrations.py
+SCHEMA_HEAD = "0017"  # must equal the Alembic head; asserted by tests/test_migrations.py
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 CREDENTIAL_REFRESH_S: Final = 60  # each instance checks its Lakebase token this often; it renews 10 min before expiry
 
@@ -191,6 +191,10 @@ class AppContext:
                 ),
                 PeriodicTask("journal-reminders", journal_every, lambda: journal_tasks.run_reminders(self.engine)),
                 PeriodicTask("idempotency-purge", timedelta(hours=1), lambda: idempotency.purge_expired(self.engine)),
+                PeriodicTask("outbox-purge", timedelta(hours=1), lambda: housekeeping.purge_outbox(self.engine)),
+                PeriodicTask(
+                    "notifications-purge", timedelta(days=1), lambda: housekeeping.purge_notifications(self.engine)
+                ),
                 PeriodicTask("close-reminders", journal_every, lambda: close_checklists.run_reminders(self.engine)),
                 PeriodicTask(
                     "posting-reconcile",
@@ -250,7 +254,10 @@ def read_path(settings: Settings) -> ReadPath:
     if settings.spark_remote is None or settings.cursor_secret is None:
         raise ValueError("the read path needs CLOSE_SPARK_REMOTE and CLOSE_CURSOR_SECRET")
     sessions = ConnectSessions(
-        settings.spark_remote, concurrency=settings.query_concurrency, timeout_s=float(settings.query_timeout_s)
+        settings.spark_remote,
+        concurrency=settings.query_concurrency,
+        timeout_s=float(settings.query_timeout_s),
+        acquire_timeout_s=settings.query_slot_wait_s,
     )
     resolver = PathTableResolver(lake_root=settings.lake_root)
     backend = DataFrameBackend(sessions.run, resolver)
@@ -279,11 +286,19 @@ def warehouse_read_path(settings: Settings) -> ReadPath:
 
     if settings.sql_warehouse_id is None or settings.cursor_secret is None:
         raise ValueError("the warehouse read path needs CLOSE_SQL_WAREHOUSE_ID and CLOSE_CURSOR_SECRET")
+
+    def client() -> WorkspaceClient:  # built on first use, with the app's own credentials
+        # Stage 12a: the SDK retries a throttled warehouse for 300 s by default, holding the slot and the thread; a
+        # query's retries end with its timeout instead.
+        budget = settings.query_timeout_s
+        return WorkspaceClient(config=Config(retry_timeout_seconds=budget, http_timeout_seconds=budget))
+
     warehouse = Warehouse(
-        WorkspaceClient,  # built on first use, with the app's own credentials
+        client,
         settings.sql_warehouse_id,
         concurrency=settings.query_concurrency,
         timeout_s=float(settings.query_timeout_s),
+        slot_wait_s=settings.query_slot_wait_s,
     )
     resolver = resolver_for(settings.lake_root)
     engine = QueryEngine(
@@ -317,7 +332,12 @@ def build_context(
     credentials = None
     if engine is None:
         credentials = credential_provider()
-        engine = make_engine(credentials)
+        engine = make_engine(
+            credentials,
+            pool_size=settings.db_pool_size,
+            max_overflow=settings.db_max_overflow,
+            pool_timeout_s=settings.db_pool_wait_s,
+        )
     readiness: list[tuple[str, ReadinessCheck]] = []
     job_ids = configured_jobs(settings)
     if compute is None:

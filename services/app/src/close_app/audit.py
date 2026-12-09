@@ -13,6 +13,11 @@
   audited changes run in a transaction.
 - **The record.** A transaction's events are stamped with one ``clock_timestamp()``, read after the lock. Each
   hash is SHA-256 of the previous hash and the RFC 8785 JSON of the record, with the timestamp in one UTC format.
+- **One statement under the lock** (Stage 12a, migration 0017). ``audit_append`` takes the head, stamps, hashes with
+  Postgres's own SHA-256, inserts and moves the head, so the lock all commits share is held for that statement and
+  the commit. The app sends each record's RFC 8785 JSON in three :func:`pieces` around the time and the position,
+  which only the head gives; the verifier below recomputes every hash in Python. The function runs as its owner,
+  and the app may not insert events or move the head itself.
 - **Payloads** are limited to what survives ``jsonb`` unchanged (strings without NUL, JSON-safe integers,
   booleans, null, lists and string-keyed objects), so the verifier re-derives each hash from what Postgres
   returns.
@@ -124,11 +129,7 @@ class _Buffer:
 
 _BUFFERS: weakref.WeakKeyDictionary[Connection, _Buffer] = weakref.WeakKeyDictionary()
 _BUFFERS_LOCK: Final = threading.Lock()
-_INSERT: Final = text(
-    "INSERT INTO audit_events (seq, recorded_at, actor, action, outcome, entity_ids, target, request_id, payload, "
-    "prev_hash, hash) VALUES (:seq, :at, :actor, :action, :outcome, :entities, :target, :rid, CAST(:payload AS jsonb), "
-    ":prev, :hash)"
-)
+_APPEND: Final = text("SELECT audit_append(CAST(:events AS jsonb))")
 
 
 def _buffer(conn: Connection) -> _Buffer:
@@ -157,33 +158,42 @@ def append(tx: Connection, event: Event, request_id: str | None = None) -> None:
     _buffer(tx).events.append(_Pending(event, request_id, payload))
 
 
+def pieces(event: Event, request_id: str | None, payload: Any) -> tuple[str, str, str]:
+    """The record's RFC 8785 JSON in three pieces around its time and its position, which only the chain's head
+    gives: the record is ``before_time + stamp + before_seq + seq + after_seq``. RFC 8785 sorts the record's members
+    as action, actor, entity_ids, outcome, payload, recorded_at, request_id, seq, target."""
+
+    def j(value: Any) -> str:
+        return canonical_json(value).decode()
+
+    return (
+        f'{{"action":{j(event.action)},"actor":{j(event.actor)},"entity_ids":{j(sorted(event.entity_ids))},'
+        f'"outcome":{j(event.outcome)},"payload":{j(payload)},"recorded_at":"',
+        f'","request_id":{j(request_id)},"seq":',
+        f',"target":{j(event.target)}}}',
+    )
+
+
 def _write(tx: Connection, pending: list[_Pending]) -> None:
-    """Append ``pending`` to the chain, in order, under one lock of the head."""
-    head = tx.execute(text("SELECT last_seq, last_hash FROM audit_chain_head WHERE id = 1 FOR UPDATE")).one()
-    at = tx.execute(text("SELECT clock_timestamp()")).scalar_one()
-    seq, prev = int(head.last_seq), bytes(head.last_hash)
-    rows = []
+    """Append ``pending`` to the chain, in order, in one statement: the function takes the head's lock."""
+    events = []
     for p in pending:
-        seq += 1
-        digest = record_hash(prev, _record(seq, at, p.event, p.request_id, p.payload))
-        rows.append(
+        before_time, before_seq, after_seq = pieces(p.event, p.request_id, p.payload)
+        events.append(
             {
-                "seq": seq,
-                "at": at,
                 "actor": p.event.actor,
                 "action": p.event.action,
                 "outcome": p.event.outcome,
-                "entities": sorted(p.event.entity_ids),
+                "entity_ids": sorted(p.event.entity_ids),
                 "target": p.event.target,
-                "rid": p.request_id,
-                "payload": json.dumps(p.payload, ensure_ascii=False),
-                "prev": prev,
-                "hash": digest,
+                "request_id": p.request_id,
+                "payload": p.payload,
+                "before_time": before_time,
+                "before_seq": before_seq,
+                "after_seq": after_seq,
             }
         )
-        prev = digest
-    tx.execute(_INSERT, rows)
-    tx.execute(text("UPDATE audit_chain_head SET last_seq = :s, last_hash = :h WHERE id = 1"), {"s": seq, "h": prev})
+    tx.execute(_APPEND, {"events": json.dumps(events, ensure_ascii=False)})
 
 
 # Listeners on every engine (the Engine class), so no engine and no transaction can commit without writing its

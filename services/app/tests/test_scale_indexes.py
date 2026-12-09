@@ -1,0 +1,153 @@
+"""Every hot query has an index it can use (Stage 12a, migration 0015).
+
+The planner is asked for each query's plan with sequential scans priced out of reach (``enable_seqscan = off``), on
+the test database. If an index can serve the query, the plan uses it; a query no index serves still scans, and the
+test names it. This holds the indexes to the queries as both change, whatever the tables' sizes in a test.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import date
+from typing import Any
+
+import pytest
+from sqlalchemy import Engine, TextClause, text
+
+from close_app import pii
+from close_app.close import checklists, supporting
+from close_app.journals import posting, tasks
+from close_app.journals.delegations import _MINE
+from close_app.journals.workflow import _DELEGATORS
+
+pytestmark = pytest.mark.pg
+
+U, E, B = "1001", "US01", str(uuid.uuid4())
+
+QUERIES: list[tuple[str, TextClause | str, dict[str, Any]]] = [
+    (
+        "journals_by_entity_number",
+        "SELECT journal_id FROM journals j WHERE j.entity_id = ANY (CAST(:e AS text[])) "
+        "AND j.entity_id >= :ce AND (j.entity_id > :ce OR j.number < :cn) ORDER BY j.entity_id, j.number DESC LIMIT 50",
+        {"e": [E, "EU01"], "ce": E, "cn": 100},
+    ),
+    ("journals_waiting", tasks._WAITING_JOURNALS, {"since": "2026-12-08"}),
+    ("journal_batches_waiting", tasks._WAITING_BATCHES, {"since": "2026-12-08"}),
+    (
+        "journal_batches_by_entity",
+        "SELECT batch_id FROM journal_batches b WHERE b.entity_id = :e ORDER BY b.created_at DESC, b.batch_id DESC "
+        "LIMIT 50",
+        {"e": E},
+    ),
+    ("journal_approvals_by_batch", tasks._BATCH_APPROVED_BY, {"b": [B]}),
+    ("journals_by_batch", tasks._BATCH_PREPARERS, {"b": [B]}),
+    ("journal_approvals_pkey", tasks._APPROVED_BY, {"ids": [B], "subs": [1]}),
+    ("journals_once_per_recurring_period", tasks._MISSING, {"ids": ["r1"], "periods": ["2026-09"], "entities": [E]}),
+    ("attachments_by_journal", "SELECT attachment_id FROM attachments WHERE journal_id = :j", {"j": B}),
+    ("delegations_by_delegator", _MINE, {"u": U}),
+    ("delegations_by_delegate", _DELEGATORS, {"u": U, "e": E, "d": date(2026, 12, 9)}),
+    (
+        "notifications_inbox",
+        "SELECT * FROM notifications WHERE user_id = :u "
+        "ORDER BY read_at IS NOT NULL, created_at DESC, notification_id LIMIT 200",
+        {"u": U},
+    ),
+    ("audit_events_by_actor", "SELECT seq FROM audit_events WHERE actor = :a ORDER BY seq LIMIT 100", {"a": U}),
+    ("audit_events_by_action", "SELECT seq FROM audit_events WHERE action = :a ORDER BY seq LIMIT 100", {"a": "x"}),
+    (
+        "audit_events_entities",
+        "SELECT seq FROM audit_events WHERE entity_ids @> ARRAY[CAST(:e AS text)] AND recorded_at >= :since "
+        "AND recorded_at <= :until ORDER BY seq",
+        {"e": E, "since": "2026-09-01", "until": "2026-10-01"},
+    ),
+    ("close_tasks_due", checklists._DUE, {"today": date(2026, 12, 9)}),
+    ("posting_runs_posting", posting._FINISHED, {}),
+    ("supporting_runs_running", supporting._FINISHED, {}),
+    ("pii_erasures_running", pii._FINISHED, {}),
+    (
+        "run_attempts_to_observe",
+        "SELECT run_id FROM run_attempts WHERE state IN ('submitted', 'running') AND external_run_id IS NOT NULL "
+        "ORDER BY first_submitted_at, run_id, attempt LIMIT 100",
+        {},
+    ),
+    (
+        "run_attempts_quarantined",
+        "SELECT run_id FROM run_attempts a WHERE a.state = 'terminated' AND a.quarantine_until IS NOT NULL "
+        "AND a.quarantine_until <= now()",
+        {},
+    ),
+    (
+        "outbox_undelivered",
+        "SELECT 1 FROM outbox e WHERE e.aggregate_id = :a AND e.id < :i AND e.delivered_at IS NULL",
+        {"a": "run:x", "i": 10},
+    ),
+    ("idempotency_keys_expiry", "SELECT key FROM idempotency_keys WHERE expires_at < now() LIMIT 10000", {}),
+]
+
+
+def _indexes_used(plan: Any) -> set[str]:
+    found: set[str] = set()
+    if isinstance(plan, dict):
+        if "Index Name" in plan:
+            found.add(str(plan["Index Name"]))
+        for value in plan.values():
+            found |= _indexes_used(value)
+    elif isinstance(plan, list):
+        for value in plan:
+            found |= _indexes_used(value)
+    return found
+
+
+# Where the planner may rightly prefer another index: the close reminders start from the open periods, whose tasks
+# the unique (entity, period, position) index finds, so closed periods' tasks are never read either way.
+ALSO: dict[str, set[str]] = {
+    "close_tasks_due": {"close_tasks_entity_id_period_position_key"},
+    "journal_approvals_pkey": {"journal_approvals_journal_id_submission_approver_key"},  # both lead with the pair
+}
+
+
+def _seq_scans(plan: Any) -> set[str]:
+    found: set[str] = set()
+    if isinstance(plan, dict):
+        if plan.get("Node Type") == "Seq Scan":
+            found.add(str(plan.get("Relation Name")))
+        for value in plan.values():
+            found |= _seq_scans(value)
+    elif isinstance(plan, list):
+        for value in plan:
+            found |= _seq_scans(value)
+    return found
+
+
+@pytest.mark.parametrize(("index", "query", "params"), QUERIES, ids=[q[0] for q in QUERIES])
+def test_the_planner_can_serve_each_hot_query_from_an_index(
+    engine: Engine, index: str, query: TextClause | str, params: dict[str, Any]
+) -> None:
+    sql = query.text if isinstance(query, TextClause) else query
+    with engine.begin() as tx:
+        tx.execute(text("SET LOCAL enable_seqscan = off"))
+        (plan,) = tx.execute(text(f"EXPLAIN (FORMAT JSON) {sql}"), params).scalar_one()
+    assert not _seq_scans(plan), json.dumps(plan)[:1500]  # no table is read whole
+    assert ({index} | ALSO.get(index, set())) & _indexes_used(plan), json.dumps(plan)[:1500]
+
+
+def test_who_holds_a_role_in_an_entity_reads_that_entitys_assignments_only(admin_engine: Engine) -> None:
+    """On an empty table any index looks free, so this one is judged at volume: 20,000 assignments in 100 entities,
+    analysed in a transaction that is rolled back."""
+    seed = text(
+        "INSERT INTO role_assignments (assignment_id, user_id, role, scope, granted_by) "
+        "SELECT gen_random_uuid(), 'load-' || n, "
+        "(ARRAY['journal_preparer', 'journal_approver_l1', 'controller', 'auditor'])[1 + n % 4], "
+        "'E' || lpad((n % 100)::text, 3, '0'), 'seed' FROM generate_series(1, 20000) AS n"
+    )
+    with admin_engine.connect() as conn, conn.begin() as tx:
+        conn.execute(seed)
+        conn.execute(text("ANALYZE role_assignments"))
+        conn.execute(text("SET LOCAL enable_seqscan = off"))
+        (plan,) = conn.execute(
+            text(f"EXPLAIN (FORMAT JSON) {tasks._HOLDERS.text}"), {"roles": ["journal_approver_l1"], "e": "E007"}
+        ).scalar_one()
+        tx.rollback()
+    assert not _seq_scans(plan), json.dumps(plan)[:1500]
+    assert "role_assignments_holders" in _indexes_used(plan), json.dumps(plan)[:1500]

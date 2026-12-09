@@ -24,7 +24,7 @@ from journalkit import (
     open_period,
     set_up,
 )
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
 
 from close_app.api_models import RecurringSchedule
 from close_app.journals import tasks, workflow
@@ -114,13 +114,16 @@ def test_reminders_and_escalation(client: TestClient, engine: Engine) -> None:
     assert tasks.run_reminders(engine, as_of=since + timedelta(hours=25)) == len(level_1)
     assert tasks.run_reminders(engine, as_of=since + timedelta(hours=25)) == 0
     assert {u for u, _ in notes(engine, "reminder")} == level_1
-    # At 73 hours: reminders 2 and 3 are due, and the third escalates (after two reminders).
+    # At 73 hours: reminders 2 and 3 are due, and the third escalates (after two reminders). Stage 12a: only the
+    # latest is written: a tick that comes late (the scheduler was away) sends one reminder, not a burst of them.
     written = tasks.run_reminders(engine, as_of=since + timedelta(hours=73))
     escalated = {u for u, _ in notes(engine, "escalation")}
     assert escalated == {APPROVER_2, APPROVER_3, CONTROLLER}  # the next level's approvers and the controller
-    assert written == 2 * len(level_1) + len(escalated)
+    assert written == len(level_1) + len(escalated)
+    assert {key.split(":")[5] for _, key in notes(engine, "reminder")} == {"1", "3"}
+    assert tasks.run_reminders(engine, as_of=since + timedelta(hours=74)) == 0
     mine = client.get("/api/v1/notifications", headers=h(APPROVER_1)).json()["items"]
-    assert [n["kind"] for n in mine] == ["reminder"] * 3
+    assert [n["kind"] for n in mine] == ["reminder"] * 2
     read = client.post(f"/api/v1/notifications/{mine[0]['notification_id']}:read", headers=h(APPROVER_1))
     assert read.status_code == 200
     assert read.json()["read_at"] is not None
@@ -128,6 +131,37 @@ def test_reminders_and_escalation(client: TestClient, engine: Engine) -> None:
     assert stranger.status_code == 404  # someone else's notification
     moved(client, waiting, "approve", APPROVER_1)
     assert tasks.run_reminders(engine, as_of=since + timedelta(hours=200)) == 0  # nothing waits any more
+
+
+def _statements(engine: Engine, at: datetime) -> tuple[int, int]:
+    """The statements one reminders tick runs, and the notifications it writes."""
+    ran: list[str] = []
+
+    def count(*args: Any) -> None:
+        ran.append(args[2])
+
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        written = tasks.run_reminders(engine, as_of=at)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    return len(ran), written
+
+
+def test_a_ticks_statements_do_not_grow_with_what_waits(client: TestClient, engine: Engine) -> None:
+    """Stage 12a: approvers are looked up once per entity and a tick's notifications are written in one statement,
+    so five waiting journals take the statements one does; only the rows grow."""
+    set_up(engine)
+    open_period(engine)
+    level_1 = 3  # APPROVER_1, APPROVER_2 and APPROVER_3 may approve level 1
+    first = _submitted_at(engine, moved(client, create(client), "submit", PREPARER))
+    one, written = _statements(engine, first + timedelta(hours=25))
+    assert written == level_1
+    waiting = [_submitted_at(engine, moved(client, create(client), "submit", PREPARER)) for _ in range(4)]
+    five, written = _statements(engine, max(waiting) + timedelta(hours=25))
+    assert (five, written) == (one, 4 * level_1)  # the first journal's reminder was written the tick before
+    again, written = _statements(engine, max(waiting) + timedelta(hours=26))
+    assert (again, written) == (one, 0)
 
 
 def test_a_waiting_batch_is_reminded_too(client: TestClient, engine: Engine) -> None:

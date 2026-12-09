@@ -25,7 +25,7 @@ import threading
 import zipfile
 from typing import Final
 
-from close_app.errors import Problem
+from close_app.errors import Problem, busy
 
 MAX_ENTRIES: Final = 200
 MAX_UNCOMPRESSED: Final = 50 * 1024 * 1024
@@ -72,7 +72,7 @@ def to_csv(data: bytes) -> bytes:
     another workbook holds the parsing slot for too long."""
     check_zip(data)
     if not _SLOTS.acquire(timeout=SLOT_WAIT_S):
-        raise Problem(503, "Another workbook is being read", "retry shortly")
+        raise busy("Another workbook is being read")
     try:
         done = subprocess.run(
             [sys.executable, "-I", "-m", "close_app.journals.xlsx_child"],  # isolated, and nothing of the app

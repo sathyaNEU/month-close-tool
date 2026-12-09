@@ -139,6 +139,7 @@ class Warehouse:
         *,
         concurrency: int = 4,
         timeout_s: float = 30.0,
+        slot_wait_s: float | None = None,
     ) -> None:
         if not warehouse_id or not warehouse_id.isalnum():
             raise ValueError("a SQL warehouse id is letters and digits")
@@ -147,6 +148,7 @@ class Warehouse:
         self._lock = threading.Lock()
         self.warehouse_id = warehouse_id
         self._slots = threading.BoundedSemaphore(concurrency)
+        self._slot_wait_s = timeout_s if slot_wait_s is None else slot_wait_s  # Stage 12a: a short wait, then busy
         self._timeout_s = timeout_s
 
     @property
@@ -169,7 +171,7 @@ class Warehouse:
     ) -> list[dict[str, Any]]:
         """Run one statement and return its rows, typed. ``keep`` names the only columns to read (DESCRIBE HISTORY
         has map columns this module doesn't convert), and ``structs`` the STRUCT columns read as dicts."""
-        if not self._slots.acquire(timeout=self._timeout_s):
+        if not self._slots.acquire(timeout=self._slot_wait_s):
             raise QueryBusyError("every SQL warehouse slot is taken")
         try:
             return self._run(text, params, keep, structs)

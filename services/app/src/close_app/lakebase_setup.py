@@ -81,7 +81,12 @@ CHECKS: Final[Mapping[str, tuple[str, object]]] = {
     "app role is a member of close_app": ("SELECT pg_has_role(:r, 'close_app', 'MEMBER')", True),
     "app role is not a member of close_migrator": ("SELECT pg_has_role(:r, 'close_migrator', 'MEMBER')", False),
     "app role can't create objects in close": ("SELECT has_schema_privilege(:r, 'close', 'CREATE')", False),
-    "app role can append to the audit log": ("SELECT has_table_privilege(:r, 'close.audit_events', 'INSERT')", True),
+    "app role appends to the audit log only through audit_append": (  # Stage 12a (migration 0017)
+        "SELECT has_function_privilege(:r, 'close.audit_append(jsonb)', 'EXECUTE') "
+        "AND NOT has_table_privilege(:r, 'close.audit_events', 'INSERT') "
+        "AND NOT has_table_privilege(:r, 'close.audit_chain_head', 'UPDATE')",
+        True,
+    ),
     "app role can't update or delete audit events": (
         "SELECT has_table_privilege(:r, 'close.audit_events', 'UPDATE') "
         "OR has_table_privilege(:r, 'close.audit_events', 'DELETE')",

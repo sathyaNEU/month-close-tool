@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from close_app.context import AppContext
-from close_app.errors import Problem
+from close_app.errors import Problem, busy
 from close_app.identity import Principal
 from close_contracts.query import QueryError, QuerySpec
 from close_contracts.query_cursor import CursorError
@@ -26,6 +26,6 @@ def run_query(
     except QueryError as exc:
         raise Problem(400, "Invalid query", str(exc)) from None
     except QueryBusyError:
-        raise Problem(503, "The read path is busy", "retry shortly") from None
+        raise busy("The read path is busy") from None
     except QueryTimeoutError:
         raise Problem(504, "The query timed out") from None

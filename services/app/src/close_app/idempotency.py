@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
 
+from close_app import housekeeping
 from close_app.errors import RETRY_AFTER_S, Problem
 
 
@@ -177,8 +178,12 @@ _PURGE: Final = text(
 PURGE_BATCH: Final = 10_000
 
 
-def purge_expired(engine: Engine, batch: int = PURGE_BATCH) -> int:
-    """Delete the stored responses whose 24 hours are up, a batch at a time (Stage 11b): the table never grows without
-    end. A key is replayed only while it lasts, so nothing a client may still ask for is lost. Returns how many."""
-    with engine.begin() as tx:
-        return int(tx.execute(_PURGE, {"n": batch}).rowcount)
+def purge_expired(engine: Engine, batch: int = PURGE_BATCH, budget_s: float = housekeeping.BUDGET_S) -> int:
+    """Delete the stored responses whose 24 hours are up (Stage 11b): the table never grows without end. A key is
+    replayed only while it lasts, so nothing a client may still ask for is lost. Stage 12a: batch after batch until
+    done, or until ``budget_s`` is spent. Returns how many."""
+
+    def expired(tx: Connection, n: int) -> int:
+        return int(tx.execute(_PURGE, {"n": n}).rowcount)
+
+    return housekeeping.in_batches(engine, expired, batch=batch, budget_s=budget_s)

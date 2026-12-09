@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     writes_per_second: float = 20.0
     query_timeout_s: int = 30
     query_concurrency: int = 4
+    # Stage 12a: each instance's capacity, and how long a request waits for it before a 503 with Retry-After.
+    db_pool_size: int = 10
+    db_max_overflow: int = 10
+    db_pool_wait_s: float = 2.0
+    query_slot_wait_s: float = 2.0
+    worker_threads: int = 40  # the request handlers' thread pool (AnyIO's default is 40)
 
     @model_validator(mode="after")
     def _local_only_on_a_workstation(self) -> Settings:

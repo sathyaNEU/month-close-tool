@@ -22,6 +22,7 @@ import threading
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -394,6 +395,10 @@ def test_an_auto_approved_recurring_journal_converts_when_its_rate_is_published(
         note = conn.execute(text("SELECT message FROM notifications WHERE kind = 'recurring_skipped'")).scalar_one()
     assert "no daily_spot EUR->USD on 2026-09-20 rate has been published yet" in note
     assert journal_tasks.run_recurring(engine, as_of=at, rates=rates) == 1
+    asked: list[object] = []
+    counting = SimpleNamespace(rates=lambda keys: asked.append(keys) or rates.rates(keys))
+    assert journal_tasks.run_recurring(engine, as_of=at, rates=counting) == 0  # type: ignore[arg-type]
+    assert asked == []  # Stage 12a: a period whose journal is made costs no rate lookup (a read-path query) again
     items = client.get("/api/v1/journals?entity_id=US01", headers=h(PREPARER)).json()["items"]
     created = get(client, next(j for j in items if j["recurring_id"] == "test_fx_fee"))
     assert (created["status"], created["currency"], created["functional_debit_minor"]) == ("approved", "EUR", 1_085)

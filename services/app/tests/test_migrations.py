@@ -79,7 +79,10 @@ def test_up_down_up_is_clean_and_keeps_the_privilege_rules(engine: Engine, admin
         "UPDATE audit_events SET actor = 'x'",  # ...the audit log is append-only
         "DELETE FROM audit_events",
         "TRUNCATE audit_events",
-        "DELETE FROM audit_chain_head",  # ...its head can only move forward through an update
+        "DELETE FROM audit_chain_head",  # ...its head moves only through audit_append (Stage 12a)
+        "UPDATE audit_chain_head SET last_seq = last_seq",
+        "INSERT INTO audit_events (seq, recorded_at, actor, action, outcome, prev_hash, hash) "
+        "VALUES (1, now(), 'x', 'x', 'ok', '\\x00', '\\x00')",
         "INSERT INTO audit_chain_head VALUES (2, 0, decode(repeat('00', 32), 'hex'))",
         "DELETE FROM role_assignments",  # ...assignments are revoked, never deleted
         "DELETE FROM config_versions",  # ...configuration versions are never deleted

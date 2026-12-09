@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -232,6 +233,27 @@ def test_statements_beyond_the_concurrency_wait_for_a_slot_then_are_busy() -> No
     release.set()
     first.join(5)
     assert shared.rows("SELECT 3", {}) == []  # the slot is free again
+
+
+def test_a_busy_warehouse_answers_after_its_slot_wait_not_the_statements_timeout() -> None:
+    """Stage 12a: a statement may run 30 s, but a caller waits only a moment for a slot, then hears it is busy."""
+    entered, release = threading.Event(), threading.Event()
+
+    def slow() -> StatementResponse:
+        entered.set()
+        release.wait(5)
+        return answer([])
+
+    shared = warehouse(FakeStatements(slow), concurrency=1, timeout_s=30.0, slot_wait_s=0.1)
+    first = threading.Thread(target=shared.rows, args=("SELECT 1", {}))
+    first.start()
+    assert entered.wait(5)
+    started = time.monotonic()
+    with pytest.raises(QueryBusyError):
+        shared.rows("SELECT 2", {})
+    assert time.monotonic() - started < 2
+    release.set()
+    first.join(5)
 
 
 # ---------------------------------------------------------------------------------------------- versions and lookups

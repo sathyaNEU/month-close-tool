@@ -20,7 +20,7 @@ from close_app import audit, idempotency
 from close_app.api_models import WhoAmI, described
 from close_app.authz import Action, access, holds
 from close_app.context import AppContext
-from close_app.errors import Problem
+from close_app.errors import Problem, busy
 from close_app.guard import Caller, require_anywhere
 from close_app.identity import Principal
 from close_app.logs import request_id_var
@@ -131,7 +131,7 @@ def run_query(ctx: AppContext, spec: QuerySpec, principal: Principal, cursor: st
     except QueryError as exc:
         raise Problem(400, "Invalid query", str(exc)) from None
     except QueryBusyError:
-        raise Problem(503, "The read path is busy", "retry shortly") from None
+        raise busy("The read path is busy") from None
     except QueryTimeoutError:
         raise Problem(504, "The query timed out") from None
 

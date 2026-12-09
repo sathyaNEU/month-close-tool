@@ -17,7 +17,7 @@ from typing import Final
 from sqlalchemy import Connection, text
 
 from close_app.context import AppContext
-from close_app.errors import Problem
+from close_app.errors import Problem, busy
 from close_platform.query import QueryBusyError, QueryTimeoutError, writers
 from close_platform.query.writers import WriterCheck
 
@@ -48,6 +48,6 @@ def run(ctx: AppContext, since: datetime) -> WriterCheck:
     try:
         return writers.check(ctx.history, since=since, until=datetime.now(tz=UTC), identity=ctx.settings.jobs_identity)
     except QueryBusyError:  # busy, or unreachable (QueryUnavailableError)
-        raise Problem(503, "The read path is busy", "retry shortly") from None
+        raise busy("The read path is busy") from None
     except QueryTimeoutError:
         raise Problem(504, "Reading the engine's history timed out") from None

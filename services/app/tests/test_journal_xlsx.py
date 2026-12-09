@@ -170,6 +170,7 @@ def test_one_workbook_is_read_at_a_time(
     finally:
         xlsx._SLOTS.release()
     assert (busy.status_code, busy.json()["title"]) == (503, "Another workbook is being read")
+    assert busy.headers["retry-after"] == "2"  # Stage 12a: every busy answer says when to send it again
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM journal_imports")).scalar_one() == 0
 

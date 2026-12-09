@@ -27,6 +27,7 @@ def make_engine(
     *,
     pool_size: int = 5,
     max_overflow: int = 5,
+    pool_timeout_s: float = 30.0,
     statement_timeout_ms: int = 15_000,
     lock_timeout_ms: int = 5_000,
     idle_in_transaction_timeout_ms: int = 30_000,
@@ -35,12 +36,14 @@ def make_engine(
     """Create the engine. Host, port, database, user and SSL mode are read from the PG* environment.
 
     ``overrides`` (libpq keywords such as ``host``, ``port``, ``user``, ``dbname``) exist for tests that
-    need two roles in one process; applications rely on the environment only.
+    need two roles in one process; applications rely on the environment only. ``pool_timeout_s`` is how long a caller
+    waits for a connection when all are in use; then SQLAlchemy raises its ``TimeoutError`` (the app: a 503).
     """
     engine = create_engine(
         "postgresql+psycopg://",
         pool_size=pool_size,
         max_overflow=max_overflow,
+        pool_timeout=pool_timeout_s,
         pool_pre_ping=True,
         pool_recycle=1800,
         hide_parameters=True,  # Stage 11b: an error and its log line never carry an email, a description or a file

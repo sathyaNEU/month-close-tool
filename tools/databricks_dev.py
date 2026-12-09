@@ -72,12 +72,14 @@ def render_app_yaml(
     jobs: Sequence[str] = (),
     read_path: bool = False,
     jobs_identity: str | None = None,
+    settings: Sequence[tuple[str, str]] = (),
 ) -> str:
     """The app.yaml for a target. Stage 10b adds the lake's root and, for each job the app starts, its id from the
     app's job resource (``valueFrom``); without jobs, the app runs without them (ADR-0021). Stage 10c adds the SQL
     warehouse the app reads through and the key that signs its page cursors, each from its resource. Stage 11a adds who
     the jobs commit as, for the writer check (ADR-0024). They follow the template's own entries, as the env list is
-    its last block: the template stays a YAML file of its own."""
+    its last block: the template stays a YAML file of its own. Stage 12a adds an install's own settings for the app
+    (``CLOSE_<NAME>``), as ``databricks_install.Sizing`` checked them."""
     if not template.endswith("    value: {bootstrap_admin_email}\n"):
         raise ValueError("app.databricks.yaml must end with the env list's last entry")
     engine = "".join(
@@ -96,6 +98,7 @@ def render_app_yaml(
                 else []
             ),
             *([f"  - name: CLOSE_JOBS_IDENTITY\n    value: {yaml_scalar(jobs_identity)}\n"] if jobs_identity else []),
+            *(f"  - name: CLOSE_{key.upper()}\n    value: {yaml_scalar(value)}\n" for key, value in settings),
         ]
     )
     return (
@@ -217,6 +220,7 @@ def _stage(
     jobs: Sequence[str] = (),
     read_path: bool = False,
     jobs_identity: str | None = None,
+    settings: Sequence[tuple[str, str]] = (),
 ) -> Path:
     """The artifact with its app.yaml rendered and the migration entry point added, in dist/stage/<app>."""
     built = build_dist.build_app_databricks()
@@ -235,6 +239,7 @@ def _stage(
             jobs=jobs,
             read_path=read_path,
             jobs_identity=jobs_identity,
+            settings=settings,
         )
     )
     staged.joinpath("migrate.py").write_text(MIGRATE_SCRIPT)

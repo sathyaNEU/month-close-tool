@@ -116,8 +116,8 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
     ),
     (
         "audit_events.csv",
-        "SELECT * FROM audit_events WHERE :e = ANY (entity_ids) AND recorded_at >= :since AND recorded_at <= :until "
-        "ORDER BY seq",
+        "SELECT * FROM audit_events WHERE entity_ids @> ARRAY[CAST(:e AS text)] "  # the GIN index serves @>, not = ANY
+        "AND recorded_at >= :since AND recorded_at <= :until ORDER BY seq",
     ),
 )
 _PERIOD: Final = text("SELECT starts_on FROM accounting_periods WHERE entity_id = :e AND period = :p")

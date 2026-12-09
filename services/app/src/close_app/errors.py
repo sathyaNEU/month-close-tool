@@ -9,8 +9,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 from close_app.logs import request_id_var
+from close_platform.query import QueryBusyError, QueryTimeoutError, QueryUnavailableError
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -78,6 +80,11 @@ class Denied(Problem):
         self.actor, self.action, self.target, self.entity_ids, self.sod = actor, action, target, entity_ids, sod
 
 
+def busy(title: str, detail: str = "send the request again shortly") -> Problem:
+    """Capacity in use (Stage 12a): a 503 that says when to send the same request again."""
+    return Problem(503, title, detail, kind="busy", headers={"Retry-After": RETRY_AFTER_S})
+
+
 def problem_response(
     request: Request,
     status: int,
@@ -133,6 +140,29 @@ def install(app: FastAPI) -> None:
         if exc.orig is not None and is_nul_error(exc.orig):
             return _nul(request)
         raise exc  # the middleware turns it into a logged 500
+
+    @app.exception_handler(SQLAlchemyTimeoutError)
+    def _pool_exhausted(request: Request, exc: SQLAlchemyTimeoutError) -> JSONResponse:  # noqa: ARG001
+        # Stage 12a: every connection of this instance is in use past its wait: a 503, never a 500 after 30 s.
+        return problem_response(
+            request,
+            503,
+            "The database is busy",
+            "every connection is in use: send the request again",
+            type_uri=problem_type("busy"),
+            headers={"Retry-After": RETRY_AFTER_S},
+        )
+
+    @app.exception_handler(QueryBusyError)
+    def _read_path_busy(request: Request, exc: QueryBusyError) -> JSONResponse:
+        # Stage 12a: a busy or unreachable read path answers the same way wherever it is called from (the query
+        # engine, the rates, calendars, history and vault lookups), never a 500.
+        unreachable = isinstance(exc, QueryUnavailableError)
+        return _problem(request, busy("The read path is unavailable" if unreachable else "The read path is busy"))
+
+    @app.exception_handler(QueryTimeoutError)
+    def _read_path_timeout(request: Request, exc: QueryTimeoutError) -> JSONResponse:  # noqa: ARG001
+        return problem_response(request, 504, "The query timed out")
 
     from close_app.audit import UnstorableTextError  # a late import: audit needs the database layer, errors does not
 

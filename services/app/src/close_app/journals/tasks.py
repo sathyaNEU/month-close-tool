@@ -10,15 +10,21 @@ tests move time without sleeping, and each is idempotent, as every scheduler tas
   that level's eligible approvers after ``first_after_hours``, then every ``repeat_every_hours``. After
   ``escalate_after`` reminders, each further reminder also notifies the next level's approvers and the controller.
   Notification dedup keys make each one once.
+
+Stage 12a bounds a tick's work by what is due, not by history: only what waits past its first reminder is read, each
+entity's approvers are looked up once, only the latest due reminder is written (after a gap, one, not a burst), and a
+tick's notifications are written in one statement.
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import Final
 
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine, RowMapping, text
 
 from close_app import workflow_configs
 from close_app.authz import APPROVE_LEVEL, POLICY, Action, Role
@@ -39,21 +45,47 @@ _HOLDERS: Final = text(
 )
 _EXISTS: Final = text("SELECT 1 FROM journals WHERE recurring_id = :r AND recurring_period = :p")
 _PERIOD: Final = text("SELECT status FROM accounting_periods WHERE entity_id = :e AND period = :p")
+# Stage 12a: of the due (recurring journal, period) pairs, those still without their journal, with their period's
+# status, in one statement: the unique index answers each pair.
+_MISSING: Final = text(
+    "SELECT d.recurring_id, d.period, a.status "
+    "FROM unnest(CAST(:ids AS text[]), CAST(:periods AS text[]), CAST(:entities AS text[])) "
+    "AS d (recurring_id, period, entity_id) "
+    "LEFT JOIN accounting_periods a ON a.entity_id = d.entity_id AND a.period = d.period "
+    "WHERE NOT EXISTS "
+    "(SELECT 1 FROM journals j WHERE j.recurring_id = d.recurring_id AND j.recurring_period = d.period)"
+)
+_NOTIFY_ALL: Final = text(
+    "INSERT INTO notifications "
+    "(notification_id, user_id, kind, dedup_key, entity_id, journal_id, batch_id, message, task_ref) "
+    "SELECT * FROM unnest(CAST(:ids AS uuid[]), CAST(:users AS text[]), CAST(:kinds AS text[]), "
+    "CAST(:keys AS text[]), CAST(:entities AS text[]), CAST(:journals AS uuid[]), CAST(:batches AS uuid[]), "
+    "CAST(:messages AS text[]), CAST(:refs AS text[])) "
+    "ON CONFLICT (dedup_key) DO NOTHING RETURNING notification_id"
+)
+# What waits past its first reminder (``since``: the latest level start that is due one), by the partial indexes.
 _WAITING_JOURNALS: Final = text(
     "SELECT journal_id AS id, NULL::uuid AS batch_id, entity_id, number::text AS label, created_by, submission, "
-    "current_level, level_since FROM journals WHERE status = 'pending_approval' AND batch_id IS NULL"
+    "current_level, level_since FROM journals "
+    "WHERE status = 'pending_approval' AND batch_id IS NULL AND level_since <= :since"
 )
 _WAITING_BATCHES: Final = text(
     "SELECT NULL::uuid AS id, batch_id, entity_id, 'batch ' || batch_id::text AS label, created_by, submission, "
-    "current_level, level_since FROM journal_batches WHERE status = 'pending_approval'"
+    "current_level, level_since FROM journal_batches WHERE status = 'pending_approval' AND level_since <= :since"
 )
-_BATCH_PREPARERS: Final = text("SELECT DISTINCT created_by FROM journals WHERE batch_id = :b")
+# Who has had a hand in each waiting journal's or batch's submission, for all of them at once.
 _APPROVED_BY: Final = text(
-    "SELECT approver, on_behalf_of FROM journal_approvals WHERE journal_id = :j AND submission = :s"
+    "SELECT a.journal_id, a.approver, a.on_behalf_of FROM journal_approvals a "
+    "JOIN unnest(CAST(:ids AS uuid[]), CAST(:subs AS integer[])) AS w (journal_id, submission) "
+    "ON a.journal_id = w.journal_id AND a.submission = w.submission"
+)
+_BATCH_PREPARERS: Final = text(
+    "SELECT DISTINCT batch_id, created_by FROM journals WHERE batch_id = ANY (CAST(:b AS uuid[]))"
 )
 _BATCH_APPROVED_BY: Final = text(
-    "SELECT DISTINCT a.approver, a.on_behalf_of FROM journal_approvals a "
-    "JOIN journals j ON j.journal_id = a.journal_id WHERE a.batch_id = :b AND a.submission = j.submission"
+    "SELECT DISTINCT a.batch_id, a.approver, a.on_behalf_of FROM journal_approvals a "
+    "JOIN journals j ON j.journal_id = a.journal_id "
+    "WHERE a.batch_id = ANY (CAST(:b AS uuid[])) AND a.submission = j.submission"
 )
 
 
@@ -87,6 +119,57 @@ def notify(
 def holders(tx: Connection, entity_id: str, action: Action) -> set[str]:
     roles = [r.value for r in Role if action in POLICY[r]]
     return {str(u) for (u,) in tx.execute(_HOLDERS, {"roles": roles, "e": entity_id})}
+
+
+class Holders:
+    """Who holds each action in each entity, looked up once per tick (Stage 12a)."""
+
+    def __init__(self, tx: Connection) -> None:
+        self._tx = tx
+        self._found: dict[tuple[str, Action], set[str]] = {}
+
+    def __call__(self, entity_id: str, action: Action) -> set[str]:
+        key = (entity_id, action)
+        if key not in self._found:
+            self._found[key] = holders(self._tx, entity_id, action)
+        return self._found[key]
+
+
+@dataclass(frozen=True)
+class Notice:
+    """A notification to write; a scheduler tick writes its notices together (:func:`notify_all`)."""
+
+    user_id: str
+    kind: str
+    key: str
+    entity_id: str
+    message: str
+    journal_id: uuid.UUID | None = None
+    batch_id: uuid.UUID | None = None
+    task_ref: str | None = None
+
+
+def notify_all(tx: Connection, notices: Iterable[Notice]) -> int:
+    """Write the notices whose keys aren't written yet, in one statement however many there are. Returns how many
+    were written."""
+    fresh = list({n.key: n for n in notices}.values())
+    if not fresh:
+        return 0
+    written = tx.execute(
+        _NOTIFY_ALL,
+        {
+            "ids": [uuid.uuid4() for _ in fresh],
+            "users": [n.user_id for n in fresh],
+            "kinds": [n.kind for n in fresh],
+            "keys": [n.key for n in fresh],
+            "entities": [n.entity_id for n in fresh],
+            "journals": [n.journal_id for n in fresh],
+            "batches": [n.batch_id for n in fresh],
+            "messages": [n.message for n in fresh],
+            "refs": [n.task_ref for n in fresh],
+        },
+    )
+    return len(written.all())
 
 
 def _months(first: str, last: str) -> list[str]:
@@ -127,9 +210,13 @@ def _rate(
     return (found, None) if found is not None else (None, f"no {key.label()} rate has been published yet")
 
 
-def _one_recurring(engine: Engine, recurring: RecurringJournal, period: str, rates: RateLookup | None) -> bool:
+def _one_recurring(
+    engine: Engine, recurring: RecurringJournal, period: str, rates: RateLookup | None, status: str | None
+) -> bool:
+    """``status``: the period's, as the tick read it. Only a period that takes the journal needs its rate (a rate
+    lookup is a read-path query); the transaction reads the status again before it acts on it."""
     day = date(int(period[:4]), int(period[5:]), recurring.day)
-    rate, missing = _rate(engine, recurring, day, rates)
+    rate, missing = _rate(engine, recurring, day, rates) if status in store.TAKES_AUTOMATED else (None, None)
     with engine.begin() as tx:
         if tx.execute(_EXISTS, {"r": recurring.recurring_id, "p": period}).first() is not None:
             return False
@@ -192,16 +279,43 @@ def run_recurring(engine: Engine, *, as_of: datetime | None = None, rates: RateL
     with engine.begin() as tx:
         at = as_of or workflow.now(tx)
         recurring = workflow_configs.context(tx, ("active",)).recurring
+        due = [(r, period) for _, r in sorted(recurring.items()) for period in due_periods(r, at)]
+        if not due:
+            return 0
+        pairs = {
+            "ids": [r.recurring_id for r, _ in due],
+            "periods": [period for _, period in due],
+            "entities": [r.entity_id for r, _ in due],
+        }
+        missing = {(i, p): status for i, p, status in tx.execute(_MISSING, pairs)}
     created = 0
-    for _, r in sorted(recurring.items()):
-        for period in due_periods(r, at):
-            created += _one_recurring(engine, r, period, rates)
+    for r, period in due:  # a pair with its journal made is done, and costs nothing more
+        if (r.recurring_id, period) in missing:
+            created += _one_recurring(engine, r, period, rates, missing[(r.recurring_id, period)])
     return created
 
 
+def _involved(tx: Connection, waiting: list[RowMapping]) -> dict[uuid.UUID, set[str]]:
+    """Each waiting journal's or batch's preparers and approvers of its submission, never reminded: three statements
+    for all of them."""
+    journals = [w for w in waiting if w["batch_id"] is None]
+    batches = [w["batch_id"] for w in waiting if w["batch_id"] is not None]
+    found: dict[uuid.UUID, set[str]] = {w["id"] or w["batch_id"]: {str(w["created_by"])} for w in waiting}
+    if journals:
+        ids, subs = [w["id"] for w in journals], [w["submission"] for w in journals]
+        for journal_id, approver, on_behalf_of in tx.execute(_APPROVED_BY, {"ids": ids, "subs": subs}):
+            found[journal_id] |= {str(a) for a in (approver, on_behalf_of) if a}
+    if batches:
+        for batch_id, preparer in tx.execute(_BATCH_PREPARERS, {"b": batches}):
+            found[batch_id].add(str(preparer))
+        for batch_id, approver, on_behalf_of in tx.execute(_BATCH_APPROVED_BY, {"b": batches}):
+            found[batch_id] |= {str(a) for a in (approver, on_behalf_of) if a}
+    return found
+
+
 def run_reminders(engine: Engine, *, as_of: datetime | None = None) -> int:
-    """Write the reminders and escalations due by ``as_of``. Returns how many notifications were written."""
-    written = 0
+    """Write the reminders and escalations due by ``as_of``: for each waiting journal or batch, its latest. Returns
+    how many notifications were written."""
     with engine.begin() as tx:
         try:
             setup = active(tx)
@@ -209,52 +323,28 @@ def run_reminders(engine: Engine, *, as_of: datetime | None = None) -> int:
             return 0  # nothing can be waiting before the workflow is set up
         at = as_of or workflow.now(tx)
         rules = setup.matrix.reminders
-        waiting = [*tx.execute(_WAITING_JOURNALS).mappings(), *tx.execute(_WAITING_BATCHES).mappings()]
+        since = {"since": at - timedelta(hours=rules.first_after_hours)}
+        waiting = [*tx.execute(_WAITING_JOURNALS, since).mappings(), *tx.execute(_WAITING_BATCHES, since).mappings()]
+        involved, approvers, notices = _involved(tx, waiting), Holders(tx), []
         for item in waiting:
             hours = (at - item["level_since"]).total_seconds() / 3600
-            if hours < rules.first_after_hours:
-                continue
             due = 1 + int((hours - rules.first_after_hours) // rules.repeat_every_hours)
             level, entity_id = int(item["current_level"]), str(item["entity_id"])
-            if item["batch_id"] is not None:
-                involved = {item["created_by"]} | {
-                    str(u) for (u,) in tx.execute(_BATCH_PREPARERS, {"b": item["batch_id"]})
-                }
-                approvals = tx.execute(_BATCH_APPROVED_BY, {"b": item["batch_id"]}).all()
-            else:
-                involved = {str(item["created_by"])}
-                approvals = tx.execute(_APPROVED_BY, {"j": item["id"], "s": item["submission"]}).all()
-            involved |= {str(a) for row in approvals for a in row if a}
             subject = f"{'batch' if item['batch_id'] else 'journal'}:{item['batch_id'] or item['id']}"
-            base = f"{subject}:{item['submission']}:{level}"
-            for seq in range(1, due + 1):
-                for user in sorted(holders(tx, entity_id, APPROVE_LEVEL[level]) - involved):
-                    written += notify(
-                        tx,
-                        user_id=user,
-                        kind="reminder",
-                        key=f"reminder:{base}:{seq}:{user}",
-                        entity_id=entity_id,
-                        journal_id=item["id"],
-                        batch_id=item["batch_id"],
-                        message=f"{entity_id} {item['label']} has waited {int(hours)} h for level {level} approval",
-                    )
+            base, mine = f"{subject}:{item['submission']}:{level}", involved[item["id"] or item["batch_id"]]
+            about = {"entity_id": entity_id, "journal_id": item["id"], "batch_id": item["batch_id"]}
+            message = f"{entity_id} {item['label']} has waited {int(hours)} h for level {level} approval"
+            notices += [
+                Notice(user, "reminder", f"reminder:{base}:{due}:{user}", message=message, **about)
+                for user in sorted(approvers(entity_id, APPROVE_LEVEL[level]) - mine)
+            ]
             escalations = due - rules.escalate_after
             if escalations > 0:
                 above = APPROVE_LEVEL.get(level + 1)
-                targets = (holders(tx, entity_id, above) if above else set()) | holders(
-                    tx, entity_id, Action.PERIOD_MANAGE
-                )
-                for seq in range(1, escalations + 1):
-                    for user in sorted(targets - involved):
-                        written += notify(
-                            tx,
-                            user_id=user,
-                            kind="escalation",
-                            key=f"escalation:{base}:{seq}:{user}",
-                            entity_id=entity_id,
-                            journal_id=item["id"],
-                            batch_id=item["batch_id"],
-                            message=f"{entity_id} {item['label']} is overdue at level {level} ({int(hours)} h)",
-                        )
-    return written
+                targets = (approvers(entity_id, above) if above else set()) | approvers(entity_id, Action.PERIOD_MANAGE)
+                message = f"{entity_id} {item['label']} is overdue at level {level} ({int(hours)} h)"
+                notices += [
+                    Notice(user, "escalation", f"escalation:{base}:{escalations}:{user}", message=message, **about)
+                    for user in sorted(targets - mine)
+                ]
+        return notify_all(tx, notices)

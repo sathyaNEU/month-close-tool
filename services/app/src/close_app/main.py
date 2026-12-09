@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import anyio.to_thread
 from fastapi import FastAPI
 
 from close_app import errors, logs, middleware, ui
@@ -38,6 +39,8 @@ def create_app(settings: Settings | None = None, *, context: AppContext | None =
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ctx = context or build_context(settings or Settings())
         app.state.ctx = ctx
+        # Stage 12a: the handlers' thread pool, which every sync route runs in, sized per instance.
+        anyio.to_thread.current_default_thread_limiter().total_tokens = ctx.settings.worker_threads
         ctx.start_background()
         try:
             yield

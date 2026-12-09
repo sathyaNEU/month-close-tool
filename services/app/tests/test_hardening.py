@@ -22,8 +22,7 @@ def test_expired_stored_responses_are_purged_in_batches_and_live_ones_stay(engin
         for i in range(5):
             tx.execute(_KEY, {"p": "u1", "k": f"expired-{i:04d}", "h": -1})
         tx.execute(_KEY, {"p": "u1", "k": "still-live-0001", "h": 23})
-    assert idempotency.purge_expired(engine, batch=3) == 3
-    assert idempotency.purge_expired(engine, batch=3) == 2
+    assert idempotency.purge_expired(engine, batch=3) == 5  # Stage 12a: batch after batch until done
     assert idempotency.purge_expired(engine) == 0
     with engine.connect() as conn:
         assert conn.execute(text("SELECT key FROM idempotency_keys")).scalars().all() == ["still-live-0001"]
