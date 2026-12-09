@@ -3,6 +3,9 @@ import { request, type Answer } from "./client";
 import type {
   Attachment,
   Balances,
+  Batch,
+  BatchList,
+  BatchStatus,
   Checklist,
   CloseTask,
   CloseTaskDetail,
@@ -31,6 +34,7 @@ export interface JournalQuery {
   source?: "manual" | "import" | "recurring" | "reversal" | undefined;
   import_id?: string | undefined;
   batch_id?: string | undefined;
+  unbatched?: boolean | undefined;
   limit?: number | undefined;
   cursor?: string | undefined;
 }
@@ -132,6 +136,45 @@ export const api = {
     data(request<Attachment>(`${J}/${id}/attachments`, { method: "POST", body: file, idempotencyKey: key })),
   removeAttachment: (id: string, attachmentId: string, key: string) =>
     data(request<Attachment>(`${J}/${id}/attachments/${attachmentId}:remove`, { method: "POST", idempotencyKey: key })),
+};
+
+// ---------------------------------------------------------------------------------------------- batches (9b)
+
+const B = "/api/v1/journal-batches";
+export type BatchVerb = "submit" | "approve" | "reject" | "recall" | "cancel";
+
+export const batchApi = {
+  list: (query: { entity_id?: string; status?: BatchStatus; cursor?: string }, signal?: AbortSignal) =>
+    data(request<BatchList>(B, { query: { ...query, limit: 50 }, signal })),
+  get: (id: string, signal?: AbortSignal) => data(request<Batch>(`${B}/${id}`, { signal })),
+  create: (entityId: string, description: string, key: string) =>
+    data(request<Batch>(B, { method: "POST", body: { entity_id: entityId, description }, idempotencyKey: key })),
+  add: (batch: Batch, journalId: string, key: string) =>
+    data(
+      request<Batch>(`${B}/${batch.batch_id}/journals`, {
+        method: "POST",
+        body: { journal_id: journalId },
+        ifMatch: batch.etag,
+        idempotencyKey: key,
+      }),
+    ),
+  remove: (batch: Batch, journalId: string, key: string) =>
+    data(
+      request<Batch>(`${B}/${batch.batch_id}/journals/${journalId}:remove`, {
+        method: "POST",
+        ifMatch: batch.etag,
+        idempotencyKey: key,
+      }),
+    ),
+  move: (batch: Batch, verb: BatchVerb, key: string, reason?: string) =>
+    data(
+      request<Batch>(`${B}/${batch.batch_id}:${verb}`, {
+        method: "POST",
+        ifMatch: batch.etag,
+        idempotencyKey: key,
+        ...(reason === undefined ? {} : { body: { reason } }),
+      }),
+    ),
 };
 
 export const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";

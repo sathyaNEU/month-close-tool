@@ -1778,7 +1778,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Batches */
+        /**
+         * List Batches
+         * @description Batches in the caller's entities, newest first, each with how many journals it holds (Stage 9b: one batch's
+         *     page lists them). A page holds ``limit`` batches; ``next_cursor`` gives the next, with the same filters.
+         */
         get: operations["list_batches_api_v1_journal_batches_get"];
         put?: never;
         /** Create Batch */
@@ -3437,12 +3441,111 @@ export interface components {
             /** Period */
             period: string;
         };
+        /**
+         * Batch
+         * @description One batch with its journals, its ETag, and what the caller may do to it now (the moves still check).
+         */
+        Batch: {
+            /** Allowed Actions */
+            allowed_actions: ("add" | "submit" | "cancel" | "recall" | "approve" | "reject")[];
+            /** Approved At */
+            approved_at: string | null;
+            /** Batch Id */
+            batch_id: string;
+            /** Cancelled At */
+            cancelled_at: string | null;
+            /** Cancelled By */
+            cancelled_by: string | null;
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Current Level */
+            current_level: number | null;
+            /** Description */
+            description: string;
+            /** Entity Id */
+            entity_id: string;
+            /** Etag */
+            etag: string;
+            /** Journal Count */
+            journal_count: number;
+            /** Journals */
+            journals: components["schemas"]["JournalSummary"][];
+            /** Level Since */
+            level_since: string | null;
+            /** Required Levels */
+            required_levels: number | null;
+            /** Row Version */
+            row_version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "pending_approval" | "approved" | "cancelled";
+            /** Submission */
+            submission: number;
+            /** Submitted At */
+            submitted_at: string | null;
+            /** Submitted By */
+            submitted_by: string | null;
+        };
         /** BatchBody */
         BatchBody: {
             /** Description */
             description: string;
             /** Entity Id */
             entity_id: string;
+        };
+        /** BatchList */
+        BatchList: {
+            /** Items */
+            items: components["schemas"]["BatchSummary"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /**
+         * BatchSummary
+         * @description A batch as lists show it (Stage 9b).
+         */
+        BatchSummary: {
+            /** Approved At */
+            approved_at: string | null;
+            /** Batch Id */
+            batch_id: string;
+            /** Cancelled At */
+            cancelled_at: string | null;
+            /** Cancelled By */
+            cancelled_by: string | null;
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Current Level */
+            current_level: number | null;
+            /** Description */
+            description: string;
+            /** Entity Id */
+            entity_id: string;
+            /** Journal Count */
+            journal_count: number;
+            /** Level Since */
+            level_since: string | null;
+            /** Required Levels */
+            required_levels: number | null;
+            /** Row Version */
+            row_version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "pending_approval" | "approved" | "cancelled";
+            /** Submission */
+            submission: number;
+            /** Submitted At */
+            submitted_at: string | null;
+            /** Submitted By */
+            submitted_by: string | null;
         };
         /** ChartOfAccounts */
         ChartOfAccounts: {
@@ -9449,7 +9552,10 @@ export interface operations {
     list_batches_api_v1_journal_batches_get: {
         parameters: {
             query?: {
+                cursor?: string | null;
                 entity_id?: string | null;
+                limit?: number;
+                status?: ("draft" | "pending_approval" | "approved" | "cancelled") | null;
             };
             header?: never;
             path?: never;
@@ -9463,7 +9569,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["BatchList"];
                 };
             };
             /** @description Validation Error */
@@ -9498,7 +9604,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Batch"];
                 };
             };
             /** @description Validation Error */
@@ -9529,7 +9635,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Batch"];
                 };
             };
             /** @description Validation Error */
@@ -9567,7 +9673,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Batch"];
                 };
             };
             /** @description Validation Error */
@@ -9605,7 +9711,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Batch"];
                 };
             };
             /** @description Validation Error */
@@ -9643,7 +9749,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Batch"];
                 };
             };
             /** @description Validation Error */
@@ -9681,7 +9787,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Batch"];
                 };
             };
             /** @description Validation Error */
@@ -9719,7 +9825,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Batch"];
                 };
             };
             /** @description Validation Error */
@@ -9757,7 +9863,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Batch"];
                 };
             };
             /** @description Validation Error */
@@ -9792,7 +9898,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Batch"];
                 };
             };
             /** @description Validation Error */
@@ -10500,6 +10606,8 @@ export interface operations {
                 period?: string | null;
                 source?: ("manual" | "import" | "recurring" | "reversal") | null;
                 status?: string | null;
+                /** @description Only journals in no batch. */
+                unbatched?: boolean;
             };
             header?: never;
             path?: never;

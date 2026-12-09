@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from apptestkit import assign
+from apptestkit import assign, described
 from fastapi.testclient import TestClient
 from journalkit import (
     APPROVER_1,
@@ -23,6 +23,7 @@ from journalkit import (
 )
 from sqlalchemy import Engine
 
+from close_app.api_models import Batch, BatchList
 from close_app.journals import batches, posting
 
 pytestmark = pytest.mark.pg
@@ -39,7 +40,7 @@ def new_batch(client: TestClient, user: str = PREPARER) -> dict[str, Any]:
         "/api/v1/journal-batches", json={"entity_id": "US01", "description": "September close"}, headers=h(user)
     )
     assert r.status_code == 201, r.text
-    out: dict[str, Any] = r.json()
+    out: dict[str, Any] = described(Batch, r.json())
     return out
 
 
@@ -56,8 +57,57 @@ def act(client: TestClient, batch: dict[str, Any], verb: str, user: str, **paylo
 def acted(client: TestClient, batch: dict[str, Any], verb: str, user: str, **payload: Any) -> dict[str, Any]:
     r = act(client, batch, verb, user, **payload)
     assert r.status_code == 200, (verb, r.text)
-    out: dict[str, Any] = r.json()
+    out: dict[str, Any] = described(Batch, r.json())
     return out
+
+
+def seen_by(client: TestClient, batch: dict[str, Any], user: str) -> list[str]:
+    r = client.get(f"/api/v1/journal-batches/{batch['batch_id']}", headers=h(user))
+    assert r.status_code == 200, r.text
+    actions: list[str] = described(Batch, r.json())["allowed_actions"]
+    return actions
+
+
+def test_a_batch_says_what_each_caller_may_do(client: TestClient, ready: None) -> None:
+    batch = new_batch(client)
+    assert batch["allowed_actions"] == ["add", "cancel"]  # nothing to submit yet
+    large = create(client, lines=(("5020", "DR", 2_000_000), ("2410", "CR", 2_000_000)))
+    batch = add(client, batch, large).json()
+    assert batch["allowed_actions"] == ["add", "submit", "cancel"]
+    assert seen_by(client, batch, PREPARER_2) == ["add"]  # another preparer adds their own drafts, moves nothing
+    assert seen_by(client, batch, APPROVER_1) == []
+    batch = acted(client, batch, "submit", PREPARER)
+    assert batch["allowed_actions"] == ["recall"]  # never their own approval
+    assert (seen_by(client, batch, APPROVER_1), seen_by(client, batch, APPROVER_3)) == (
+        ["approve", "reject"],
+        ["approve", "reject"],
+    )
+    batch = acted(client, batch, "approve", APPROVER_3)  # level 1 of 2
+    assert seen_by(client, batch, APPROVER_3) == ["reject"]  # one level each
+    assert seen_by(client, batch, APPROVER_1) == []  # level 2 needs L2 authority
+    assert seen_by(client, batch, APPROVER_2) == ["approve", "reject"]
+    batch = acted(client, batch, "approve", APPROVER_2)
+    assert [seen_by(client, batch, u) for u in (PREPARER, APPROVER_2)] == [[], []]  # approved: nothing left
+
+
+def test_the_list_pages_batch_summaries(client: TestClient, ready: None) -> None:
+    made = [new_batch(client) for _ in range(3)]
+    add(client, made[0], create(client))
+    seen: list[dict[str, Any]] = []
+    cursor = ""
+    while True:
+        r = client.get(f"/api/v1/journal-batches?entity_id=US01&limit=2{cursor}", headers=h(PREPARER))
+        assert r.status_code == 200, r.text
+        page = described(BatchList, r.json())
+        seen += page["items"]
+        if page["next_cursor"] is None:
+            break
+        cursor = f"&cursor={page['next_cursor']}"
+    assert [b["batch_id"] for b in seen] == [b["batch_id"] for b in reversed(made)]  # newest first
+    assert [b["journal_count"] for b in seen] == [0, 0, 1]
+    assert client.get("/api/v1/journal-batches?status=cancelled", headers=h(PREPARER)).json()["items"] == []
+    moved = client.get(f"/api/v1/journal-batches?entity_id=US01&limit=2{cursor}&status=draft", headers=h(PREPARER))
+    assert moved.status_code == 422  # a cursor holds its filters
 
 
 def test_a_batch_is_approved_all_or_none(client: TestClient, ready: None) -> None:
@@ -67,6 +117,9 @@ def test_a_batch_is_approved_all_or_none(client: TestClient, ready: None) -> Non
     batch = add(client, batch, large).json()
     listed = client.get(f"/api/v1/journals?entity_id=US01&batch_id={batch['batch_id']}", headers=h(PREPARER)).json()
     assert {j["journal_id"] for j in listed["items"]} == {small["journal_id"], large["journal_id"]}
+    loose = create(client)
+    free = client.get("/api/v1/journals?entity_id=US01&unbatched=true", headers=h(PREPARER)).json()
+    assert [j["journal_id"] for j in free["items"]] == [loose["journal_id"]]
     assert act(client, batch, "approve", APPROVER_1).status_code == 409  # still a draft
     from_member = client.post(
         f"/api/v1/journals/{small['journal_id']}:submit", headers=h(PREPARER, get(client, small)["etag"])

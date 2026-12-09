@@ -209,6 +209,45 @@ class JournalImport(_Described):
     journals: list[ImportedJournal]
 
 
+BatchStatus = Literal["draft", "pending_approval", "approved", "cancelled"]
+BatchAction = Literal["add", "submit", "cancel", "recall", "approve", "reject"]
+
+
+class BatchSummary(_Described):
+    """A batch as lists show it (Stage 9b)."""
+
+    batch_id: str
+    entity_id: str
+    description: str
+    status: BatchStatus
+    created_by: str
+    created_at: str
+    submission: int
+    submitted_by: str | None
+    submitted_at: str | None
+    required_levels: int | None
+    current_level: int | None
+    level_since: str | None
+    approved_at: str | None
+    cancelled_by: str | None
+    cancelled_at: str | None
+    row_version: int
+    journal_count: int
+
+
+class Batch(BatchSummary):
+    """One batch with its journals, its ETag, and what the caller may do to it now (the moves still check)."""
+
+    etag: str
+    journals: list[JournalSummary]
+    allowed_actions: list[BatchAction]
+
+
+class BatchList(_Described):
+    items: list[BatchSummary]
+    next_cursor: str | None
+
+
 class JournalImportRecord(_Described):
     """An import as recorded, whether it created its journals or not."""
 

@@ -43,6 +43,8 @@ from sqlalchemy import Connection, RowMapping, text
 from close_app import idempotency, paging
 from close_app.api_models import (
     AttachmentList,
+    Batch,
+    BatchList,
     History,
     Journal,
     JournalImport,
@@ -185,6 +187,7 @@ def list_journals(
     source: Annotated[Literal["manual", "import", "recurring", "reversal"] | None, Query()] = None,
     import_id: Annotated[UUID | None, Query(description="Only the journals this import created.")] = None,
     batch_id: Annotated[UUID | None, Query(description="Only the journals in this batch.")] = None,
+    unbatched: Annotated[bool, Query(description="Only journals in no batch.")] = False,
     limit: Annotated[int, Query(ge=1, le=500)] = 500,
     cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
 ) -> dict[str, Any]:
@@ -193,7 +196,8 @@ def list_journals(
     entities = readable_entities(p, Action.JOURNAL_READ, entity_id)
     filters = {"entity_id": entity_id, "status": status, "period": period, "mine": mine, "awaiting": awaiting}
     fp = paging.fingerprint(
-        p.user_id, filters | {"source": source, "import_id": str(import_id), "batch_id": str(batch_id)}
+        p.user_id,
+        filters | {"source": source, "import_id": str(import_id), "batch_id": str(batch_id), "unbatched": unbatched},
     )
     sql = "SELECT j.* FROM journals j WHERE j.entity_id = ANY (:e)"
     params: dict[str, Any] = {"e": entities, "limit": limit + 1}
@@ -209,6 +213,8 @@ def list_journals(
         sql, params["imp"] = sql + " AND j.import_id = :imp", import_id
     if batch_id is not None:
         sql, params["bat"] = sql + " AND j.batch_id = :bat", batch_id
+    if unbatched:
+        sql += " AND j.batch_id IS NULL"
     if cursor is not None:
         at = paging.decode(cursor, fp)
         if not (isinstance(at.get("e"), str) and isinstance(at.get("n"), int)):
@@ -633,18 +639,55 @@ def _batch(conn: Connection, p: Principal, batch_id: UUID, action: Action, *, lo
     return row
 
 
-@router.get("/journal-batches", openapi_extra=access(Action.JOURNAL_READ), name="list_batches")
-def list_batches(request: Request, p: Caller, entity_id: EntityFilter = None) -> dict[str, Any]:
+_BATCHES: Final = (
+    "SELECT b.*, (SELECT count(*) FROM journals j WHERE j.batch_id = b.batch_id) AS journal_count "
+    "FROM journal_batches b WHERE b.entity_id = ANY (:e)"
+)
+
+
+@router.get(
+    "/journal-batches", openapi_extra=access(Action.JOURNAL_READ), name="list_batches", responses=described(BatchList)
+)
+def list_batches(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: EntityFilter = None,
+    status: Annotated[Literal["draft", "pending_approval", "approved", "cancelled"] | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """Batches in the caller's entities, newest first, each with how many journals it holds (Stage 9b: one batch's
+    page lists them). A page holds ``limit`` batches; ``next_cursor`` gives the next, with the same filters."""
     entities = readable_entities(p, Action.JOURNAL_READ, entity_id)
+    fp = paging.fingerprint(p.user_id, {"entity_id": entity_id, "status": status})
+    sql, params = _BATCHES, {"e": entities, "limit": limit + 1}
+    if status is not None:
+        sql, params["s"] = sql + " AND b.status = :s", status
+    if cursor is not None:
+        at = paging.decode(cursor, fp)
+        if not (isinstance(at.get("t"), str) and isinstance(at.get("b"), str)):
+            raise paging.invalid("it can't be read")  # pragma: no cover - only an edited cursor gets here
+        sql += " AND (b.created_at, b.batch_id) < (CAST(:ct AS timestamptz), CAST(:cb AS uuid))"
+        params |= {"ct": at["t"], "cb": at["b"]}
     with _ctx(request).engine.connect() as conn:
-        rows = conn.execute(
-            text("SELECT * FROM journal_batches WHERE entity_id = ANY (:e) ORDER BY created_at DESC LIMIT 200"),
-            {"e": entities},
-        ).mappings()
-        return {"items": [batches.as_json(conn, r) for r in rows]}
+        rows = conn.execute(text(sql + " ORDER BY b.created_at DESC, b.batch_id DESC LIMIT :limit"), params)
+        found = list(rows.mappings())
+    page = found[:limit]
+    next_cursor = None
+    if len(found) > limit:
+        last = page[-1]
+        next_cursor = paging.encode({"t": last["created_at"].isoformat(), "b": str(last["batch_id"])}, fp)
+    return {"items": [batches.summary(r) for r in page], "next_cursor": next_cursor}
 
 
-@router.post("/journal-batches", status_code=201, openapi_extra=access(Action.JOURNAL_PREPARE), name="create_batch")
+@router.post(
+    "/journal-batches",
+    status_code=201,
+    openapi_extra=access(Action.JOURNAL_PREPARE),
+    name="create_batch",
+    responses=described(Batch, status=201),
+)
 def create_batch(
     request: Request,
     p: Caller,
@@ -655,21 +698,29 @@ def create_batch(
 
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         row = batches.create(tx, body.entity_id, body.description, p=p, request_id=_rid())
-        return 201, batches.as_json(tx, row), batches.target(row)
+        return 201, batches.as_json(tx, row, p), batches.target(row)
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
 
 
-@router.get("/journal-batches/{batch_id:uuid}", openapi_extra=access(Action.JOURNAL_READ), name="get_batch")
+@router.get(
+    "/journal-batches/{batch_id:uuid}",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="get_batch",
+    responses=described(Batch),
+)
 def get_batch(request: Request, p: Caller, batch_id: UUID) -> JSONResponse:
     with _ctx(request).engine.connect() as conn:
         row = _batch(conn, p, batch_id, Action.JOURNAL_READ)
-        body = batches.as_json(conn, row)
+        body = batches.as_json(conn, row, p)
         return JSONResponse(body, headers={"ETag": body["etag"]})
 
 
 @router.post(
-    "/journal-batches/{batch_id:uuid}/journals", openapi_extra=access(Action.JOURNAL_PREPARE), name="add_to_batch"
+    "/journal-batches/{batch_id:uuid}/journals",
+    openapi_extra=access(Action.JOURNAL_PREPARE),
+    name="add_to_batch",
+    responses=described(Batch),
 )
 def add_to_batch(
     request: Request,
@@ -685,7 +736,7 @@ def add_to_batch(
         check_if_match(request, batches.etag(tx, row, lock=True))
         journal = _journal(tx, p, body.journal_id, Action.JOURNAL_PREPARE, lock=True)
         new = batches.add(tx, row, journal, p=p, request_id=_rid())
-        return 200, batches.as_json(tx, new), batches.target(new)
+        return 200, batches.as_json(tx, new, p), batches.target(new)
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
 
@@ -694,6 +745,7 @@ def add_to_batch(
     "/journal-batches/{batch_id:uuid}/journals/{journal_id:uuid}:remove",
     openapi_extra=access(Action.JOURNAL_PREPARE),
     name="remove_from_batch",
+    responses=described(Batch),
 )
 def remove_from_batch(
     request: Request,
@@ -709,7 +761,7 @@ def remove_from_batch(
         check_if_match(request, batches.etag(tx, row, lock=True))
         journal = _journal(tx, p, journal_id, Action.JOURNAL_PREPARE, lock=True)
         new = batches.remove(tx, row, journal, p=p, request_id=_rid())
-        return 200, batches.as_json(tx, new), batches.target(new)
+        return 200, batches.as_json(tx, new, p), batches.target(new)
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, {}, effect)
 
@@ -739,7 +791,12 @@ def _batch_step(
 def _register_batch_step(verb: str, action: Action) -> None:
     visibility = Action.JOURNAL_READ if verb in ("approve", "reject") else action
 
-    @router.post(f"/journal-batches/{{batch_id:uuid}}:{verb}", openapi_extra=access(action), name=f"{verb}_batch")
+    @router.post(
+        f"/journal-batches/{{batch_id:uuid}}:{verb}",
+        openapi_extra=access(action),
+        name=f"{verb}_batch",
+        responses=described(Batch),
+    )
     def step(
         request: Request,
         p: Caller,
@@ -767,7 +824,7 @@ def _register_batch_step(verb: str, action: Action) -> None:
             authorize(tx, verb, row, p, batches.target(row))
             check_if_match(request, batches.etag(tx, row, lock=True))
             new = _batch_step(tx, verb, row, p, payload, rates=rates)
-            return 200, batches.as_json(tx, new), batches.target(new)
+            return 200, batches.as_json(tx, new, p), batches.target(new)
 
         return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
 

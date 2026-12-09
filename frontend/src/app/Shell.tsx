@@ -22,7 +22,7 @@ import {
   SkipToContent,
   Theme,
 } from "@carbon/react";
-import { Calendar, Catalog, Home, TaskApproved, UserAvatar } from "@carbon/icons-react";
+import { Box, Calendar, Catalog, Home, TaskApproved, UserAvatar } from "@carbon/icons-react";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 
@@ -109,6 +109,11 @@ function Frame() {
                   {reads && (
                     <NavItem to="/journals" icon={Catalog}>
                       {t("nav.journals")}
+                    </NavItem>
+                  )}
+                  {reads && (
+                    <NavItem to="/batches" icon={Box}>
+                      {t("nav.batches")}
                     </NavItem>
                   )}
                   {reads && (

@@ -37,3 +37,9 @@ export type LedgerLine = Schemas["LedgerLine"];
 export type JournalImport = Schemas["JournalImport"];
 export type JournalImportRecord = Schemas["JournalImportRecord"];
 export type ImportIssue = Schemas["ImportIssue"];
+// Stage 9b: batches.
+export type Batch = Schemas["Batch"];
+export type BatchSummary = Schemas["BatchSummary"];
+export type BatchList = Schemas["BatchList"];
+export type BatchAction = Batch["allowed_actions"][number];
+export type BatchStatus = BatchSummary["status"];

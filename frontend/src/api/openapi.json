@@ -408,6 +408,192 @@
         "title": "Balances",
         "type": "object"
       },
+      "Batch": {
+        "additionalProperties": false,
+        "description": "One batch with its journals, its ETag, and what the caller may do to it now (the moves still check).",
+        "properties": {
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "add",
+                "submit",
+                "cancel",
+                "recall",
+                "approve",
+                "reject"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "current_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Level"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "journal_count": {
+            "title": "Journal Count",
+            "type": "integer"
+          },
+          "journals": {
+            "items": {
+              "$ref": "#/components/schemas/JournalSummary"
+            },
+            "title": "Journals",
+            "type": "array"
+          },
+          "level_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Since"
+          },
+          "required_levels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Levels"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "pending_approval",
+              "approved",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submission": {
+            "title": "Submission",
+            "type": "integer"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "submitted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By"
+          }
+        },
+        "required": [
+          "batch_id",
+          "entity_id",
+          "description",
+          "status",
+          "created_by",
+          "created_at",
+          "submission",
+          "submitted_by",
+          "submitted_at",
+          "required_levels",
+          "current_level",
+          "level_since",
+          "approved_at",
+          "cancelled_by",
+          "cancelled_at",
+          "row_version",
+          "journal_count",
+          "etag",
+          "journals",
+          "allowed_actions"
+        ],
+        "title": "Batch",
+        "type": "object"
+      },
       "BatchBody": {
         "additionalProperties": false,
         "properties": {
@@ -428,6 +614,192 @@
           "description"
         ],
         "title": "BatchBody",
+        "type": "object"
+      },
+      "BatchList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "BatchList",
+        "type": "object"
+      },
+      "BatchSummary": {
+        "additionalProperties": false,
+        "description": "A batch as lists show it (Stage 9b).",
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "current_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Level"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "journal_count": {
+            "title": "Journal Count",
+            "type": "integer"
+          },
+          "level_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Since"
+          },
+          "required_levels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Levels"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "pending_approval",
+              "approved",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submission": {
+            "title": "Submission",
+            "type": "integer"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "submitted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By"
+          }
+        },
+        "required": [
+          "batch_id",
+          "entity_id",
+          "description",
+          "status",
+          "created_by",
+          "created_at",
+          "submission",
+          "submitted_by",
+          "submitted_at",
+          "required_levels",
+          "current_level",
+          "level_since",
+          "approved_at",
+          "cancelled_by",
+          "cancelled_at",
+          "row_version",
+          "journal_count"
+        ],
+        "title": "BatchSummary",
         "type": "object"
       },
       "ChartOfAccounts": {
@@ -14104,6 +14476,7 @@
     },
     "/api/v1/journal-batches": {
       "get": {
+        "description": "Batches in the caller's entities, newest first, each with how many journals it holds (Stage 9b: one batch's\npage lists them). A page holds ``limit`` batches; ``next_cursor`` gives the next, with the same filters.",
         "operationId": "list_batches_api_v1_journal_batches_get",
         "parameters": [
           {
@@ -14122,6 +14495,57 @@
               ],
               "title": "Entity Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "pending_approval",
+                    "approved",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
           }
         ],
         "responses": {
@@ -14129,6 +14553,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/BatchList",
                   "title": "Response List Batches Api V1 Journal Batches Get",
                   "type": "object"
                 }
@@ -14185,6 +14610,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Create Batch Api V1 Journal Batches Post"
                 }
               }
@@ -14225,7 +14651,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Batch"
+                }
               }
             },
             "description": "Successful Response"
@@ -14307,6 +14735,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Add To Batch Api V1 Journal Batches  Batch Id  Journals Post"
                 }
               }
@@ -14390,6 +14819,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Remove From Batch Api V1 Journal Batches  Batch Id  Journals  Journal Id  Remove Post"
                 }
               }
@@ -14480,6 +14910,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Approve Batch Api V1 Journal Batches  Batch Id  Approve Post"
                 }
               }
@@ -14570,6 +15001,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Cancel Batch Api V1 Journal Batches  Batch Id  Cancel Post"
                 }
               }
@@ -14660,6 +15092,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Recall Batch Api V1 Journal Batches  Batch Id  Recall Post"
                 }
               }
@@ -14750,6 +15183,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Reject Batch Api V1 Journal Batches  Batch Id  Reject Post"
                 }
               }
@@ -14840,6 +15274,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Submit Batch Api V1 Journal Batches  Batch Id  Submit Post"
                 }
               }
@@ -16241,6 +16676,18 @@
               ],
               "description": "Only the journals in this batch.",
               "title": "Batch Id"
+            }
+          },
+          {
+            "description": "Only journals in no batch.",
+            "in": "query",
+            "name": "unbatched",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only journals in no batch.",
+              "title": "Unbatched",
+              "type": "boolean"
             }
           },
           {

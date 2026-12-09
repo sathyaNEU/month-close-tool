@@ -6,8 +6,17 @@
 import { newId } from "./ids";
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, importJournals, type JournalQuery, type PeriodVerb, type TaskVerb, type Verb } from "./endpoints";
-import type { Journal, JournalDraft, Person } from "./types";
+import {
+  api,
+  batchApi,
+  importJournals,
+  type BatchVerb,
+  type JournalQuery,
+  type PeriodVerb,
+  type TaskVerb,
+  type Verb,
+} from "./endpoints";
+import type { Batch, BatchStatus, Journal, JournalDraft, Person } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -289,3 +298,61 @@ export const useLedgerLines = (entityId: string, period: string, account: string
       ),
     placeholderData: (previous) => previous,
   });
+
+// ---------------------------------------------------------------------------------------------- batches (9b)
+
+export const batchKeys = {
+  list: (query: object) => ["batches", query] as const,
+  one: (id: string) => ["batch", id] as const,
+};
+
+export const useBatches = (query: { entity_id?: string; status?: BatchStatus; cursor?: string }, enabled = true) =>
+  useQuery({
+    queryKey: batchKeys.list(query),
+    queryFn: ({ signal }) => batchApi.list(query, signal),
+    enabled,
+    placeholderData: (previous) => previous,
+  });
+
+export const useBatch = (id: string) =>
+  useQuery({ queryKey: batchKeys.one(id), queryFn: ({ signal }) => batchApi.get(id, signal) });
+
+/** A batch's changes: each answers with the batch, which replaces the cached one; its journals and the lists refresh. */
+export function useBatchChanges(batch: Batch | undefined) {
+  const client = useQueryClient();
+  const changed = (next: Batch) => {
+    client.setQueryData(batchKeys.one(next.batch_id), next);
+    void client.invalidateQueries({ queryKey: ["batches"] });
+    void client.invalidateQueries({ queryKey: ["journals"] });
+    void client.invalidateQueries({ queryKey: ["journal"] }); // members, and journals a cancel or removal freed
+  };
+  const need = (): Batch => {
+    if (batch === undefined) throw new Error("no batch yet");
+    return batch;
+  };
+  const add = useMutation({
+    mutationFn: (journalId: string) => batchApi.add(need(), journalId, newId()),
+    onSuccess: changed,
+  });
+  const remove = useMutation({
+    mutationFn: (journalId: string) => batchApi.remove(need(), journalId, newId()),
+    onSuccess: changed,
+  });
+  const move = useMutation({
+    mutationFn: ({ verb, reason }: { verb: BatchVerb; reason?: string }) => batchApi.move(need(), verb, newId(), reason),
+    onSuccess: changed,
+  });
+  return { add, remove, move };
+}
+
+export function useCreateBatch() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ entityId, description, key }: { entityId: string; description: string; key: string }) =>
+      batchApi.create(entityId, description, key),
+    onSuccess: (batch) => {
+      client.setQueryData(batchKeys.one(batch.batch_id), batch);
+      void client.invalidateQueries({ queryKey: ["batches"] });
+    },
+  });
+}

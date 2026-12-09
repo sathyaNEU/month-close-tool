@@ -149,6 +149,11 @@ function Loaded({ journal }: { journal: Journal }) {
               <Fact label={t("journal.source")}>
                 <Source journal={journal} />
               </Fact>
+              {journal.batch_id !== null && (
+                <Fact label={t("journal.batch")}>
+                  <Link to={`/batches/${journal.batch_id}`}>{t("journal.batch.link")}</Link>
+                </Fact>
+              )}
               <Fact label={t("journal.preparedBy")}>
                 <PersonName id={journal.created_by} />
               </Fact>
