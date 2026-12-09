@@ -49,6 +49,9 @@ ARTIFACTS: Final = "artifacts"  # ops.artifacts: the engine's wheels, readable b
 SCHEMA_WRITES: Final = ("USE_SCHEMA", "CREATE_TABLE", "SELECT", "MODIFY")  # the jobs' privileges in each schema
 PG_VERSION: Final = 17
 SUSPEND_AFTER_S: Final = 300  # the endpoint suspends after five idle minutes (compute stays off)
+HISTORY_S: Final = 7 * 86400  # Stage 11c: point-in-time restore to any second of the last 7 days
+SNAPSHOT_HOUR: Final = 3  # Stage 11c: a daily snapshot at 03:00 UTC...
+SNAPSHOT_KEPT_S: Final = 30 * 86400  # ...kept 30 days
 
 
 @dataclass(frozen=True)
@@ -179,9 +182,69 @@ def _ensure_project(w: Any, names: Names) -> tuple[str, str, str, str]:
                 autoscaling_limit_max_cu=1.0,
                 suspend_timeout_duration=Duration(seconds=SUSPEND_AFTER_S),
             ),
+            history_retention_duration=Duration(seconds=HISTORY_S),
         )
         w.postgres.create_project(Project(spec=spec), names.project).wait()
-    return dev._lakebase(w, names.project)
+    found = dev._lakebase(w, names.project)
+    ensure_backups(w, f"projects/{names.project}", found[0])
+    return found
+
+
+BACKUPS_PREFIX: Final = "CLOSE_BACKUPS "
+
+
+def backups_of(w: Any, project: str, branch: str) -> dict[str, Any]:
+    """What the install keeps to restore from: the project's history window and the branch's snapshot cadences."""
+    spec = w.postgres.get_project(project).spec
+    kept = spec.history_retention_duration if spec is not None else None
+    schedule = w.postgres.get_snapshot_schedule(f"{branch}/snapshot-schedule").schedule or []
+    return {
+        "history_s": kept.seconds if kept is not None else None,
+        "snapshots": [c.as_dict() for c in schedule],
+    }
+
+
+def ensure_backups(w: Any, project: str, branch: str) -> None:
+    """Stage 11c (ADR-0026): the project keeps HISTORY_S of history to restore any second of, and its default branch
+    takes a daily snapshot kept SNAPSHOT_KEPT_S. Each is set if it differs; a workspace that refuses one is said so,
+    and the install goes on (``verify`` reports what is kept)."""
+    from databricks.sdk.common.types.fieldmask import FieldMask
+    from databricks.sdk.errors.base import DatabricksError
+    from databricks.sdk.service.postgres import DailySchedule, Project, ProjectSpec, ScheduleCadence, SnapshotSchedule
+    from google.protobuf.duration_pb2 import Duration
+
+    now = backups_of(w, project, branch)
+    kept_for = Duration(seconds=SNAPSHOT_KEPT_S)
+    daily = ScheduleCadence(retention=kept_for, daily_schedule=DailySchedule(hour=SNAPSHOT_HOUR))
+    try:
+        if now["history_s"] != HISTORY_S:
+            print(f"keeping {HISTORY_S // 86400} days of Lakebase history to restore from...", flush=True)
+            spec = ProjectSpec(history_retention_duration=Duration(seconds=HISTORY_S))
+            mask = FieldMask(field_mask=["spec.history_retention_duration"])  # type: ignore[no-untyped-call]
+            w.postgres.update_project(project, Project(spec=spec), update_mask=mask).wait()
+    except DatabricksError as refused:
+        print(f"WARNING: the workspace keeps its own history window ({refused})", flush=True)
+    try:
+        if now["snapshots"] != [daily.as_dict()]:
+            print(
+                f"a daily snapshot at {SNAPSHOT_HOUR:02d}:00 UTC, kept {SNAPSHOT_KEPT_S // 86400} days...", flush=True
+            )
+            name = f"{branch}/snapshot-schedule"
+            mask = FieldMask(field_mask=["schedule"])  # type: ignore[no-untyped-call]
+            w.postgres.update_snapshot_schedule(name, SnapshotSchedule(name=name, schedule=[daily]), mask).wait()
+    except DatabricksError as refused:
+        print(f"WARNING: the workspace takes no snapshot schedule ({refused})", flush=True)
+
+
+def expected_backups() -> dict[str, Any]:
+    """What ``ensure_backups`` asks for, as ``backups_of`` reads it back."""
+    from databricks.sdk.service.postgres import DailySchedule, ScheduleCadence
+    from google.protobuf.duration_pb2 import Duration
+
+    daily = ScheduleCadence(
+        retention=Duration(seconds=SNAPSHOT_KEPT_S), daily_schedule=DailySchedule(hour=SNAPSHOT_HOUR)
+    )
+    return {"history_s": HISTORY_S, "snapshots": [daily.as_dict()]}
 
 
 WORKSPACE_ACCESS: Final = "workspace-access"  # what a job's identity needs; no cluster creation, no SQL access
@@ -410,6 +473,10 @@ def verify(w: Any, names: Names) -> int:
     }
     as_principal = bool(run_as) and principal is not None and set(run_as.values()) == {principal.application_id}
     print(f"the engine's {len(run_as)} jobs run as {names.jobs_principal}: {as_principal}", flush=True)
+    branch = w.postgres.get_project(f"projects/{names.project}").status.default_branch
+    kept = backups_of(w, f"projects/{names.project}", branch)
+    backed_up = kept == expected_backups()
+    print(BACKUPS_PREFIX + json.dumps(kept | {"ok": backed_up}, sort_keys=True), flush=True)
     codes = [
         dev.verify(names.app),
         dev.verify_engine(names.app, names.catalog),
@@ -423,7 +490,7 @@ def verify(w: Any, names: Names) -> int:
             check=False,
         ).returncode,
     ]  # fmt: skip
-    return 0 if as_principal and not any(codes) else 1
+    return 0 if as_principal and backed_up and not any(codes) else 1
 
 
 def remove(w: Any, names: Names, *, confirm: str) -> int:

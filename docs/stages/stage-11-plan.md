@@ -59,3 +59,58 @@ Every 11a criterion runs as regression, and:
 1. The threat model: every threat has a control and a test, or an accepted risk with its reason; every test it names passes in the gate's run.
 2. Each fix the model found, with its test.
 3. ADR-0025 records the decisions.
+
+## 11c decisions
+
+1. **What is kept, and for how long.**
+   - **The system of record, Lakebase:**
+     - Point-in-time restore to any second of the project's history window. The installer sets it to 7 days (`history_retention_duration`).
+     - A daily snapshot kept 30 days, from the project's snapshot schedule.
+     - So no committed write older than a second is lost, and the RPO is seconds.
+   - **The lake.** Each Delta table can be restored to any version whose data files are still kept: 7 days, Delta's default, and the engine's history is kept 400 days (V010).
+   - **Configuration and code.** They are in the repository and the installer, which rebuilds an install from nothing (10d).
+2. **The drill** (`tools/databricks_drill.py`), on the dev workspace, leaving nothing running. It records each phase's time.
+   - **Lakebase:**
+     - It reads the audit chain's head, then branches the project at that moment.
+     - The branch has a one-hour TTL, so it removes itself if the drill stops.
+     - On the branch it verifies the whole audit chain to that head, and compares key tables' row counts with the source at the same moment.
+     - Then it deletes the branch.
+   - **The lake:**
+     - For each engine table, it clones the table at its version from the same moment into a scratch schema (`SHALLOW CLONE ... VERSION AS OF`).
+     - It checks the clone's row count against the version's own, then drops the clone.
+   - **What it reports:** what was restored, the RPO achieved, and the time to a usable copy, against the targets (RPO 2 hours, RTO 24 hours).
+3. **A runbook** ([docs/ops/disaster-recovery.md](../ops/disaster-recovery.md)) gives the steps and who takes them:
+   - a bad deploy or corrupted data: branch at a moment before it, check, then point the app at the branch;
+   - a dropped or corrupted Delta table: `RESTORE TABLE ... TO VERSION AS OF`;
+   - a lost install: reinstall, then restore Lakebase from its latest snapshot;
+   - and what the platform's own DR covers (a lost region).
+4. **Availability.**
+   - The app is stateless behind its readiness check, and runs on more than one instance (horizontal scaling).
+   - The platform's availability is Databricks' (ADR-0006: Apps have no documented SLA). The runbook says what that means for a 99.9% target.
+
+## Gate 11c
+
+Every 11b criterion runs as regression, and:
+1. The drill on the dev workspace:
+   - the branch verifies the audit chain to the head read when it was made;
+   - its counts and every clone's count match their sources;
+   - the RPO and the time to a usable copy are within the targets;
+   - nothing of the drill is left in the workspace.
+2. The drill tool's tests: the branch at a moment, with its TTL; the clones and their checks; the cleanup whatever happens.
+3. The installer sets the history window and the snapshot schedule.
+4. The runbook, and ADR-0026.
+
+## 11d decisions
+
+1. **Personal data is tokenized where it lands.**
+   - The landing tables' personal fields are replaced by tokens before anything else reads them:
+     - the buyer and seller ids;
+     - shipping tracking numbers;
+     - bank statement references and remittance text;
+     - payout destinations.
+   - A token is an HMAC of the value under the install's key, so equal values give equal tokens, and matching and joins work unchanged.
+2. **The vault.**
+   - A token's clear value is kept in a vault table, in a schema only the tokenizing job and the detokenizing role can read.
+   - The key is a secret: a secret scope on Databricks, and `.local/secrets` locally.
+3. **Clear values on request only.** A new action, `pii.read`, held by a new role (`pii_viewer`), turns tokens back into values through the app. Each request is audited with the tokens it revealed.
+4. **Erasure.** Deleting a person's vault rows leaves their tokens in the books with no way back to them, which is the right to be forgotten without rewriting the ledger.

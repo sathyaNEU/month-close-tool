@@ -19,6 +19,7 @@ from tools.databricks_install import (
     _grant_checker,
     _grant_jobs,
     _upsert_run_as,
+    backups_of,
     inventory,
     remove,
 )
@@ -199,3 +200,59 @@ def test_a_deleted_project_and_a_listed_but_deleted_principal_count_as_gone() ->
     found = {item.kind: item.present for item in inventory(w, Names("test"))}
     assert found["lakebase project"] is False
     assert found["service principal"] is False
+
+
+class _Backups:
+    """A Lakebase project's history window and its branch's snapshot schedule, as the workspace keeps them."""
+
+    def __init__(self, history_s: int | None, snapshots: list[Any], refuse_history: bool = False) -> None:
+        from google.protobuf.duration_pb2 import Duration  # type: ignore[import-untyped]  # the SDK's own type
+
+        self.spec = SimpleNamespace(history_retention_duration=Duration(seconds=history_s) if history_s else None)
+        self.snapshots, self.refuse_history = snapshots, refuse_history
+        self.calls: list[str] = []
+
+    def get_project(self, name: str) -> Any:
+        return SimpleNamespace(spec=self.spec)
+
+    def get_snapshot_schedule(self, name: str) -> Any:
+        return SimpleNamespace(schedule=self.snapshots)
+
+    def update_project(self, name: str, project: Any, update_mask: Any) -> Any:
+        from databricks.sdk.errors import InvalidParameterValue
+
+        if self.refuse_history:
+            raise InvalidParameterValue("history retention is limited on this plan")
+        self.calls.append(f"history {project.spec.history_retention_duration.seconds} ({update_mask.ToJsonString()})")
+        self.spec = project.spec
+        return SimpleNamespace(wait=lambda: None)
+
+    def update_snapshot_schedule(self, name: str, schedule: Any, update_mask: Any) -> Any:
+        self.calls.append(f"snapshots {name} ({update_mask.ToJsonString()})")
+        self.snapshots = schedule.schedule
+        return SimpleNamespace(wait=lambda: None)
+
+
+def test_an_install_keeps_a_week_of_history_and_a_month_of_daily_snapshots(capsys: pytest.CaptureFixture[str]) -> None:
+    """Stage 11c: what a restore can reach back to, set on install and read back by verify; a workspace that refuses
+    one is said so, and the install goes on."""
+    from tools.databricks_install import ensure_backups, expected_backups
+
+    branch = "projects/close-test/branches/production"
+    fresh = _Backups(None, [])
+    w = SimpleNamespace(postgres=fresh)
+    ensure_backups(w, "projects/close-test", branch)
+    assert fresh.calls == [
+        "history 604800 (spec.history_retention_duration)",
+        f"snapshots {branch}/snapshot-schedule (schedule)",
+    ]
+    assert backups_of(w, "projects/close-test", branch) == expected_backups()
+    (cadence,) = expected_backups()["snapshots"]
+    assert (cadence["retention"], cadence["daily_schedule"]) == ("2592000s", {"hour": 3})  # 30 days, at 03:00 UTC
+    ensure_backups(w, "projects/close-test", branch)  # already so: nothing to change
+    assert len(fresh.calls) == 2
+    limited = _Backups(86400, [], refuse_history=True)
+    ensure_backups(SimpleNamespace(postgres=limited), "projects/close-test", branch)
+    assert limited.calls == [f"snapshots {branch}/snapshot-schedule (schedule)"]
+    assert "WARNING: the workspace keeps its own history window" in capsys.readouterr().out
+    assert backups_of(SimpleNamespace(postgres=limited), "projects/close-test", branch) != expected_backups()

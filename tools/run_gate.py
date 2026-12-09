@@ -3635,6 +3635,108 @@ def _gate_11b() -> Gate:
 GATES["11b"] = _gate_11b()
 
 
+# ---------------------------------------------------------------- Stage 11c: backup, restore and DR, rehearsed
+_DEV_DRILL = "dev workspace: a restore drill (Lakebase to a moment on a branch, the lake's tables to a version), timed"
+_DRILL_LINE = re.compile(r"^CLOSE_DRILL (\{.*\})$")
+_BACKUPS_LINE = re.compile(r"^CLOSE_BACKUPS (\{.*\})$")
+
+
+def _last_json(output: str, line: re.Pattern[str]) -> dict[str, Any] | None:
+    found = [json.loads(m[1]) for ln in output.splitlines() if (m := line.match(ln.strip()))]
+    return found[-1] if found else None
+
+
+def _drill(r: dict[str, StepResult]) -> tuple[bool, str]:
+    step = r[_DEV_DRILL]
+    found = _last_json(step.output, _DRILL_LINE)
+    if found is None:
+        return False, "no CLOSE_DRILL line (is DATABRICKS_HOST set?)"
+    base, lake = found.get("lakebase", {}), found.get("delta", {})
+    detail = (
+        f"restored to {found.get('restore_point')}: the chain whole {base.get('chain_ok')}, the head's event there "
+        f"{base.get('head_found')}, events lost {base.get('events_lost')}, counts equal {base.get('counts_match')}; "
+        f"{lake.get('tables')} tables cloned at that version, counts equal {lake.get('ok')}; a usable copy in "
+        f"{found.get('to_a_usable_copy_s')} s against an RTO of {found.get('rto_target_s')} s; phases "
+        f"{found.get('seconds')}; left behind {found.get('left_behind')}"
+    )
+    return step.ok and found.get("ok") is True, detail
+
+
+def _install_backups(r: dict[str, StepResult]) -> tuple[bool, str]:
+    found = _last_json(r[_DEV_INSTALL].output, _BACKUPS_LINE)
+    if found is None:
+        return False, "no CLOSE_BACKUPS line from the install's verify"
+    days = (found.get("history_s") or 0) / 86400
+    return bool(found.get("ok")), f"close-test: history {days:g} days, snapshots {found.get('snapshots')}"
+
+
+def _adr_11c(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr, runbook = REPO / "docs/adr/0026-backup-restore-and-dr.md", REPO / "docs/ops/disaster-recovery.md"
+    found = adr.exists() and "Status: proposed with Stage 11c" in adr.read_text(encoding="utf-8") and runbook.exists()
+    return found, "ADR-0026 and the runbook" if found else "ADR-0026 or the runbook is missing"
+
+
+_11C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "On the dev workspace, the restore drill: Lakebase branched at the moment after the audit chain's head was "
+        "read, the whole chain verified on the branch with that head's event in it and the key tables' counts equal; "
+        "every engine table cloned at its version from that moment, its count equal; a usable copy within the RTO; "
+        "nothing of the drill left",
+        _drill,
+    ),
+    (
+        "An install keeps a week of history and a month of daily snapshots, set by apply and read back by verify",
+        lambda r: _combine(
+            _install_backups(r),
+            _tests("unit", "test_an_install_keeps_a_week_of_history_and_a_month_of_daily_snapshots"),
+        ),
+    ),
+    (
+        "The drill's tests: its checks on a database (a copy without the head's event, or with a broken chain, "
+        "fails), and its orchestration (the branch at the moment with its TTL, its endpoint, the clones at the right "
+        "version, nothing left behind whatever fails)",
+        lambda _: _combine(
+            _tests(
+                "app",
+                "test_a_copy_holding_the_head_read_before_it_was_made_passes_and_one_without_it_fails",
+                "test_a_copy_whose_chain_breaks_fails",
+                "test_a_position_is_a_sequence_and_a_hash",
+                at_least=3,
+            ),
+            _tests(
+                "unit",
+                "test_a_branch_is_made_at_the_moment_and_removes_itself_within_the_hour",
+                "test_a_branch_keeps_the_endpoint_it_was_made_with_or_gets_one",
+                "test_each_engine_table_is_cloned_at_its_version_from_the_moment_and_counted",
+                "test_a_drill_restores_checks_and_leaves_nothing_behind",
+                "test_a_drill_that_fails_halfway_still_deletes_its_branch_its_schema_and_its_folder",
+                "test_a_copy_without_the_head_or_with_other_counts_fails_the_drill",
+                at_least=6,
+            ),
+        ),
+    ),
+    ("ADR-0026 records 11c's decisions, and the runbook gives the steps", _adr_11c),
+]
+
+
+def _gate_11c() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (11b): {name}", check)
+        for name, check in GATES["11b"].criteria
+    ]
+    install = ["bash", "tools/clean_install_check.sh", "test"]
+    drill = [*RUN, "python", "tools/databricks_drill.py", "run"]
+    return Gate(
+        number="11c",
+        title="Stage 11c: backup, restore and DR, rehearsed on the dev workspace",
+        steps=[*_10c_steps("11c"), (_DEV_INSTALL, install, 0), (_DEV_DRILL, drill, 0)],
+        criteria=[*_11C_CRITERIA, *regression],
+    )
+
+
+GATES["11c"] = _gate_11c()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 
