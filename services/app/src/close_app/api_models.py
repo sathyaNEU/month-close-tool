@@ -66,7 +66,7 @@ class JournalSummary(_Described):
     description: str
     header: dict[str, Any]
     status: JournalStatus
-    source: str
+    source: Literal["manual", "import", "recurring", "reversal"]
     auto_reverse: bool
     revision: int
     content_hash: str
@@ -181,6 +181,46 @@ class Attachment(_Described):
 
 class AttachmentList(_Described):
     items: list[Attachment]
+
+
+class ImportIssue(_Described):
+    """One problem with an imported file. ``path`` says where: ``/rows/<line>/<column>`` or ``/rows/<line>``, with
+    the file's own line number (the header is line 1), or ``/`` for the whole file."""
+
+    code: str
+    path: str
+    message: str
+
+
+class ImportedJournal(_Described):
+    journal_id: str
+    number: int
+    etag: str
+
+
+class JournalImport(_Described):
+    """An import that created its journals (201). One that didn't answers 422, a problem document with these fields
+    (``journals`` empty) and its ``issues``: all or nothing."""
+
+    import_id: str
+    status: Literal["created"]
+    sha256: str
+    rows: int
+    journals: list[ImportedJournal]
+
+
+class JournalImportRecord(_Described):
+    """An import as recorded, whether it created its journals or not."""
+
+    import_id: str
+    entity_id: str
+    sha256: str
+    row_count: int
+    journal_count: int
+    status: Literal["created", "rejected"]
+    issues: list[ImportIssue]
+    imported_by: str
+    imported_at: str
 
 
 class JournalSetup(_Described):

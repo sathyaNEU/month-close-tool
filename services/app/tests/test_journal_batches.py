@@ -65,6 +65,8 @@ def test_a_batch_is_approved_all_or_none(client: TestClient, ready: None) -> Non
     small, large = create(client), create(client, lines=(("5020", "DR", 2_000_000), ("2410", "CR", 2_000_000)))
     batch = add(client, batch, small).json()
     batch = add(client, batch, large).json()
+    listed = client.get(f"/api/v1/journals?entity_id=US01&batch_id={batch['batch_id']}", headers=h(PREPARER)).json()
+    assert {j["journal_id"] for j in listed["items"]} == {small["journal_id"], large["journal_id"]}
     assert act(client, batch, "approve", APPROVER_1).status_code == 409  # still a draft
     from_member = client.post(
         f"/api/v1/journals/{small['journal_id']}:submit", headers=h(PREPARER, get(client, small)["etag"])

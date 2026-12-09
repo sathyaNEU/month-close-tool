@@ -6,7 +6,7 @@
 import { newId } from "./ids";
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type JournalQuery, type PeriodVerb, type TaskVerb, type Verb } from "./endpoints";
+import { api, importJournals, type JournalQuery, type PeriodVerb, type TaskVerb, type Verb } from "./endpoints";
 import type { Journal, JournalDraft, Person } from "./types";
 
 export const queryClient = new QueryClient({
@@ -142,6 +142,22 @@ export function useSaveDraft() {
     mutationFn: (save: { draft: JournalDraft } & ({ key: string } | { id: string; etag: string })) =>
       "id" in save ? api.editJournal(save.id, save.etag, save.draft) : api.createJournal(save.draft, save.key),
     onSuccess: changed,
+  });
+}
+
+export const useJournalImport = (id: string) =>
+  useQuery({
+    queryKey: ["journal-import", id],
+    queryFn: ({ signal }) => api.journalImport(id, signal),
+    staleTime: Infinity, // an import's record never changes
+  });
+
+/** Import a file. Its key is made when the file is chosen, so sending the same choice again can't import it twice. */
+export function useImportJournals(entityId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ file, key }: { file: File; key: string }) => importJournals(entityId, file, file.name, key),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["journals"] }),
   });
 }
 

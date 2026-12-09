@@ -17,6 +17,14 @@ export async function apiAs(request: APIRequestContext, user: DevUser): Promise<
   return request;
 }
 
+// Node's Buffer: the tests run in Node, but the UI's types leave Node's out (Playwright's file payloads need one).
+declare const Buffer: { from: (text: string, encoding: "utf-8") => Uint8Array };
+
+/** A file to put in an upload control, made from text. */
+export function textFile(name: string, text: string, mimeType = "text/csv") {
+  return { name, mimeType, buffer: Buffer.from(text, "utf-8") };
+}
+
 let counter = 0;
 export function unique(text: string): string {
   counter += 1;

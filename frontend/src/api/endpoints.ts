@@ -10,6 +10,8 @@ import type {
   HistoryEntry,
   Journal,
   JournalDraft,
+  JournalImport,
+  JournalImportRecord,
   JournalList,
   JournalSetup,
   LedgerLines,
@@ -26,6 +28,9 @@ export interface JournalQuery {
   period?: string | undefined;
   mine?: boolean | undefined;
   awaiting?: "me" | undefined;
+  source?: "manual" | "import" | "recurring" | "reversal" | undefined;
+  import_id?: string | undefined;
+  batch_id?: string | undefined;
   limit?: number | undefined;
   cursor?: string | undefined;
 }
@@ -105,6 +110,9 @@ export const api = {
   ledgerLines: (query: { entity_id: string; period?: string; account?: string; cursor?: string }, signal?: AbortSignal) =>
     data(request<LedgerLines>("/api/v1/gl/lines", { query: { ...query, page_size: 100 }, signal })),
 
+  journalImport: (id: string, signal?: AbortSignal) =>
+    data(request<JournalImportRecord>(`/api/v1/journal-imports/${id}`, { signal })),
+
   createJournal: (draft: JournalDraft, idempotencyKey: string) =>
     data(request<Journal>(J, { method: "POST", body: draft, idempotencyKey })),
   editJournal: (id: string, etag: string, draft: JournalDraft) =>
@@ -125,6 +133,24 @@ export const api = {
   removeAttachment: (id: string, attachmentId: string, key: string) =>
     data(request<Attachment>(`${J}/${id}/attachments/${attachmentId}:remove`, { method: "POST", idempotencyKey: key })),
 };
+
+export const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** How an import file is sent: a workbook by its name, anything else as CSV (a browser's own guess at a file's type
+ * differs by system: Windows calls a CSV file an Excel one). */
+export const importContentType = (fileName: string): string =>
+  fileName.toLowerCase().endsWith(".xlsx") ? XLSX : "text/csv";
+
+/** Import a file of journals: all of them are created, or none (a 422 problem with the issues by line). */
+export const importJournals = (entityId: string, file: Blob, fileName: string, key: string) =>
+  data(
+    request<JournalImport>("/api/v1/journal-imports", {
+      method: "POST",
+      query: { entity_id: entityId },
+      file: { data: file, contentType: importContentType(fileName) },
+      idempotencyKey: key,
+    }),
+  );
 
 export const attachmentUrl = (journalId: string, attachmentId: string): string =>
   `${J}/${journalId}/attachments/${attachmentId}`;

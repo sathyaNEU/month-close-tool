@@ -1,5 +1,6 @@
 """Shared fixtures and helpers for control-plane tests against the test Postgres (compose.test.yaml,
-profile pg, 127.0.0.1:55432). Conftests import the fixtures from here.
+profile pg, 127.0.0.1:55432; ``CLOSE_TEST_PG_PORT`` names another port, so a second checkout can test beside a
+running gate). Conftests import the fixtures from here.
 
 Tests run as the real application role (close_app), so privilege rules are exercised too; the
 migrator role applies migrations once per session and truncates tables before each ``pg`` test.
@@ -23,7 +24,12 @@ from close_platform.db.engine import make_engine
 REPO = Path(__file__).resolve().parents[3]
 SECRETS = REPO / ".local" / "secrets"
 ALEMBIC_INI = REPO / "services" / "app" / "migrations" / "alembic.ini"
-TEST_PG = {"host": "127.0.0.1", "port": "55432", "dbname": "close", "sslmode": "disable"}
+TEST_PG = {
+    "host": "127.0.0.1",
+    "port": os.environ.get("CLOSE_TEST_PG_PORT", "55432"),
+    "dbname": "close",
+    "sslmode": "disable",
+}
 TABLES = (
     "role_assignments, runs, run_attempts, leases, lease_events, outbox, outbox_receipts, "
     "idempotency_keys, scheduler_tasks, audit_events, config_versions, accounting_periods, journal_counters, "

@@ -143,11 +143,26 @@ def _groups(reader: csv.DictReader[str], entity: Entity, issues: list[dict[str, 
     return groups
 
 
+_LINE_COLUMNS: Final = {"amount_minor": "amount", "description": "line_description"}
+_PREFIX_OF: Final = {"dimensions": "dim", "values": "value"}
+
+
+def _line_column(parts: list[str]) -> str:
+    """A line's field as the file names its column (Stage 9b): ``amount``, ``line_description``, ``dim:<d>``,
+    ``value:<v>``; any other field as it is."""
+    if len(parts) >= 2 and parts[0] in _PREFIX_OF:
+        return f"{_PREFIX_OF[parts[0]]}:{parts[1]}"
+    if len(parts) == 1:
+        return _LINE_COLUMNS.get(parts[0], parts[0])
+    return "/".join(parts)
+
+
 def _row_path(group: _Group, path: str) -> tuple[int, str]:
-    """Map a journal issue's path to a CSV row: a line's issue to that line's row, the rest to the first row."""
+    """Map a journal issue's path to a CSV row and column: a line's issue to that line's row, the rest to the first
+    row. A journal's own problem with its lines (unbalanced, too few) stays ``lines``."""
     parts = path.strip("/").split("/")
     if len(parts) >= 2 and parts[0] == "lines" and parts[1].isdigit() and int(parts[1]) < len(group.rows):
-        return group.rows[int(parts[1])], "/".join(parts[2:])
+        return group.rows[int(parts[1])], _line_column(parts[2:])
     if parts[0] == "header" and len(parts) > 1:
         return group.first_row, f"header:{parts[1]}"
     return group.first_row, "/".join(parts)
@@ -290,10 +305,12 @@ def run(
         "rows": rows,
         "journals": created,
     }
-    if issues:
+    if issues:  # a problem document (RFC 9457): its status is the HTTP status, and the record says "rejected"
         body_out |= {
             "type": "urn:close:problem:validation-failed",
             "title": "The file was not imported",
+            "status": 422,
+            "detail": "Nothing in the file was imported. Fix the rows its issues name, then upload it again.",
             "issues": issues,
         }
         return 422, body_out

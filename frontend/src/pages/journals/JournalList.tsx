@@ -1,7 +1,7 @@
 // Journals (Stage 9a): every journal in the caller's entities, filtered, a page at a time.
 
 import { Button, Checkbox, Select, SelectItem, TableContainer, TableToolbar, TableToolbarContent } from "@carbon/react";
-import { Add } from "@carbon/icons-react";
+import { Add, DocumentImport } from "@carbon/icons-react";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
@@ -46,14 +46,25 @@ export function JournalList() {
         title={t("journals.title")}
         actions={
           canPrepare && (
-            <Button
-              renderIcon={Add}
-              onClick={() => {
-                void navigate("/journals/new");
-              }}
-            >
-              {t("nav.newJournal")}
-            </Button>
+            <>
+              <Button
+                kind="tertiary"
+                renderIcon={DocumentImport}
+                onClick={() => {
+                  void navigate("/journals/import");
+                }}
+              >
+                {t("journals.import")}
+              </Button>
+              <Button
+                renderIcon={Add}
+                onClick={() => {
+                  void navigate("/journals/new");
+                }}
+              >
+                {t("nav.newJournal")}
+              </Button>
+            </>
           )
         }
       />

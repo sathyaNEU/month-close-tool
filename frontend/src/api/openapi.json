@@ -1892,6 +1892,55 @@
         "title": "HistoryEntry",
         "type": "object"
       },
+      "ImportIssue": {
+        "additionalProperties": false,
+        "description": "One problem with an imported file. ``path`` says where: ``/rows/<line>/<column>`` or ``/rows/<line>``, with\nthe file's own line number (the header is line 1), or ``/`` for the whole file.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "path",
+          "message"
+        ],
+        "title": "ImportIssue",
+        "type": "object"
+      },
+      "ImportedJournal": {
+        "additionalProperties": false,
+        "properties": {
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "journal_id": {
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "journal_id",
+          "number",
+          "etag"
+        ],
+        "title": "ImportedJournal",
+        "type": "object"
+      },
       "Journal": {
         "additionalProperties": false,
         "description": "One journal with its lines, the current submission's approvals, its frozen conversion, if any, and what the\ncaller may do to it now (``workflow.allowed_actions``; the steps still check every rule).",
@@ -2315,6 +2364,12 @@
             "type": "integer"
           },
           "source": {
+            "enum": [
+              "manual",
+              "import",
+              "recurring",
+              "reversal"
+            ],
             "title": "Source",
             "type": "string"
           },
@@ -2498,6 +2553,107 @@
           "lines"
         ],
         "title": "JournalDraft",
+        "type": "object"
+      },
+      "JournalImport": {
+        "additionalProperties": false,
+        "description": "An import that created its journals (201). One that didn't answers 422, a problem document with these fields\n(``journals`` empty) and its ``issues``: all or nothing.",
+        "properties": {
+          "import_id": {
+            "title": "Import Id",
+            "type": "string"
+          },
+          "journals": {
+            "items": {
+              "$ref": "#/components/schemas/ImportedJournal"
+            },
+            "title": "Journals",
+            "type": "array"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "status": {
+            "const": "created",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "import_id",
+          "status",
+          "sha256",
+          "rows",
+          "journals"
+        ],
+        "title": "JournalImport",
+        "type": "object"
+      },
+      "JournalImportRecord": {
+        "additionalProperties": false,
+        "description": "An import as recorded, whether it created its journals or not.",
+        "properties": {
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "import_id": {
+            "title": "Import Id",
+            "type": "string"
+          },
+          "imported_at": {
+            "title": "Imported At",
+            "type": "string"
+          },
+          "imported_by": {
+            "title": "Imported By",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ImportIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "journal_count": {
+            "title": "Journal Count",
+            "type": "integer"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "created",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "import_id",
+          "entity_id",
+          "sha256",
+          "row_count",
+          "journal_count",
+          "status",
+          "issues",
+          "imported_by",
+          "imported_at"
+        ],
+        "title": "JournalImportRecord",
         "type": "object"
       },
       "JournalLine": {
@@ -3066,6 +3222,12 @@
             "type": "integer"
           },
           "source": {
+            "enum": [
+              "manual",
+              "import",
+              "recurring",
+              "reversal"
+            ],
             "title": "Source",
             "type": "string"
           },
@@ -14796,6 +14958,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/JournalImport",
                   "title": "Response Import Journals Api V1 Journal Imports Post"
                 }
               }
@@ -14837,6 +15000,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/JournalImportRecord",
                   "title": "Response Get Import Api V1 Journal Imports  Import Id  Get",
                   "type": "object"
                 }
@@ -16017,6 +16181,66 @@
               ],
               "description": "Only journals waiting at a level the caller may approve now.",
               "title": "Awaiting"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "manual",
+                    "import",
+                    "recurring",
+                    "reversal"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "description": "Only the journals this import created.",
+            "in": "query",
+            "name": "import_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the journals this import created.",
+              "title": "Import Id"
+            }
+          },
+          {
+            "description": "Only the journals in this batch.",
+            "in": "query",
+            "name": "batch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the journals in this batch.",
+              "title": "Batch Id"
             }
           },
           {

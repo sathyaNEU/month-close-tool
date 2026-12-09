@@ -41,7 +41,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, RowMapping, text
 
 from close_app import idempotency, paging
-from close_app.api_models import AttachmentList, History, Journal, JournalList, JournalSetup, described
+from close_app.api_models import (
+    AttachmentList,
+    History,
+    Journal,
+    JournalImport,
+    JournalImportRecord,
+    JournalList,
+    JournalSetup,
+    described,
+)
 from close_app.authz import APPROVE_LEVEL, Action, access, holds
 from close_app.context import AppContext
 from close_app.errors import Problem
@@ -173,14 +182,18 @@ def list_journals(
     awaiting: Annotated[
         Literal["me"] | None, Query(description="Only journals waiting at a level the caller may approve now.")
     ] = None,
+    source: Annotated[Literal["manual", "import", "recurring", "reversal"] | None, Query()] = None,
+    import_id: Annotated[UUID | None, Query(description="Only the journals this import created.")] = None,
+    batch_id: Annotated[UUID | None, Query(description="Only the journals in this batch.")] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 500,
     cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
 ) -> dict[str, Any]:
     """Journals in the caller's entities, ordered by entity and then newest number first. A page holds ``limit``
     journals; ``next_cursor``, sent back as ``cursor`` with the same filters, gives the next one."""
     entities = readable_entities(p, Action.JOURNAL_READ, entity_id)
+    filters = {"entity_id": entity_id, "status": status, "period": period, "mine": mine, "awaiting": awaiting}
     fp = paging.fingerprint(
-        p.user_id, {"entity_id": entity_id, "status": status, "period": period, "mine": mine, "awaiting": awaiting}
+        p.user_id, filters | {"source": source, "import_id": str(import_id), "batch_id": str(batch_id)}
     )
     sql = "SELECT j.* FROM journals j WHERE j.entity_id = ANY (:e)"
     params: dict[str, Any] = {"e": entities, "limit": limit + 1}
@@ -190,6 +203,12 @@ def list_journals(
         sql, params["p"] = sql + " AND j.period = :p", period
     if mine:
         sql, params["me"] = sql + " AND j.created_by = :me", p.user_id
+    if source is not None:
+        sql, params["src"] = sql + " AND j.source = :src", source
+    if import_id is not None:
+        sql, params["imp"] = sql + " AND j.import_id = :imp", import_id
+    if batch_id is not None:
+        sql, params["bat"] = sql + " AND j.batch_id = :bat", batch_id
     if cursor is not None:
         at = paging.decode(cursor, fp)
         if not (isinstance(at.get("e"), str) and isinstance(at.get("n"), int)):
@@ -551,7 +570,13 @@ def remove_attachment(
 # ---------------------------------------------------------------------------------------------- imports
 
 
-@router.post("/journal-imports", status_code=201, openapi_extra=access(Action.JOURNAL_PREPARE), name="import_journals")
+@router.post(
+    "/journal-imports",
+    status_code=201,
+    openapi_extra=access(Action.JOURNAL_PREPARE),
+    name="import_journals",
+    responses=described(JournalImport, status=201),
+)
 def import_journals(
     request: Request,
     p: Caller,
@@ -582,7 +607,12 @@ def import_journals(
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
 
 
-@router.get("/journal-imports/{import_id:uuid}", openapi_extra=access(Action.JOURNAL_READ), name="get_import")
+@router.get(
+    "/journal-imports/{import_id:uuid}",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="get_import",
+    responses=described(JournalImportRecord),
+)
 def get_import(request: Request, p: Caller, import_id: UUID) -> dict[str, Any]:
     with _ctx(request).engine.connect() as conn:
         found = imports.load(conn, import_id)

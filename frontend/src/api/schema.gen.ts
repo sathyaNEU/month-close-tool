@@ -3904,6 +3904,28 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** ImportedJournal */
+        ImportedJournal: {
+            /** Etag */
+            etag: string;
+            /** Journal Id */
+            journal_id: string;
+            /** Number */
+            number: number;
+        };
+        /**
+         * ImportIssue
+         * @description One problem with an imported file. ``path`` says where: ``/rows/<line>/<column>`` or ``/rows/<line>``, with
+         *     the file's own line number (the header is line 1), or ``/`` for the whole file.
+         */
+        ImportIssue: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Path */
+            path: string;
+        };
         /**
          * Journal
          * @description One journal with its lines, the current submission's approvals, its frozen conversion, if any, and what the
@@ -4008,8 +4030,11 @@ export interface components {
             routing: Record<string, never> | null;
             /** Row Version */
             row_version: number;
-            /** Source */
-            source: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "manual" | "import" | "recurring" | "reversal";
             /**
              * Status
              * @enum {string}
@@ -4057,6 +4082,53 @@ export interface components {
             lines: components["schemas"]["JournalLineIn"][];
             /** Template Id */
             template_id: string;
+        };
+        /**
+         * JournalImport
+         * @description An import that created its journals (201). One that didn't answers 422, a problem document with these fields
+         *     (``journals`` empty) and its ``issues``: all or nothing.
+         */
+        JournalImport: {
+            /** Import Id */
+            import_id: string;
+            /** Journals */
+            journals: components["schemas"]["ImportedJournal"][];
+            /** Rows */
+            rows: number;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "created";
+        };
+        /**
+         * JournalImportRecord
+         * @description An import as recorded, whether it created its journals or not.
+         */
+        JournalImportRecord: {
+            /** Entity Id */
+            entity_id: string;
+            /** Import Id */
+            import_id: string;
+            /** Imported At */
+            imported_at: string;
+            /** Imported By */
+            imported_by: string;
+            /** Issues */
+            issues: components["schemas"]["ImportIssue"][];
+            /** Journal Count */
+            journal_count: number;
+            /** Row Count */
+            row_count: number;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "created" | "rejected";
         };
         /** JournalLine */
         JournalLine: {
@@ -4228,8 +4300,11 @@ export interface components {
             routing: Record<string, never> | null;
             /** Row Version */
             row_version: number;
-            /** Source */
-            source: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "manual" | "import" | "recurring" | "reversal";
             /**
              * Status
              * @enum {string}
@@ -9785,7 +9860,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["JournalImport"];
                 };
             };
             /** @description Validation Error */
@@ -9816,7 +9891,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["JournalImportRecord"];
                 };
             };
             /** @description Validation Error */
@@ -10413,12 +10488,17 @@ export interface operations {
             query?: {
                 /** @description Only journals waiting at a level the caller may approve now. */
                 awaiting?: "me" | null;
+                /** @description Only the journals in this batch. */
+                batch_id?: string | null;
                 cursor?: string | null;
                 entity_id?: string | null;
+                /** @description Only the journals this import created. */
+                import_id?: string | null;
                 limit?: number;
                 /** @description Only journals the caller prepared. */
                 mine?: boolean;
                 period?: string | null;
+                source?: ("manual" | "import" | "recurring" | "reversal") | null;
                 status?: string | null;
             };
             header?: never;

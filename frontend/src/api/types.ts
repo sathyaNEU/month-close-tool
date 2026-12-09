@@ -33,3 +33,7 @@ export type AccountBalance = Schemas["AccountBalance"];
 export type RollForward = Schemas["RollForward"];
 export type LedgerLines = Schemas["LedgerLines"];
 export type LedgerLine = Schemas["LedgerLine"];
+// Stage 9b: imports.
+export type JournalImport = Schemas["JournalImport"];
+export type JournalImportRecord = Schemas["JournalImportRecord"];
+export type ImportIssue = Schemas["ImportIssue"];

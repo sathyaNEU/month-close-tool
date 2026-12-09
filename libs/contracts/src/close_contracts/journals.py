@@ -163,6 +163,17 @@ def _column_issues(path: str, values: dict[str, str], columns: Sequence[Any]) ->
     return issues
 
 
+def _for_people(minor: int, currency: str) -> str:
+    """An amount in a message, as people write it: major units with the currency's decimals ("10.00 USD"). Plain
+    string work, so it can't fail on an amount of any size; minor units for a currency the platform doesn't know."""
+    units = CURRENCY_EXPONENTS.get(currency)
+    if units is None:
+        return f"{minor} minor units"
+    digits = str(abs(minor)).rjust(units + 1, "0")
+    whole, decimals = digits[: len(digits) - units], digits[len(digits) - units :]
+    return f"{'-' if minor < 0 else ''}{whole}{'.' if units else ''}{decimals} {currency}"
+
+
 def journal_issues(
     draft: JournalDraft,
     *,
@@ -222,7 +233,8 @@ def journal_issues(
             Issue(
                 "unbalanced",
                 "/lines",
-                f"debits {draft.total_debits()} don't equal credits {draft.total_credits()}",
+                f"debits of {_for_people(draft.total_debits(), held)} don't equal credits of "
+                f"{_for_people(draft.total_credits(), held)}",
             )
         )
     if max(draft.total_debits(), draft.total_credits()) > MAX_SAFE_INTEGER:  # as for a converted journal (convert)

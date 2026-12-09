@@ -445,3 +445,77 @@
 .cds--data-table tbody tr:hover a {
   color: $link-primary-hover;
 }
+
+// Stage 9b: journal imports.
+.page-header__link {
+  @include type-style("body-01");
+}
+
+.import-form {
+  margin-bottom: $spacing-07;
+
+  &__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-05;
+    align-items: center;
+  }
+
+  .cds--inline-notification {
+    margin-top: $spacing-05;
+  }
+}
+
+.import-result {
+  margin-bottom: $spacing-07;
+
+  > .cds--inline-notification {
+    margin-bottom: $spacing-05;
+  }
+
+  // WCAG 2.2's target size: each link at least 24 px tall, with room around it.
+  &__journals {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    list-style: none;
+    gap: $spacing-03 $spacing-05;
+    margin-bottom: $spacing-05;
+
+    a {
+      display: inline-block;
+      padding-block: $spacing-02;
+    }
+  }
+
+  > p > a {
+    display: inline-block;
+    padding-block: $spacing-02;
+  }
+}
+
+.import-help {
+  max-width: 60rem;
+
+  > p {
+    margin-bottom: $spacing-05;
+  }
+
+  &__start {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-05;
+    align-items: flex-end;
+    margin-top: $spacing-06;
+
+    .cds--select {
+      min-width: 16rem;
+    }
+  }
+}
+
+.column-name,
+.digest {
+  font-family: "IBM Plex Mono", monospace;
+  overflow-wrap: anywhere;
+}

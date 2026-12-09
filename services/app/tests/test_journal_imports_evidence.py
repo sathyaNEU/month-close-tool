@@ -8,10 +8,12 @@ import csv
 import io
 
 import pytest
+from apptestkit import described
 from fastapi.testclient import TestClient
 from journalkit import APPROVER_1, AUDITOR, CONTROLLER, PREPARER, body, create, h, moved, open_period, set_up
 from sqlalchemy import Engine, text
 
+from close_app.api_models import JournalImport, JournalImportRecord
 from close_app.journals import imports
 
 pytestmark = pytest.mark.pg
@@ -52,7 +54,7 @@ def upload(client: TestClient, content: str, user: str = PREPARER) -> object:
 def test_a_valid_file_creates_every_journal(client: TestClient, ready: None) -> None:
     r = upload(client, GOOD)
     assert r.status_code == 201, r.text  # type: ignore[attr-defined]
-    out = r.json()  # type: ignore[attr-defined]
+    out = described(JournalImport, r.json())  # type: ignore[attr-defined]
     assert (out["status"], out["rows"], len(out["journals"])) == ("created", 4, 2)
     items = client.get("/api/v1/journals?entity_id=US01", headers=h(PREPARER)).json()["items"]
     by_number = {j["number"]: j for j in items}
@@ -65,14 +67,35 @@ def test_a_valid_file_creates_every_journal(client: TestClient, ready: None) -> 
     second = client.get(f"/api/v1/journals/{by_number[2]['journal_id']}", headers=h(PREPARER)).json()
     assert [ln["values"] for ln in second["lines"]] == [{"reason_code": "misposting"}] * 2
     assert upload(client, GOOD).status_code == 201  # type: ignore[attr-defined]  # a new key imports again...
-    record = client.get(f"/api/v1/journal-imports/{out['import_id']}", headers=h(PREPARER)).json()
+    record = described(
+        JournalImportRecord, client.get(f"/api/v1/journal-imports/{out['import_id']}", headers=h(PREPARER)).json()
+    )
     assert (record["status"], record["journal_count"]) == ("created", 2)
+
+
+def test_the_list_finds_an_imports_journals(client: TestClient, ready: None) -> None:
+    first = upload(client, GOOD).json()  # type: ignore[attr-defined]
+    upload(client, GOOD)
+    create(client)
+
+    def numbers(query: str) -> list[int]:
+        r = client.get(f"/api/v1/journals?entity_id=US01&{query}", headers=h(PREPARER))
+        assert r.status_code == 200, r.text
+        return sorted(j["number"] for j in r.json()["items"])
+
+    assert numbers(f"import_id={first['import_id']}") == [1, 2]
+    assert numbers("source=import") == [1, 2, 3, 4]
+    assert numbers("source=manual") == [5]
+    assert numbers(f"batch_id={first['import_id']}") == []  # no such batch
+    assert client.get("/api/v1/journals?source=other", headers=h(PREPARER)).status_code == 422
 
 
 def test_a_bad_file_creates_nothing_and_says_where(client: TestClient, engine: Engine, ready: None) -> None:
     r = upload(client, BAD)
     assert r.status_code == 422  # type: ignore[attr-defined]
-    issues = {(i["path"], i["code"]) for i in r.json()["issues"]}  # type: ignore[attr-defined]
+    problem = r.json()  # type: ignore[attr-defined]
+    assert (problem["status"], problem["journals"], problem["rows"]) == (422, [], 7)  # RFC 9457: the HTTP status
+    issues = {(i["path"], i["code"]) for i in problem["issues"]}
     assert issues == {
         ("/rows/2/lines", "unbalanced"),  # a journal's own problem sits on its first row
         ("/rows/4/account", "unknown_account"),  # a line's problem on that line's row
@@ -83,6 +106,9 @@ def test_a_bad_file_creates_nothing_and_says_where(client: TestClient, engine: E
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM journals")).scalar_one() == 0
         assert conn.execute(text("SELECT status FROM journal_imports")).scalar_one() == "rejected"
+    record = client.get(f"/api/v1/journal-imports/{problem['import_id']}", headers=h(PREPARER)).json()
+    assert described(JournalImportRecord, record)["status"] == "rejected"
+    assert {(i["path"], i["code"]) for i in record["issues"]} == issues
     headers_only = upload(client, "journal_key,account\n")
     assert headers_only.status_code == 422  # type: ignore[attr-defined]
     assert headers_only.json()["issues"][0]["code"] == "bad_columns"  # type: ignore[attr-defined]
@@ -128,6 +154,32 @@ def test_the_export_neutralises_spreadsheet_formulas(client: TestClient, ready: 
     exported = client.get("/api/v1/journal-population?entity_id=US01", headers=h(AUDITOR)).text
     [row] = list(csv.DictReader(io.StringIO(exported)))
     assert row["description"] == "'" + '=HYPERLINK("http://example.invalid","click")'
+
+
+def test_an_issue_names_the_files_own_row_and_column() -> None:
+    group = imports._Group(2, {}, {}, rows=[2, 3])
+    assert [
+        imports._row_path(group, path)
+        for path in (
+            "/lines/1/amount_minor",
+            "/lines/0/description",
+            "/lines/1/dimensions/program",
+            "/lines/0/values/reason_code",
+            "/lines/1/account",
+            "/header/reference",
+            "/lines",
+            "/accounting_date",
+        )
+    ] == [
+        (3, "amount"),
+        (2, "line_description"),
+        (3, "dim:program"),
+        (2, "value:reason_code"),
+        (3, "account"),
+        (2, "header:reference"),
+        (2, "lines"),  # the journal's lines as a whole: unbalanced, too few
+        (2, "accounting_date"),
+    ]
 
 
 def test_import_amounts_are_exact_ascii_and_never_crash() -> None:
