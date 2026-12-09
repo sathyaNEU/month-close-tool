@@ -472,6 +472,33 @@ def acting(tx: Connection, p: Principal, entity_id: str, level: int, on: date) -
     return None
 
 
+def allowed_actions(tx: Connection, p: Principal, row: RowMapping) -> list[str]:
+    """What the caller may do to the journal now, by the rules its steps check (Stage 9a), so a client offers only
+    those. The steps still check every rule; a move another person makes first can still refuse one of these."""
+    entity_id, status = row["entity_id"], row["status"]
+    preparer = row["created_by"] == p.user_id and holds(p.assignments, Action.JOURNAL_PREPARE, entity_id)
+    controller = holds(p.assignments, Action.PERIOD_MANAGE, entity_id)
+    out: list[str] = []
+    if status == "draft":
+        if preparer:
+            out += ["edit", "attach"] + (["submit"] if row["batch_id"] is None else [])
+        if row["batch_id"] is None and (preparer or controller):
+            out.append("cancel")
+    elif status == "pending_approval" and row["batch_id"] is None:
+        if preparer:
+            out.append("recall")
+        level = row["current_level"]
+        who = acting(tx, p, entity_id, level, now(tx).date()) if level is not None else None
+        if who is not None:
+            earlier = {x for a in store.approvals(tx, row) for x in (a["approver"], a["on_behalf_of"]) if x}
+            if row["created_by"] not in who.people() and not (who.people() & earlier):
+                out += ["approve", "reject"]
+    elif status in ("approved", "posted", "erp_confirmed") and holds(p.assignments, Action.JOURNAL_PREPARE, entity_id):
+        if tx.execute(_LIVE_REVERSAL, {"id": row["journal_id"]}).first() is None:
+            out.append("reverse")
+    return out
+
+
 def may_approve(tx: Connection, p: Principal, entity_id: str) -> bool:
     """Whether the caller has any approval authority in the entity, held directly or through a delegation.
     Checked before a journal's state, so authorization never depends on it."""

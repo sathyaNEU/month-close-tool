@@ -1,0 +1,6 @@
+// The UI's styles: IBM Carbon, with the IBM Plex fonts bundled (never the IBM CDN: a customer's workspace may block
+// egress, and the content security policy allows only this origin).
+@use "@carbon/react" with (
+  $font-path: "~@ibm/plex",
+  $use-akamai-cdn: false
+);

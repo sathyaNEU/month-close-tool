@@ -130,12 +130,17 @@ class Approval(_Described):
     batch_id: str | None
 
 
+JournalAction = Literal["edit", "attach", "submit", "cancel", "recall", "approve", "reject", "reverse"]
+
+
 class Journal(JournalSummary):
-    """One journal with its lines, the current submission's approvals and its frozen conversion, if any."""
+    """One journal with its lines, the current submission's approvals, its frozen conversion, if any, and what the
+    caller may do to it now (``workflow.allowed_actions``; the steps still check every rule)."""
 
     lines: list[JournalLine]
     approvals: list[Approval]
     conversion: dict[str, Any] | None
+    allowed_actions: list[JournalAction]
 
 
 class JournalList(_Described):

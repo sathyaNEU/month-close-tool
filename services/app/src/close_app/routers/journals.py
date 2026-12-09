@@ -95,6 +95,11 @@ def _rid() -> str | None:
     return request_id_var.get()
 
 
+def _for(tx: Connection, p: Principal, row: RowMapping) -> dict[str, Any]:
+    """A journal as the journal routes answer: its JSON, and what the caller may do to it now."""
+    return store.as_json(tx, row) | {"allowed_actions": workflow.allowed_actions(tx, p, row)}
+
+
 def check_if_match(request: Request, current: str) -> None:
     values = request.headers.getlist("if-match")
     if not values:
@@ -282,7 +287,7 @@ def create_journal(
 
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         row = workflow.create(tx, active(tx), body, created_by=p.user_id, actor=p.user_id, request_id=_rid())
-        return 201, store.as_json(tx, row), store.target(row)
+        return 201, _for(tx, p, row), store.target(row)
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
 
@@ -296,7 +301,7 @@ def create_journal(
 def get_journal(request: Request, p: Caller, journal_id: UUID) -> JSONResponse:
     with _ctx(request).engine.connect() as conn:
         row = _journal(conn, p, journal_id, Action.JOURNAL_READ)
-        return JSONResponse(store.as_json(conn, row), headers={"ETag": store.etag(row)})
+        return JSONResponse(_for(conn, p, row), headers={"ETag": store.etag(row)})
 
 
 @router.put(
@@ -316,7 +321,7 @@ def edit_journal(
         row = _journal(tx, p, journal_id, Action.JOURNAL_PREPARE, lock=True)
         check_if_match(request, store.etag(row))
         new = workflow.edit(tx, active(tx), row, body, p=p, request_id=_rid())
-        out = store.as_json(tx, new)
+        out = _for(tx, p, new)
     return JSONResponse(out, headers={"ETag": store.etag(new)})
 
 
@@ -384,7 +389,7 @@ def _register_step(verb: str, action: Action) -> None:
             authorize(tx, verb, row, p, store.target(row))
             check_if_match(request, store.etag(row))
             new = _step(tx, verb, row, p, payload, rate=rate)
-            return 200, store.as_json(tx, new), store.target(new)
+            return 200, _for(tx, p, new), store.target(new)
 
         return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
 
@@ -434,7 +439,7 @@ def reverse_journal(
         row = _journal(tx, p, journal_id, Action.JOURNAL_PREPARE, lock=True)
         day = date.fromisoformat(payload["accounting_date"]) if payload["accounting_date"] else None
         new = workflow.reverse(tx, active(tx), row, p=p, accounting_date=day, request_id=_rid())
-        return 201, store.as_json(tx, new), store.target(new)
+        return 201, _for(tx, p, new), store.target(new)
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
 

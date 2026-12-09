@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from close_app import errors, logs, middleware
+from close_app import errors, logs, middleware, ui
 from close_app.context import AppContext, build_context
 from close_app.routers import (
     close,
@@ -56,6 +56,7 @@ def create_app(settings: Settings | None = None, *, context: AppContext | None =
     app.include_router(ledger.router)
     app.include_router(close.router)
     app.include_router(people.router)
+    ui.install(app, (settings or Settings()).ui_dir if context is None else context.settings.ui_dir)
     return app
 
 

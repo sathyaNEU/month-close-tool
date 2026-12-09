@@ -219,3 +219,30 @@ def test_every_described_route_answers_as_described(client: TestClient, ready: N
     for model, answer in checks:
         _check(model, answer)
     assert listing.json()["items"], "an attachment was listed"
+
+
+def _actions(client: TestClient, journal: dict[str, Any], user: str) -> list[str]:
+    r = client.get(f"/api/v1/journals/{journal['journal_id']}", headers=h(user))
+    assert r.status_code == 200, r.text
+    actions: list[str] = r.json()["allowed_actions"]
+    return actions
+
+
+def test_a_journal_says_what_the_caller_may_do_to_it_now(client: TestClient, engine: Engine, ready: None) -> None:
+    open_period(engine, period="2026-10")  # a reversal goes into the next period
+    draft = create(client)
+    assert _actions(client, draft, PREPARER) == ["edit", "attach", "submit", "cancel"]
+    assert _actions(client, draft, CONTROLLER) == ["cancel"]  # the controller cancels anyone's draft
+    assert _actions(client, draft, APPROVER_1) == []
+    pending = moved(client, draft, "submit", PREPARER)
+    assert pending["allowed_actions"] == ["recall"]  # the steps answer with it too
+    assert _actions(client, pending, APPROVER_1) == ["approve", "reject"]
+    approved = moved(client, pending, "approve", APPROVER_1)
+    assert _actions(client, approved, PREPARER) == ["reverse"]
+    reversal = client.post(f"/api/v1/journals/{approved['journal_id']}:reverse", headers=h(PREPARER))
+    assert reversal.status_code == 201, reversal.text
+    assert _actions(client, approved, PREPARER) == []  # it has a live reversal
+    two = moved(client, moved(client, create(client, lines=TWO_LEVELS), "submit", PREPARER), "approve", APPROVER_2)
+    assert _actions(client, two, APPROVER_2) == []  # one level each
+    assert _actions(client, two, APPROVER_1) == []  # level 2 is beyond them
+    assert _actions(client, two, APPROVER_3) == ["approve", "reject"]

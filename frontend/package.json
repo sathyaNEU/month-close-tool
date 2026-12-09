@@ -1,0 +1,44 @@
+{
+  "name": "close-ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The month-close platform's UI: a single-page app the FastAPI app serves (Stage 9).",
+  "type": "module",
+  "engines": {
+    "node": ">=26.0.0 <27"
+  },
+  "overrides": {
+    "eslint-plugin-jsx-a11y": {
+      "eslint": "$eslint"
+    }
+  },
+  "dependencies": {
+    "@carbon/icons-react": "11.93.0",
+    "@carbon/react": "1.122.1",
+    "@tanstack/react-query": "5.108.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "8.5.3"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "8.0.0",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.14",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "eslint": "10.16.0",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "jsdom": "31.0.1",
+    "openapi-typescript": "7.13.0",
+    "sass": "1.108.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  }
+}

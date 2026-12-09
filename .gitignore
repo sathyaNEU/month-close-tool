@@ -33,3 +33,11 @@ derby.log
 # Research stays private (the repository is public): the BlackLine research report and its notes
 reports/
 research_notes/
+
+# Stage 9a: the UI's dependencies, build and browser-test output; the build copied into the app's wheel
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+services/app/src/close_app/ui_dist/

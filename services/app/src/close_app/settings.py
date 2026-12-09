@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     job_id_post_journals: int | None = None  # Stage 7b; the app's job resource in production
     job_id_journal_ref: int | None = None  # Stage 8a: the journaling stand-in
     lake_root: str = "s3a://close-lake/local"
+    # Stage 9a: the built UI. None means the copy packaged with the app (close_app/ui_dist), if there is one.
+    ui_dir: str | None = None
 
     scheduler_enabled: bool = True
     relay_interval_s: int = 1

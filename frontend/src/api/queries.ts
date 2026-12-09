@@ -1,0 +1,163 @@
+// Server state for the screens (Stage 9a): TanStack Query hooks over the API calls.
+//
+// The client already retries what is safe to retry, so queries don't retry again. After a change, the journal's
+// cache entry takes the answer and the lists that show it refresh.
+
+import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { api, type JournalQuery, type Verb } from "./endpoints";
+import type { Journal, JournalDraft, Person } from "./types";
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: true },
+    mutations: { retry: false },
+  },
+});
+
+export const keys = {
+  whoami: ["whoami"] as const,
+  journals: (query: JournalQuery) => ["journals", query] as const,
+  journal: (id: string) => ["journal", id] as const,
+  history: (id: string) => ["journal", id, "history"] as const,
+  attachments: (id: string) => ["journal", id, "attachments"] as const,
+  setup: (entityId: string) => ["setup", entityId] as const,
+  periods: ["periods"] as const,
+  notifications: ["notifications"] as const,
+  person: (id: string) => ["person", id] as const,
+  checklist: (entityId: string, period: string) => ["checklist", entityId, period] as const,
+};
+
+export const useWhoAmI = () =>
+  useQuery({ queryKey: keys.whoami, queryFn: ({ signal }) => api.whoami(signal), staleTime: 5 * 60_000 });
+
+export const useJournals = (query: JournalQuery, enabled = true) =>
+  useQuery({
+    queryKey: keys.journals(query),
+    queryFn: ({ signal }) => api.journals(query, signal),
+    enabled,
+    placeholderData: (previous) => previous, // keep the last page on screen while the next one loads
+  });
+
+export const useJournal = (id: string) =>
+  useQuery({ queryKey: keys.journal(id), queryFn: ({ signal }) => api.journal(id, signal) });
+
+export const useHistory = (id: string) =>
+  useQuery({ queryKey: keys.history(id), queryFn: ({ signal }) => api.history(id, signal) });
+
+export const useAttachments = (id: string) =>
+  useQuery({ queryKey: keys.attachments(id), queryFn: ({ signal }) => api.attachments(id, signal) });
+
+export const useSetup = (entityId: string | undefined) =>
+  useQuery({
+    queryKey: keys.setup(entityId ?? ""),
+    queryFn: ({ signal }) => api.setup(entityId ?? "", signal),
+    enabled: entityId !== undefined && entityId !== "",
+    staleTime: 10 * 60_000,
+  });
+
+export const usePeriods = () =>
+  useQuery({ queryKey: keys.periods, queryFn: ({ signal }) => api.periods(undefined, signal) });
+
+export const useNotifications = () =>
+  useQuery({ queryKey: keys.notifications, queryFn: ({ signal }) => api.notifications(signal) });
+
+export const useChecklist = (entityId: string | undefined, period: string | undefined) =>
+  useQuery({
+    queryKey: keys.checklist(entityId ?? "", period ?? ""),
+    queryFn: ({ signal }) => api.checklist(entityId ?? "", period ?? "", signal),
+    enabled: Boolean(entityId) && Boolean(period),
+  });
+
+// ---------------------------------------------------------------------------------------------- people
+
+const waiting = new Map<string, ((person: Person | null) => void)[]>();
+let flushing: ReturnType<typeof setTimeout> | undefined;
+const BATCH = 200;
+
+async function flush(): Promise<void> {
+  flushing = undefined;
+  const ids = [...waiting.keys()].slice(0, BATCH);
+  const callbacks = ids.map((id) => [id, waiting.get(id) ?? []] as const);
+  for (const id of ids) waiting.delete(id);
+  if (waiting.size > 0) flushing = setTimeout(() => void flush(), 0);
+  let found = new Map<string, Person>();
+  try {
+    found = new Map((await api.people(ids)).items.map((p) => [p.user_id, p]));
+  } catch {
+    // names are a courtesy: a page still shows the ids
+  }
+  for (const [id, resolvers] of callbacks) for (const resolve of resolvers) resolve(found.get(id) ?? null);
+}
+
+/** One person, looked up with every other name asked for in the same moment: one request per page, not per row. */
+function loadPerson(id: string): Promise<Person | null> {
+  return new Promise((resolve) => {
+    waiting.set(id, [...(waiting.get(id) ?? []), resolve]);
+    flushing ??= setTimeout(() => void flush(), 10);
+  });
+}
+
+export const usePerson = (id: string | null | undefined) =>
+  useQuery({
+    queryKey: keys.person(id ?? ""),
+    queryFn: () => loadPerson(id ?? ""),
+    enabled: Boolean(id) && !id?.startsWith("system:"),
+    staleTime: 30 * 60_000,
+  });
+
+// ---------------------------------------------------------------------------------------------- changes
+
+function useJournalChanged(): (journal: Journal) => void {
+  const client = useQueryClient();
+  return (journal) => {
+    client.setQueryData(keys.journal(journal.journal_id), journal);
+    void client.invalidateQueries({ queryKey: ["journals"] });
+    void client.invalidateQueries({ queryKey: keys.history(journal.journal_id) });
+  };
+}
+
+export function useMove(journal: Journal) {
+  const changed = useJournalChanged();
+  return useMutation({
+    mutationFn: ({ verb, reason }: { verb: Verb; reason?: string }) =>
+      api.move(journal.journal_id, verb, journal.etag, crypto.randomUUID(), reason),
+    onSuccess: changed,
+  });
+}
+
+export function useReverse(journal: Journal) {
+  const changed = useJournalChanged();
+  return useMutation({
+    mutationFn: () => api.reverse(journal.journal_id, crypto.randomUUID()),
+    onSuccess: changed,
+  });
+}
+
+/** Save a draft: a new one (with the key its form keeps until it succeeds) or an edit (with the ETag it was read at). */
+export function useSaveDraft() {
+  const changed = useJournalChanged();
+  return useMutation({
+    mutationFn: (save: { draft: JournalDraft } & ({ key: string } | { id: string; etag: string })) =>
+      "id" in save ? api.editJournal(save.id, save.etag, save.draft) : api.createJournal(save.draft, save.key),
+    onSuccess: changed,
+  });
+}
+
+export function useAttachmentChanges(journalId: string) {
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: keys.attachments(journalId) });
+    void client.invalidateQueries({ queryKey: keys.journal(journalId) });
+  };
+  const attach = useMutation({
+    mutationFn: (file: { file_name: string; content_type: string; content_base64: string }) =>
+      api.attach(journalId, file, crypto.randomUUID()),
+    onSuccess: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: (attachmentId: string) => api.removeAttachment(journalId, attachmentId, crypto.randomUUID()),
+    onSuccess: refresh,
+  });
+  return { attach, remove };
+}
