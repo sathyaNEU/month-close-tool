@@ -1,0 +1,13 @@
+{
+  "_about": "Each operation's p95 limit in ms for make load-test (Stage 12a): 2.5 times the first baseline's p95, rounded up to 5 ms. The baseline: 10,000 people at one operation each two minutes (83 a second), 48 clients, 180 s, on the local stack of the 4-vCPU cloud machine the gates run on, 2026-12-09.",
+  "approvals": 160,
+  "approve": 275,
+  "draft": 285,
+  "home_counts": 125,
+  "journal": 135,
+  "journals": 135,
+  "notifications": 110,
+  "periods": 120,
+  "submit": 375,
+  "whoami": 70
+}

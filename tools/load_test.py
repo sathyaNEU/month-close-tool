@@ -6,18 +6,22 @@
 It sends the identity headers the Apps proxy sets, so it runs where the proxy would: in a container of the app's own
 image on the stack's network (``make load-test``), never through the published dev proxy, which knows six people.
 
-1. **People.** Grants ``--people`` people one role each in US01, as the stack's platform administrator, through the
-   API: most prepare journals, some approve at level 1 or 2, a few audit. A grant already made is left as it is, so
-   a second run seeds nothing new.
+1. **People.** Grants ``--people`` people one role each in US01: most prepare journals, some approve at level 1 or 2,
+   a few audit. With the migrator's ``PG*`` settings (``make load-test`` passes them), in two statements; otherwise
+   through the API as the stack's platform administrator, waiting out the per-person write limit (Stage 11b) as its
+   Retry-After says. A grant already made is left as it is, so a second run seeds nothing new.
 2. **A close's mix,** from ``--clients`` concurrent clients for ``--seconds``, each request as a person picked at
    random: who am I, Home's counts, the journal list, the approvals inbox, notifications and periods; drafts,
-   submissions and approvals.
+   submissions and approvals. Paced at ``--rate`` operations a second, by default one each two minutes from every
+   person (about 83 a second for 10,000): the close's peak hour, people reading and acting between pauses. A rate
+   of 0 sends as fast as the clients can, to find one instance's capacity.
 3. **The report:** each operation's count, statuses and latency percentiles, the throughput, every 503 and whether it
    carried Retry-After; then the audit chain is verified, a slice at a time, as the platform administrator. One
    ``LOAD_RESULT`` line of JSON holds it all, and the exit status is 1 on any 500, a 503 without Retry-After, an
    operation over its ``--budget`` (p95, ms), or a chain that doesn't verify.
 
-Standard library only (the app's image runs it as it is). The data is sample data (CLAUDE.md rule 14).
+Standard library only, but for psycopg when seeding through SQL (the app's image has it). The data is sample data
+(CLAUDE.md rule 14).
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import os
 import random
 import sys
 import threading
@@ -234,8 +239,35 @@ def one(op: str, client: Client, world: World, tally: Tally, rng: random.Random)
             tally.add(op, client.call("POST", path, who, headers={"If-Match": detail.body["etag"]}))
 
 
+_SEED_GRANTS: Final = (
+    "INSERT INTO role_assignments (assignment_id, user_id, role, scope, granted_by) "
+    "SELECT gen_random_uuid(), u, r, %(scope)s, 'load-test' "
+    "FROM unnest(%(users)s::text[], %(roles)s::text[]) AS g (u, r) "
+    "ON CONFLICT (user_id, role, scope) WHERE revoked_at IS NULL DO NOTHING"
+)
+_SEED_PEOPLE: Final = (
+    "INSERT INTO people (user_id, email, display_name) "
+    "SELECT u, u || '@example.com', 'Load ' || u FROM unnest(%(users)s::text[]) AS p (u) "
+    "ON CONFLICT (user_id) DO NOTHING"
+)
+
+
+def seed_sql(roles: dict[str, list[str]]) -> dict[str, int]:
+    """Grant each person their role, and name them, in two statements as the migrator (the ``PG*`` environment)."""
+    import psycopg  # the app's image has it; only this path needs it
+
+    users = [who for people in roles.values() for who in people]
+    held = [role for role, people in roles.items() for _ in people]
+    with psycopg.connect() as conn:
+        conn.execute("SET search_path = close")
+        granted = conn.execute(_SEED_GRANTS, {"scope": ENTITY, "users": users, "roles": held}).rowcount
+        named = conn.execute(_SEED_PEOPLE, {"users": users}).rowcount
+    return {"granted": granted, "named": named}
+
+
 def seed(base: str, roles: dict[str, list[str]], clients: int) -> dict[str, int]:
-    """Grant each person their role, through the API as the platform administrator; a grant made before is a 409."""
+    """Grant each person their role, through the API as the platform administrator; a grant made before is a 409.
+    The per-person write limit answers 429 with Retry-After: the grant is sent again after it."""
     grants = [(who, role) for role, people in roles.items() for who in people]
     outcome: Counter[int] = Counter()
     lock = threading.Lock()
@@ -248,9 +280,13 @@ def seed(base: str, roles: dict[str, list[str]], clients: int) -> dict[str, int]
                 if not queue:
                     return
                 who, role = queue.pop()
-            answer = client.call(
-                "POST", "/api/v1/role-assignments", ADMIN, body={"user_id": who, "role": role, "scope": ENTITY}
-            )
+            while True:
+                answer = client.call(
+                    "POST", "/api/v1/role-assignments", ADMIN, body={"user_id": who, "role": role, "scope": ENTITY}
+                )
+                if answer.status not in (429, 503):
+                    break
+                time.sleep(float(answer.headers.get("retry-after", "1")))
             with lock:
                 outcome[answer.status] += 1
 
@@ -262,14 +298,27 @@ def seed(base: str, roles: dict[str, list[str]], clients: int) -> dict[str, int]
     return {str(k): v for k, v in sorted(outcome.items())}
 
 
-def drive(base: str, world: World, clients: int, seconds: float, seed_value: int) -> tuple[Tally, float]:
-    tally, stop = Tally(), time.monotonic() + seconds
+def drive(
+    base: str, world: World, *, clients: int, seconds: float, seed_value: int, rate: float = 0.0
+) -> tuple[Tally, float]:
+    """Each client runs operations until ``seconds`` pass; with a ``rate``, it starts one every ``clients / rate``
+    seconds on a fixed schedule (late operations don't push the next ones back), so the clients together keep the
+    rate while the app keeps up."""
+    tally, began = Tally(), time.monotonic()
+    stop = began + seconds
     ops = [op for op, _, _ in MIX]
     weights = [w for _, w, _ in MIX]
+    interval = clients / rate if rate > 0 else 0.0
 
     def work(n: int) -> None:
         rng, client = random.Random(seed_value * 1000 + n), Client(base)  # noqa: S311 (a workload, not a secret)
+        due = began + rng.uniform(0, interval)  # spread the clients' first operations over one interval
         while time.monotonic() < stop:
+            if interval:
+                wait = due - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                due += interval
             try:
                 one(rng.choices(ops, weights)[0], client, world, tally, rng)
             except (ConnectionError, http.client.HTTPException, TimeoutError) as exc:
@@ -336,19 +385,28 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--people", type=int, default=10_000)
     parser.add_argument("--clients", type=int, default=48, help="concurrent clients")
     parser.add_argument("--seconds", type=float, default=180.0)
+    parser.add_argument(
+        "--rate", type=float, help="operations a second (default: one each two minutes per person; 0: unpaced)"
+    )
     parser.add_argument("--seed", type=int, default=12, help="the random choices' seed")
     parser.add_argument("--budget", type=Path, help="a JSON object: each operation's p95 limit, in ms")
     parser.add_argument("--skip-seed", action="store_true", help="the people are granted already")
     args = parser.parse_args(argv)
     roles = roles_of(args.people)
-    seeded: dict[str, int] = {} if args.skip_seed else seed(args.base, roles, args.clients)
+    seeded: dict[str, int] = {}
+    if not args.skip_seed:
+        seeded = seed_sql(roles) if os.environ.get("PGUSER") else seed(args.base, roles, args.clients)
     print(f"seeded {args.people} people: {seeded or 'skipped'}", flush=True)
-    tally, elapsed = drive(args.base, World(roles), args.clients, args.seconds, args.seed)
+    rate = args.people / 120 if args.rate is None else args.rate
+    tally, elapsed = drive(
+        args.base, World(roles), clients=args.clients, seconds=args.seconds, seed_value=args.seed, rate=rate
+    )
     budget = json.loads(args.budget.read_text()) if args.budget and args.budget.exists() else {}
     if args.budget and not budget:
         print(f"no budget at {args.budget}: this run is a baseline", flush=True)
     result = report(tally, elapsed, {k: float(v) for k, v in budget.items() if not k.startswith("_")})
-    result |= {"people": args.people, "clients": args.clients, "seeded": seeded, "chain": verify_chain(args.base)}
+    result |= {"people": args.people, "clients": args.clients, "rate": rate, "seeded": seeded}
+    result["chain"] = verify_chain(args.base)
     for op, row in result["operations"].items():
         print(f"{op:14s} n={row['count']:6d} p50={row['p50']:8.1f} p95={row['p95']:8.1f} p99={row['p99']:8.1f} "
               f"max={row['max']:8.1f} {row['statuses']}", flush=True)  # fmt: skip

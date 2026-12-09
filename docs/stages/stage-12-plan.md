@@ -77,3 +77,14 @@ Every Stage 11d criterion runs as regression, and:
 4. **The scheduler's work grows with what is due, not with history,** and the purges finish.
 5. **Every list is paged or bounded by its parent,** and the UI pages them. This is shown by the route inventory and the browser suite.
 6. **The audit chain verifies after the load test,** and the chain function's hashes equal the Python verifier's.
+
+## 12a as built
+
+Built as decided, with these details settled on the way ([stage-12a-summary.md](stage-12a-summary.md)):
+
+- **Four migrations.** 0015 has the hot queries' indexes. 0016 has the purges' indexes and `purge_notifications`, whose retentions are fixed in the function, so the app can't widen them. 0017 has `audit_append`. 0018 has the paged lists' indexes.
+- **The chain's function runs as its owner,** and the app lost its right to insert events or move the head. The Lakebase setup's check says so: "app role appends to the audit log only through audit_append".
+- **The reminders write only the latest due one,** so a tick that comes late sends one reminder, not a burst.
+- **The recurring journals' rate lookup** was found asking the read path for every past period every minute. It now asks only for a journal that can be made.
+- **The load test runs in a container of the app's image** on the stack's network: the dev proxy knows six people, and the Apps proxy would set the identity headers. `pg_stat_statements`, preloaded on the stack's Postgres, gives the busiest statements.
+- **Sizing follows Databricks' documented limits:** Lakebase's range and connections per size, and at most 5 app instances by default.

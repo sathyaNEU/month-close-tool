@@ -37,11 +37,11 @@ _APPROVALS: Final = text(
     "SELECT level, approver, on_behalf_of, content_hash, approved_at, batch_id FROM journal_approvals "
     "WHERE journal_id = :id AND submission = :s ORDER BY level"
 )
-_COUNTER_ROW: Final = text(
-    "INSERT INTO journal_counters (entity_id, last_number) VALUES (:e, 0) ON CONFLICT (entity_id) DO NOTHING"
-)
+# Stage 12a: one statement takes the counter row's lock, once: an insert that does nothing waits on a row another
+# draft holds, then the update waits again, so two statements queued twice behind every other draft.
 _NEXT: Final = text(
-    "UPDATE journal_counters SET last_number = last_number + 1 WHERE entity_id = :e RETURNING last_number"
+    "INSERT INTO journal_counters AS c (entity_id, last_number) VALUES (:e, 1) "
+    "ON CONFLICT (entity_id) DO UPDATE SET last_number = c.last_number + 1 RETURNING last_number"
 )
 _INSERT: Final = text(
     "INSERT INTO journals (journal_id, entity_id, number, template_id, template_version, period, accounting_date, "
@@ -192,7 +192,6 @@ def insert_conversion(tx: Connection, row: RowMapping, frozen: Conversion, *, su
 
 def next_number(tx: Connection, entity_id: str) -> int:
     """The entity's next journal number: consecutive, because the counter row moves in this transaction."""
-    tx.execute(_COUNTER_ROW, {"e": entity_id})
     return int(tx.execute(_NEXT, {"e": entity_id}).scalar_one())
 
 

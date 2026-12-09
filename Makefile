@@ -171,7 +171,8 @@ PSQL := $(STACK) exec -T postgres sh -c 'psql -X -q -U "$$POSTGRES_USER" -d clos
 load-test: ## Stage 12a: a close's mix for 10,000 people from beside the app on the stack's network (make up first)
 	$(RUN) python tools/ui_sample_data.py
 	$(PSQL) "CREATE EXTENSION IF NOT EXISTS pg_stat_statements; SELECT pg_stat_statements_reset()" >/dev/null
-	docker run --rm --network close_backend -v "$(CURDIR)/tools:/load:ro" --entrypoint python close-app:local \
+	docker run --rm --network close_backend -v "$(CURDIR)/tools:/load:ro" --env-file .local/secrets/pg-migrator.env \
+	  -e PGHOST=postgres -e PGPORT=5432 --entrypoint python close-app:local \
 	  /load/load_test.py --base http://app:8000 --budget /load/load_budget.json $(LOAD_ARGS)
 	$(PSQL) "SELECT calls, round(total_exec_time) AS total_ms, round(mean_exec_time::numeric, 2) AS mean_ms, \
 	  rows, left(regexp_replace(query, '\s+', ' ', 'g'), 150) AS query FROM pg_stat_statements \
