@@ -259,6 +259,14 @@ CLOSE_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8b: on an automatic ta
     ("POST", "/api/v1/flux/explanations", in_us01(CLOSE_PREPARERS), FLUX_LINE),
     ("POST", "/api/v1/flux/reviews", in_us01(CLOSE_REVIEWERS), {"entity_id": "US01", "period": "2026-09"}),
 ]
+AR = "/api/v1/access-reviews"  # Stage 11a
+ACCESS_REVIEW_ROWS: list[tuple[str, str, Rule, Any]] = [  # the world's review covers US01, opened by an admin
+    ("POST", AR, global_(ADMINS), {"scopes": ["EU01"], "due_on": "2026-12-31"}),  # 409 while the world's is open
+    ("GET", AR, anywhere(OVERSEERS), None),
+    ("GET", AR + "/{review_id}", anywhere(OVERSEERS), None),
+    ("POST", AR + "/{review_id}/items/{assignment_id}:decide", in_us01(CONTROLLERS | ADMINS), {"decision": "keep"}),
+    ("POST", AR + "/{review_id}:close", global_(ADMINS), None),  # 409 while items are undecided
+]
 RECONCILIATION_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8c: assigned to someone outside the matrix
     ("GET", RC, in_us01(READERS), None),
     ("GET", RC + "/summary", in_us01(READERS), None),
@@ -288,6 +296,7 @@ MATRIX: list[tuple[str, str, Rule, Any]] = [
     *POSTING_ROWS,
     *CLOSE_ROWS,
     *RECONCILIATION_ROWS,
+    *ACCESS_REVIEW_ROWS,
     ("GET", MS, in_us01(EVERYONE), None),
     ("POST", MS, in_us01(AUTHORS), "ms"),
     ("GET", MS + "/{config_id}/versions", in_us01(EVERYONE), None),
@@ -538,7 +547,13 @@ def world(client: TestClient, engine: Engine) -> dict[str, str]:
     key = {"Idempotency-Key": f"setup-{uuid.uuid4()}"}
     run = client.post("/api/v1/smoke/runs", json={"rows": 10}, headers=_headers(SETUP_AUTHOR, **key))
     assert run.status_code == 202
-    return {"run_id": run.json()["run_id"], **_journal_world(client, engine)}
+    world = {"run_id": run.json()["run_id"], **_journal_world(client, engine)}
+    assign(engine, "matrix-admin", "platform_admin", "GLOBAL")  # Stage 11a: a review of US01's access
+    key = {"Idempotency-Key": f"setup-{uuid.uuid4()}"}
+    opened = client.post(AR, json={"scopes": ["US01"], "due_on": "2026-12-31"}, headers=_headers("matrix-admin", **key))
+    assert opened.status_code == 201, opened.text
+    item = next(i for i in opened.json()["items"] if i["user_id"] == PREPARER)  # not a matrix user: no self-review
+    return {**world, "review_id": opened.json()["review_id"], "review_item": item["assignment_id"]}
 
 
 def _call(client: TestClient, engine: Engine, world: dict[str, str], user: str, entry: tuple[Any, ...]) -> Any:
@@ -548,7 +563,7 @@ def _call(client: TestClient, engine: Engine, world: dict[str, str], user: str, 
     kind, config_id = GLOBAL_RESOURCES.get(resource) or ENTITY_RESOURCES.get(resource, ("match_set", MS_ID))
     values = {**world, "config_id": config_id, "version": "1"}
     if "{assignment_id}" in path:
-        values["assignment_id"] = _fresh_assignment(engine)
+        values["assignment_id"] = world["review_item"] if path.startswith(AR) else _fresh_assignment(engine)
     if "{version}" in path and method != "GET":
         headers["If-Match"] = _etag(engine, kind, config_id)
     if path.startswith(R):

@@ -1,6 +1,8 @@
 // The API calls the UI makes (Stage 9a), typed from the OpenAPI document.
 import { request, type Answer } from "./client";
 import type {
+  AccessReview,
+  AccessReviewSummary,
   Assignment,
   Attachment,
   AuditEventList,
@@ -309,6 +311,22 @@ export const governanceApi = {
     data(request<Assignment>("/api/v1/role-assignments", { method: "POST", body, idempotencyKey: key })),
   revoke: (assignmentId: string, key: string) =>
     data(request<Assignment>(`/api/v1/role-assignments/${assignmentId}:revoke`, { method: "POST", idempotencyKey: key })),
+  accessReviews: (signal?: AbortSignal) =>
+    data(request<{ items: AccessReviewSummary[] }>("/api/v1/access-reviews", { signal })),
+  accessReview: (reviewId: string, signal?: AbortSignal) =>
+    data(request<AccessReview>(`/api/v1/access-reviews/${reviewId}`, { signal })),
+  openReview: (body: { scopes: string[]; due_on: string }, key: string) =>
+    data(request<AccessReview>("/api/v1/access-reviews", { method: "POST", body, idempotencyKey: key })),
+  decideReview: (reviewId: string, assignmentId: string, body: { decision: string; reason?: string }, key: string) =>
+    data(
+      request<AccessReview>(`/api/v1/access-reviews/${reviewId}/items/${assignmentId}:decide`, {
+        method: "POST",
+        body,
+        idempotencyKey: key,
+      }),
+    ),
+  closeReview: (reviewId: string, key: string) =>
+    data(request<AccessReview>(`/api/v1/access-reviews/${reviewId}:close`, { method: "POST", idempotencyKey: key })),
   searchPeople: (q: string, signal?: AbortSignal) =>
     data(request<{ items: Person[] }>("/api/v1/people", { query: { q }, signal })),
   delegations: (signal?: AbortSignal) => data(request<{ items: Delegation[] }>("/api/v1/delegations", { signal })),

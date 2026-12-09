@@ -886,6 +886,45 @@ class AssignmentList(_Described):
     items: list[Assignment]
 
 
+class AccessReviewSummary(_Described):  # Stage 11a
+    review_id: str
+    scopes: list[str]
+    due_on: str
+    status: str
+    opened_by: str
+    opened_at: str
+    closed_by: str | None
+    closed_at: str | None
+    item_count: int
+    revoked: int | None
+    row_version: int
+
+
+class AccessReviewItem(_Described):
+    review_id: str
+    assignment_id: str
+    user_id: str
+    role: str
+    scope: str
+    granted_by: str
+    granted_at: str
+    decision: str | None
+    reason: str | None
+    decided_by: str | None
+    decided_at: str | None
+    row_version: int
+    may_decide: bool
+
+
+class AccessReview(AccessReviewSummary):
+    undecided: int
+    items: list[AccessReviewItem]
+
+
+class AccessReviewList(_Described):
+    items: list[AccessReviewSummary]
+
+
 class Delegation(_Described):
     delegation_id: str
     delegator: str

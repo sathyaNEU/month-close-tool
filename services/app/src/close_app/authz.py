@@ -64,6 +64,7 @@ class Action(StrEnum):
     CLOSE_PREPARE = "close.prepare"  # Stage 8b: prepare close tasks assigned to you, run checks, explain flux
     CLOSE_REVIEW = "close.review"  # review close tasks assigned to you, and sign off the flux review
     EVIDENCE_EXPORT = "evidence.export"  # Stage 11a: download a period's evidence pack
+    ACCESS_REVIEW = "access.review"  # Stage 11a: decide access review items in one's scope (never one's own)
 
 
 READ_ACTIONS: Final = frozenset(
@@ -85,7 +86,9 @@ _L1 = _JOURNALS | {Action.JOURNAL_APPROVE_L1, Action.JOURNAL_DELEGATE, Action.CL
 _L2 = _L1 | {Action.JOURNAL_APPROVE_L2}
 _L3 = _L2 | {Action.JOURNAL_APPROVE_L3}
 POLICY: Final[dict[Role, frozenset[Action]]] = {
-    Role.PLATFORM_ADMIN: frozenset({Action.CONFIG_READ, Action.AUDIT_READ, Action.ACCESS_READ, Action.ACCESS_GRANT}),
+    Role.PLATFORM_ADMIN: frozenset(
+        {Action.CONFIG_READ, Action.AUDIT_READ, Action.ACCESS_READ, Action.ACCESS_GRANT, Action.ACCESS_REVIEW}
+    ),
     Role.CONFIG_AUTHOR: frozenset({Action.CONFIG_READ, Action.CONFIG_AUTHOR}),
     Role.CONFIG_APPROVER: frozenset({Action.CONFIG_READ, Action.CONFIG_APPROVE, Action.CONFIG_ACTIVATE}),
     Role.MATCH_PREPARER: frozenset({Action.CONFIG_READ, Action.SMOKE_RUN}),
@@ -105,6 +108,7 @@ POLICY: Final[dict[Role, frozenset[Action]]] = {
         Action.CLOSE_PREPARE,
         Action.CLOSE_REVIEW,
         Action.EVIDENCE_EXPORT,
+        Action.ACCESS_REVIEW,
     },
     Role.AUDITOR: _JOURNALS | {Action.AUDIT_READ, Action.ACCESS_READ, Action.JOURNAL_EXPORT, Action.EVIDENCE_EXPORT},
     Role.INTEGRATION_CLIENT: frozenset(

@@ -43,7 +43,7 @@ from close_platform.query.rates import DataFrameRates, RateLookup
 from close_platform.runs import Attempt, Run
 from close_platform.scheduler import PeriodicTask, Scheduler
 
-SCHEMA_HEAD = "0012"  # must equal the Alembic head; asserted by tests/test_migrations.py
+SCHEMA_HEAD = "0013"  # must equal the Alembic head; asserted by tests/test_migrations.py
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 CREDENTIAL_REFRESH_S: Final = 60  # each instance checks its Lakebase token this often; it renews 10 min before expiry
 

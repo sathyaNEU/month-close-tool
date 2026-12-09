@@ -27,6 +27,8 @@ TABLES = {
     "erp_trial_balance_lines", "close_checklists", "close_tasks", "close_task_events", "flux_explanations",
     "flux_reviews", "people", "reconciliations", "reconciliation_items", "reconciliation_events", "supporting_runs",
     "supporting_balances",
+    "access_reviews",  # Stage 11a
+    "access_review_items",
 }  # fmt: skip
 
 

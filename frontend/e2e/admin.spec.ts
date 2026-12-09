@@ -71,6 +71,37 @@ test("an administrator grants a role to a colleague found by name, and revokes i
   await expect(granted).toHaveCount(0);
 });
 
+test("an administrator opens an access review, and US01's controller keeps a colleague's role, never their own", async ({
+  page,
+}) => {
+  await signIn(page, "alice"); // so the directory knows alice's name
+  await page.goto("/");
+  await signIn(page, "dave"); // a platform administrator, and US01's controller
+  await page.goto("/admin/access-reviews");
+  await expect(page.getByRole("heading", { level: 1, name: "Access reviews" })).toBeVisible();
+  const open = page.getByRole("button", { name: "Open a review" });
+  if (await open.isVisible()) {
+    await open.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("checkbox", { name: "Global roles" }).uncheck({ force: true });
+    for (const other of await dialog.getByRole("checkbox").all()) {
+      if ((await other.getAttribute("id")) !== "scope-US01") await other.uncheck({ force: true });
+    }
+    await dialog.getByLabel("Due on").fill("2026-12-31");
+    await expectAccessible(page);
+    await dialog.getByRole("button", { name: "Open a review" }).click();
+    await expect(dialog).toBeHidden();
+  }
+  await page.getByRole("row", { name: /Open/ }).getByRole("link").first().click();
+  await expect(page.getByRole("heading", { level: 1, name: /Access review of/ })).toBeVisible();
+  const mine = page.getByRole("row").filter({ hasText: "1004" }).filter({ hasText: "controller" });
+  await expect(mine.getByRole("button", { name: /Keep/ })).toHaveCount(0); // nobody reviews their own access
+  const alices = page.getByRole("row").filter({ hasText: "1001" }).filter({ hasText: "journal_preparer" });
+  await alices.getByRole("button", { name: /Keep/ }).click();
+  await expect(alices.getByText("Keep", { exact: true })).toBeVisible();
+  await expectAccessible(page);
+});
+
 test("an approver delegates next year's approvals and ends the delegation", async ({ page }) => {
   await signIn(page, "alice"); // so the directory knows alice's name
   await page.goto("/");

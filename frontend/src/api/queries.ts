@@ -541,6 +541,45 @@ export function useAccessChanges() {
   return { grant, revoke };
 }
 
+export const useAccessReviews = () =>
+  useQuery({ queryKey: ["access-reviews"], queryFn: ({ signal }) => governanceApi.accessReviews(signal) });
+
+export const useAccessReview = (reviewId: string | undefined) =>
+  useQuery({
+    queryKey: ["access-review", reviewId ?? ""],
+    queryFn: ({ signal }) => governanceApi.accessReview(reviewId ?? "", signal),
+    enabled: reviewId !== undefined,
+  });
+
+/** Stage 11a: open a review, decide its items, close it; each refreshes the reviews and who holds access. */
+export function useAccessReviewChanges() {
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: ["access-reviews"] });
+    void client.invalidateQueries({ queryKey: ["access-review"] });
+    void client.invalidateQueries({ queryKey: ["assignments"] });
+  };
+  const open = useMutation({
+    mutationFn: (body: { scopes: string[]; due_on: string }) => governanceApi.openReview(body, newId()),
+    onSuccess: refresh,
+  });
+  const decide = useMutation({
+    mutationFn: (v: { reviewId: string; assignmentId: string; decision: string; reason?: string }) =>
+      governanceApi.decideReview(
+        v.reviewId,
+        v.assignmentId,
+        { decision: v.decision, ...(v.reason === undefined ? {} : { reason: v.reason }) },
+        newId(),
+      ),
+    onSuccess: refresh,
+  });
+  const close = useMutation({
+    mutationFn: (reviewId: string) => governanceApi.closeReview(reviewId, newId()),
+    onSuccess: refresh,
+  });
+  return { open, decide, close };
+}
+
 export const usePeopleSearch = (q: string) =>
   useQuery({
     queryKey: ["people-search", q],

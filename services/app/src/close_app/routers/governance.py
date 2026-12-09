@@ -17,14 +17,17 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Any, Final
+from datetime import date
+from typing import Annotated, Any, Final, Literal
 
 from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
-from close_app import audit, idempotency
+from close_app import access_reviews, audit, idempotency
 from close_app.api_models import (
+    AccessReview,
+    AccessReviewList,
     Assignment,
     AssignmentList,
     AuditEventList,
@@ -268,3 +271,112 @@ def revoke(request: Request, p: Caller, assignment_id: uuid.UUID, idempotency_ke
         return 200, {**_assignment_json(row), "revoked_by": p.user_id}, f"assignment:{assignment_id}"
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, {"assignment_id": str(assignment_id)}, effect)
+
+
+# ---------------------------------------------------------------------------------------------- access reviews (11a)
+
+
+class OpenReviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scopes: list[Annotated[str, Field(pattern=SCOPE)]] = Field(min_length=1, max_length=500)
+    due_on: date
+
+
+class DecideBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["keep", "revoke"]
+    reason: str | None = Field(default=None, max_length=access_reviews.MAX_REASON)
+
+
+@router.post(
+    "/access-reviews",
+    status_code=201,
+    openapi_extra=access(Action.ACCESS_GRANT),
+    name="open_access_review",
+    responses=described(AccessReview, status=201),
+)
+def open_access_review(
+    request: Request,
+    p: Caller,
+    body: OpenReviewBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        review_id = access_reviews.open_review(tx, body.scopes, body.due_on, p=p, request_id=request_id_var.get())
+        review, items = access_reviews.get(tx, review_id)
+        return 201, access_reviews.review_json(review, items, p), f"access_review:{review_id}"
+
+    return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
+
+
+@router.get(
+    "/access-reviews",
+    openapi_extra=access(Action.ACCESS_READ),
+    name="list_access_reviews",
+    responses=described(AccessReviewList),
+)
+def list_access_reviews(request: Request, p: Caller) -> dict[str, Any]:
+    if not holds_anywhere(p.assignments, Action.ACCESS_READ):
+        raise deny(p, Action.ACCESS_READ, "access-reviews")
+    with _ctx(request).engine.connect() as conn:
+        return {"items": [access_reviews.summary_json(r) for r in access_reviews.reviews(conn)]}
+
+
+@router.get(
+    "/access-reviews/{review_id}",
+    openapi_extra=access(Action.ACCESS_READ),
+    name="get_access_review",
+    responses=described(AccessReview),
+)
+def get_access_review(request: Request, p: Caller, review_id: uuid.UUID) -> dict[str, Any]:
+    if not holds_anywhere(p.assignments, Action.ACCESS_READ):
+        raise deny(p, Action.ACCESS_READ, f"access_review:{review_id}")
+    with _ctx(request).engine.connect() as conn:
+        review, items = access_reviews.get(conn, review_id)
+    return access_reviews.review_json(review, items, p)
+
+
+@router.post(
+    "/access-reviews/{review_id}/items/{assignment_id}:decide",
+    openapi_extra=access(Action.ACCESS_REVIEW),
+    name="decide_access_review_item",
+    responses=described(AccessReview),
+)
+def decide_access_review_item(
+    request: Request,
+    p: Caller,
+    *,
+    review_id: uuid.UUID,
+    assignment_id: uuid.UUID,
+    body: DecideBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        access_reviews.decide(
+            tx, review_id, assignment_id, body.decision, body.reason, p=p, request_id=request_id_var.get()
+        )
+        review, items = access_reviews.get(tx, review_id)
+        return 200, access_reviews.review_json(review, items, p), f"access_review:{review_id}"
+
+    payload = {"review_id": str(review_id), "assignment_id": str(assignment_id), **body.model_dump(mode="json")}
+    return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
+
+
+@router.post(
+    "/access-reviews/{review_id}:close",
+    openapi_extra=access(Action.ACCESS_GRANT),
+    name="close_access_review",
+    responses=described(AccessReview),
+)
+def close_access_review(
+    request: Request,
+    p: Caller,
+    review_id: uuid.UUID,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        access_reviews.close_review(tx, review_id, p=p, request_id=request_id_var.get())
+        review, items = access_reviews.get(tx, review_id)
+        return 200, access_reviews.review_json(review, items, p), f"access_review:{review_id}"
+
+    return idempotency.run_once(_ctx(request).engine, request, p.user_id, {"review_id": str(review_id)}, effect)

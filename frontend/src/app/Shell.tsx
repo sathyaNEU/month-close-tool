@@ -87,6 +87,7 @@ function Frame() {
   const configures = workspace.can("config.read");
   const administers = workspace.can("access.read", "GLOBAL");
   const audits = workspace.can("audit.read");
+  const reviewsAccess = workspace.can("access.read"); // Stage 11a: anyone who may see some of the access
   return (
     <HeaderContainer
       render={({ isSideNavExpanded, onClickSideNavExpand }) => (
@@ -147,10 +148,11 @@ function Frame() {
                       {t("nav.delegations")}
                     </NavItem>
                   )}
-                  {(configures || administers || audits) && (
+                  {(configures || administers || audits || reviewsAccess) && (
                     <SideNavMenu renderIcon={Settings} title={t("nav.admin")}>
                       {configures && <NavMenuItem to="/admin/configurations">{t("nav.configurations")}</NavMenuItem>}
                       {administers && <NavMenuItem to="/admin/access">{t("nav.access")}</NavMenuItem>}
+                      {reviewsAccess && <NavMenuItem to="/admin/access-reviews">{t("nav.accessReviews")}</NavMenuItem>}
                       {audits && <NavMenuItem to="/admin/audit">{t("nav.audit")}</NavMenuItem>}
                     </SideNavMenu>
                   )}
