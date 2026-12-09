@@ -17,6 +17,7 @@ Test-only fault switches live under /__emulator/ and exist only when EMULATOR_AL
   POST /__emulator/token-ttl    {"seconds": N}    idempotency-token memory
   POST /__emulator/job-timeout  {"job_id": J, "seconds": N}
   GET  /__emulator/runs         every run with its token and state (for test assertions)
+  POST /__emulator/leaver       {"user": U, "as": "inactive" | "unlisted" | "active"}  (Stage 13c: the users list)
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ class EmulatorState:
     unavailable: bool = False
     hold_run_now_s: float = 0.0  # fault: create the run, then hold the response (kill the caller meanwhile)
     token_epoch: int = 0  # fault: bumping it revokes every access token issued so far
+    leavers: dict[str, str] = field(default_factory=dict)  # Stage 13c fault: dev user -> "inactive" | "unlisted"
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -237,6 +239,7 @@ DEV_PEOPLE: dict[str, tuple[str, tuple[str, ...]]] = {
     "dave": ("dave@example.com", ("Platform Admins",)),
     "erin": ("erin@example.com", ("Approvers US",)),
     "erp": ("erp@example.com", ()),
+    "frank": ("frank@example.com", ()),  # Stage 13c: the leaver the tests mark inactive or unlisted, and restore
 }
 DEV_TOKEN_PREFIX = "dev-token-"  # noqa: S105 (a prefix the dev proxy's stand-in tokens start with, not a secret)
 
@@ -318,6 +321,27 @@ def _jobs_routes(state: EmulatorState) -> APIRouter:
         if row is None:
             raise ApiError(404, "RESOURCE_DOES_NOT_EXIST", f"Run {run_id} does not exist.")
         return row
+
+    @router.get("/api/2.0/preview/scim/v2/Users", dependencies=[Depends(authenticated)])
+    def users(startIndex: int = 1, count: int = 100) -> dict[str, Any]:  # noqa: N803 (SCIM's parameter names)
+        """Stage 13c: the workspace's users, as the app's own identity reads them: the dev people, less any a test
+        unlisted, with those it made inactive."""
+        with state.lock:
+            leavers = dict(state.leavers)
+        listed = [
+            {"id": str(1000 + i), "userName": email, "active": leavers.get(user) != "inactive"}
+            for i, (user, (email, _)) in enumerate(sorted(DEV_PEOPLE.items()))
+            if leavers.get(user) != "unlisted"
+        ]
+        start, size = max(startIndex, 1), max(min(count, 10_000), 0)
+        page = listed[start - 1 : start - 1 + size]
+        return {
+            "schemas": ["urn:ietf:params:scim:api:messages:2.0:ListResponse"],
+            "totalResults": len(listed),
+            "startIndex": start,
+            "itemsPerPage": len(page),
+            "Resources": page,
+        }
 
     @router.post("/api/2.2/jobs/run-now", dependencies=[Depends(authenticated)])
     def run_now(body: dict[str, Any]) -> dict[str, Any]:
@@ -417,5 +441,17 @@ def _fault_routes(state: EmulatorState) -> APIRouter:
     def set_token_ttl(body: dict[str, Any]) -> dict[str, Any]:
         state.token_ttl_s = float(body["seconds"])
         return {"token_ttl_s": state.token_ttl_s}
+
+    @router.post("/__emulator/leaver")
+    def set_leaver(body: dict[str, Any]) -> dict[str, Any]:
+        user, how = str(body.get("user")), str(body.get("as"))
+        if user not in DEV_PEOPLE or how not in {"inactive", "unlisted", "active"}:
+            raise ApiError(400, "INVALID_PARAMETER_VALUE", "a dev user, as inactive, unlisted or active")
+        with state.lock:
+            if how == "active":
+                state.leavers.pop(user, None)
+            else:
+                state.leavers[user] = how
+        return {"user": user, "as": how}
 
     return router

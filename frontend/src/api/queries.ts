@@ -559,6 +559,10 @@ export function useAccessChanges() {
 }
 
 /** Stage 13a: roles granted to groups, found on the server by a part of a group's name, a role or a scope. */
+/** Stage 13c: whether the app could read the workspace's users at its last try. */
+export const useWorkspaceDirectory = () =>
+  useQuery({ queryKey: ["workspace-directory"], queryFn: ({ signal }) => governanceApi.workspaceDirectory(signal) });
+
 export const useGroupAssignments = (query: { q?: string; cursor?: string } = {}) =>
   useQuery({
     queryKey: ["group-assignments", query.q ?? "", query.cursor ?? ""],

@@ -884,6 +884,10 @@ class UserList(_Described):
     next_cursor: str | None = None  # Stage 12a: send it back as ``cursor`` for the next page; None on the last
 
 
+Leaver = Literal["dormant", "gone"]  # Stage 13c
+GoneReason = Literal["inactive", "unknown"]
+
+
 class Assignment(_Described):
     assignment_id: str
     user_id: str
@@ -891,6 +895,10 @@ class Assignment(_Described):
     scope: str
     granted_by: str
     granted_at: str
+    # Stage 13c: whether the grantee has left (in lists; a grant or revocation's answer leaves them out)
+    last_seen_on: str | None = None  # the day of their latest request
+    leaver: Leaver | None = None  # dormant: no request for the setting's days; gone: the workspace says so
+    gone_reason: GoneReason | None = None  # inactive, or not listed by the workspace at all
 
 
 class RevokedAssignment(Assignment):
@@ -952,6 +960,10 @@ class AccessReviewItem(_Described):
     decided_at: str | None
     row_version: int
     may_decide: bool
+    last_seen_on: str | None = None  # Stage 13c, as on an Assignment
+    leaver: Leaver | None = None
+    gone_reason: GoneReason | None = None
+    last_groups: list[str] = []  # the groups the app last read for the person, however long ago
 
 
 class AccessReviewGroupItem(_Described):  # Stage 13a
@@ -1143,3 +1155,12 @@ JournalSetup.model_rebuild()
 def described(model: type[BaseModel], *, status: int = 200) -> dict[int | str, dict[str, Any]]:
     """A route's ``responses=``: the body it answers with, for the OpenAPI document only."""
     return {status: {"model": model}}
+
+
+class WorkspaceDirectory(_Described):  # Stage 13c
+    """Whether the app could read the workspace's users at its last try: without that, only dormant people are
+    found, not those the workspace says are gone."""
+
+    readable: bool | None  # None: not tried yet
+    users: int | None  # how many it read
+    checked_at: str | None

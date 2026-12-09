@@ -15,12 +15,13 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.core import Config
 from sqlalchemy import Engine, text
 
-from close_app import housekeeping, idempotency, pii
+from close_app import housekeeping, idempotency, leavers, pii
 from close_app.close import checklists as close_checklists
 from close_app.close import supporting as close_supporting
 from close_app.groups import DatabricksGroups, GroupSource, Memberships
 from close_app.journals import posting as journal_posting
 from close_app.journals import tasks as journal_tasks
+from close_app.leavers import DatabricksDirectory, Directory
 from close_app.ledger import journaling as ledger_journaling
 from close_app.settings import Settings
 from close_contracts.personal import TOKEN_RE
@@ -48,7 +49,7 @@ from close_platform.query.writers import DataFrameHistory, HistoryReader
 from close_platform.runs import Attempt, Run
 from close_platform.scheduler import PeriodicTask, Scheduler
 
-SCHEMA_HEAD = "0019"  # must equal the Alembic head; asserted by tests/test_migrations.py
+SCHEMA_HEAD = "0020"  # must equal the Alembic head; asserted by tests/test_migrations.py
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 CREDENTIAL_REFRESH_S: Final = 60  # each instance checks its Lakebase token this often; it renews 10 min before expiry
 
@@ -162,6 +163,7 @@ class AppContext:
     history: HistoryReader | None = None  # Stage 11a: the engine's tables' commit history, for the writer check
     vault: VaultLookup | None = None  # Stage 11d: the narrow vault lookup, for pii.read only
     memberships: Memberships | None = None  # Stage 13a: people's groups, read with their own tokens
+    directory: Directory | None = None  # Stage 13c: the workspace's users, read with the app's own identity
     readiness: list[tuple[str, ReadinessCheck]] = field(default_factory=list)
     credentials: PgCredentialProvider | None = None  # renewed on every instance, whatever the scheduler does
     _stop: threading.Event = field(default_factory=threading.Event)
@@ -217,6 +219,11 @@ class AppContext:
                     "erasure-reconcile",
                     timedelta(seconds=self.settings.poll_interval_s),
                     lambda: pii.reconcile(self.engine),
+                ),
+                PeriodicTask(  # Stage 13c: who the workspace says is gone, among people with grants of their own
+                    "leavers-scan",
+                    timedelta(seconds=self.settings.leavers_interval_s),
+                    lambda: leavers.scan(self.engine, self.directory),
                 ),
             ],
             instance_id=self.settings.instance_id,
@@ -329,6 +336,19 @@ def _workspace_groups(settings: Settings) -> GroupSource | None:
     return DatabricksGroups(host if "://" in host else f"https://{host}", timeout_s=settings.groups_timeout_s)
 
 
+def _workspace_directory(settings: Settings) -> Directory | None:
+    """Stage 13c: the workspace's users, read with the app's own identity, on the host its Databricks client uses (the
+    Jobs API emulator locally); None without one, so only dormant people are found."""
+    if not os.environ.get("DATABRICKS_HOST", "").strip() or not settings.leavers_directory_enabled:
+        return None
+    timeout = settings.groups_timeout_s * 15  # a page of a thousand users, not one person's groups
+
+    def client() -> WorkspaceClient:
+        return WorkspaceClient(config=Config(retry_timeout_seconds=int(timeout * 4), http_timeout_seconds=int(timeout)))
+
+    return DatabricksDirectory(client)
+
+
 def build_context(
     settings: Settings,
     *,
@@ -340,6 +360,7 @@ def build_context(
     history: HistoryReader | None = None,
     vault: VaultLookup | None = None,
     groups: GroupSource | None = None,
+    directory: Directory | None = None,
 ) -> AppContext:
     credentials = None
     if engine is None:
@@ -395,6 +416,7 @@ def build_context(
         memberships=Memberships(
             engine, groups or _workspace_groups(settings), ttl_s=settings.groups_ttl_s, stale_s=settings.groups_stale_s
         ),
+        directory=directory or _workspace_directory(settings),
         credentials=credentials,
     )
 

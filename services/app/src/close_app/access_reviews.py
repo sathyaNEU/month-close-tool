@@ -18,7 +18,7 @@ from typing import Any, Final
 
 from sqlalchemy import Connection, RowMapping, text
 
-from close_app import audit
+from close_app import audit, leavers
 from close_app.authz import GLOBAL, POLICY, Action, Role, holds
 from close_app.errors import Denied, Problem
 from close_app.identity import Principal
@@ -147,6 +147,9 @@ def group_items(tx: Connection, review_id: uuid.UUID, p: Principal) -> list[RowM
     return [i for i in tx.execute(_GROUP_ITEMS, {"id": review_id}).mappings() if scopes is None or i["scope"] in scopes]
 
 
+_LEAVER_COLUMNS: Final = frozenset({"last_seen_on", "seen_since", "gone_reason", "last_groups"})
+
+
 def _plain(value: Any) -> Any:
     if isinstance(value, uuid.UUID):
         return str(value)
@@ -183,14 +186,21 @@ def review_json(
     *,
     next_cursor: str | None = None,
     groups: Sequence[RowMapping] = (),
+    dormant_days: int = leavers.DORMANT_DAYS,
 ) -> dict[str, Any]:
     """A review with a page of the items the caller sees, and its group items; ``undecided`` counts all of the
-    review's items, a person's and a group's."""
+    review's items, a person's and a group's. Each person's item says whether they have left (Stage 13c), with the
+    groups the app last read for them."""
     is_open = review["status"] == "open"
     return summary_json(review) | {
         "undecided": undecided,
         "items": [
-            {**{k: _plain(v) for k, v in i.items()}, "may_decide": is_open and may_decide(p, i)}
+            {
+                **{k: _plain(v) for k, v in i.items() if k not in _LEAVER_COLUMNS},
+                **leavers.marks(i, dormant_days=dormant_days),
+                "last_groups": sorted(i.get("last_groups") or []),
+                "may_decide": is_open and may_decide(p, i),
+            }
             for i in items
             if visible(p, i)
         ],
@@ -221,15 +231,21 @@ def get(
     review = tx.execute(_REVIEW, {"id": review_id}).mappings().first()
     if review is None:
         raise Problem(404, "No such access review", str(review_id))
-    sql, params = "SELECT * FROM access_review_items WHERE review_id = :id", {"id": review_id, "n": limit + 1}
+    sql = (  # Stage 13c: with whether each grantee has left, and the groups the app last read for them
+        "SELECT i.*, n.last_seen_on, CAST(n.updated_at AS date) AS seen_since, n.gone_reason, m.groups AS last_groups "
+        "FROM access_review_items i "
+        "LEFT JOIN people n ON n.user_id = i.user_id LEFT JOIN group_memberships m ON m.user_id = i.user_id "
+        "WHERE i.review_id = :id"
+    )
+    params: dict[str, Any] = {"id": review_id, "n": limit + 1}
     if (scopes := visible_scopes(p)) is not None:
-        sql, params["scopes"] = sql + " AND scope = ANY (:scopes)", scopes
+        sql, params["scopes"] = sql + " AND i.scope = ANY (:scopes)", scopes
     if undecided_only:
-        sql += " AND decision IS NULL"
+        sql += " AND i.decision IS NULL"
     if after is not None:
-        sql += " AND (scope, user_id, role) > (:cs, :cu, :cr)"
+        sql += " AND (i.scope, i.user_id, i.role) > (:cs, :cu, :cr)"
         params |= {"cs": after[0], "cu": after[1], "cr": after[2]}
-    items = list(tx.execute(text(sql + " ORDER BY scope, user_id, role LIMIT :n"), params).mappings())
+    items = list(tx.execute(text(sql + " ORDER BY i.scope, i.user_id, i.role LIMIT :n"), params).mappings())
     return review, items, int(tx.execute(_UNDECIDED, {"id": review_id}).scalar_one())
 
 

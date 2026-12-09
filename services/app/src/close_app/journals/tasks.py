@@ -40,8 +40,12 @@ _NOTIFY: Final = text(
     "INSERT INTO notifications (notification_id, user_id, kind, dedup_key, entity_id, journal_id, batch_id, message) "
     "VALUES (:id, :u, :k, :key, :e, :j, :b, :msg) ON CONFLICT (dedup_key) DO NOTHING RETURNING notification_id"
 )
-# Stage 13a: through their own grants or a group's (effective_roles, migration 0019)
-_HOLDERS: Final = text("SELECT DISTINCT user_id FROM effective_roles WHERE role = ANY (:roles) AND scope = :e")
+# Stage 13a: through their own grants or a group's (effective_roles, migration 0019); Stage 13c: not those the
+# workspace says are gone
+_HOLDERS: Final = text(
+    "SELECT DISTINCT e.user_id FROM effective_roles e WHERE e.role = ANY (:roles) AND e.scope = :e "
+    "AND NOT EXISTS (SELECT 1 FROM people p WHERE p.user_id = e.user_id AND p.gone_since IS NOT NULL)"
+)
 _EXISTS: Final = text("SELECT 1 FROM journals WHERE recurring_id = :r AND recurring_period = :p")
 _PERIOD: Final = text("SELECT status FROM accounting_periods WHERE entity_id = :e AND period = :p")
 # Stage 12a: of the due (recurring journal, period) pairs, those still without their journal, with their period's

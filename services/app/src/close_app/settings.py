@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     groups_ttl_s: float = 600.0
     groups_stale_s: float = 86_400.0  # at most GROUPS_STANDING_MAX_S
     groups_timeout_s: float = 2.0
+    # Stage 13c (ADR-0029): leavers. People not seen for this many days are dormant; the workspace's users are read
+    # this often, with the app's own identity, for those it lists as inactive or not at all.
+    leavers_dormant_days: int = 45
+    leavers_interval_s: float = 86_400.0
+    leavers_directory_enabled: bool = True
 
     @model_validator(mode="after")
     def _local_only_on_a_workstation(self) -> Settings:
@@ -88,6 +93,8 @@ class Settings(BaseSettings):
                 "CLOSE_GROUPS_TTL_S must be positive and at most CLOSE_GROUPS_STALE_S, which is at most "
                 f"{GROUPS_STANDING_MAX_S:.0f} (the window the effective_roles view counts a membership in)"
             )
+        if not 1 <= self.leavers_dormant_days <= 3650 or self.leavers_interval_s < 10:
+            raise ValueError("CLOSE_LEAVERS_DORMANT_DAYS is 1 to 3650, and CLOSE_LEAVERS_INTERVAL_S at least 10")
         if not 0 < self.groups_timeout_s <= GROUPS_TIMEOUT_MAX_S:
             raise ValueError(f"CLOSE_GROUPS_TIMEOUT_S must be positive and at most {GROUPS_TIMEOUT_MAX_S:.0f}")
         return self

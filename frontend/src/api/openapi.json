@@ -273,6 +273,21 @@
             ],
             "title": "Decision"
           },
+          "gone_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "inactive",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gone Reason"
+          },
           "granted_at": {
             "title": "Granted At",
             "type": "string"
@@ -280,6 +295,40 @@
           "granted_by": {
             "title": "Granted By",
             "type": "string"
+          },
+          "last_groups": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Last Groups",
+            "type": "array"
+          },
+          "last_seen_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen On"
+          },
+          "leaver": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dormant",
+                  "gone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leaver"
           },
           "may_decide": {
             "title": "May Decide",
@@ -721,6 +770,21 @@
             "title": "Assignment Id",
             "type": "string"
           },
+          "gone_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "inactive",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gone Reason"
+          },
           "granted_at": {
             "title": "Granted At",
             "type": "string"
@@ -728,6 +792,32 @@
           "granted_by": {
             "title": "Granted By",
             "type": "string"
+          },
+          "last_seen_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen On"
+          },
+          "leaver": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dormant",
+                  "gone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leaver"
           },
           "role": {
             "title": "Role",
@@ -9275,6 +9365,21 @@
             "title": "Assignment Id",
             "type": "string"
           },
+          "gone_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "inactive",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gone Reason"
+          },
           "granted_at": {
             "title": "Granted At",
             "type": "string"
@@ -9282,6 +9387,32 @@
           "granted_by": {
             "title": "Granted By",
             "type": "string"
+          },
+          "last_seen_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen On"
+          },
+          "leaver": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dormant",
+                  "gone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leaver"
           },
           "revoked_by": {
             "title": "Revoked By",
@@ -10313,6 +10444,52 @@
           "request_id"
         ],
         "title": "WhoAmI",
+        "type": "object"
+      },
+      "WorkspaceDirectory": {
+        "additionalProperties": false,
+        "description": "Whether the app could read the workspace's users at its last try: without that, only dormant people are\nfound, not those the workspace says are gone.",
+        "properties": {
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "readable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readable"
+          },
+          "users": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Users"
+          }
+        },
+        "required": [
+          "readable",
+          "users",
+          "checked_at"
+        ],
+        "title": "WorkspaceDirectory",
         "type": "object"
       }
     }
@@ -30839,6 +31016,28 @@
         },
         "summary": "Whoami",
         "x-close-access": "authenticated"
+      }
+    },
+    "/api/v1/workspace-directory": {
+      "get": {
+        "description": "Stage 13c: whether the app could read the workspace's users at its last try. Without that, only dormant people\nare found among those with grants, not those the workspace says are gone. Why a read failed stays in the log.",
+        "operationId": "workspace_directory_api_v1_workspace_directory_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceDirectory",
+                  "title": "Response Workspace Directory Api V1 Workspace Directory Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Workspace Directory",
+        "x-close-access": "access.read"
       }
     },
     "/healthz": {

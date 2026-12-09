@@ -255,3 +255,35 @@ def test_the_identity_endpoint_gives_a_dev_users_groups_for_their_token(emulator
     for refused in ("dev-token-mallory", "not-a-dev-token"):
         with pytest.raises(GroupsUnavailableError):
             source.identity(refused)
+
+
+def test_the_app_reads_the_workspaces_users_with_its_own_identity(emulator: str) -> None:
+    """Stage 13c: the app's directory against the emulator's SCIM users list, through the SDK's paging, with its M2M
+    credentials: the dev people, less one a test unlists, with one it makes inactive; nobody else may read it."""
+    from close_app.leavers import DatabricksDirectory, DirectoryUnavailableError
+
+    directory = DatabricksDirectory(
+        lambda: WorkspaceClient(host=emulator, client_id=CLIENT_ID, client_secret=CLIENT_SECRET)
+    )
+    everyone = directory.users()
+    assert len(everyone) == 7
+    assert all(everyone.values())
+    assert "frank@example.com" in everyone
+    try:
+        httpx.post(f"{emulator}/__emulator/leaver", json={"user": "frank", "as": "inactive"}).raise_for_status()
+        httpx.post(f"{emulator}/__emulator/leaver", json={"user": "erp", "as": "unlisted"}).raise_for_status()
+        now = directory.users()
+        assert now["frank@example.com"] is False
+        assert "erp@example.com" not in now
+        assert len(now) == 6
+    finally:
+        for user in ("frank", "erp"):
+            httpx.post(f"{emulator}/__emulator/leaver", json={"user": user, "as": "active"}).raise_for_status()
+    page = httpx.get(
+        f"{emulator}/api/2.0/preview/scim/v2/Users?startIndex=3&count=2", headers={"Authorization": f"Bearer {PAT}"}
+    )
+    assert [u["id"] for u in page.json()["Resources"]] == ["1002", "1003"]
+    assert page.json()["totalResults"] == 7
+    stranger = DatabricksDirectory(lambda: WorkspaceClient(host=emulator, token="not-the-apps-token"))
+    with pytest.raises(DirectoryUnavailableError):
+        stranger.users()

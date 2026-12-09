@@ -934,7 +934,8 @@ def verify(app_name: str, *, keep_running: bool = False) -> int:
             print(f"{app_name} stopped again", flush=True)
     ok = all(checks.values()) and state == "RUNNING" and deployed == "SUCCEEDED" and resources == ["postgres"]
     report = {"ok": ok, "checks": checks, "app": state, "deployment": deployed, "database_resources": resources,
-              "memberships_read": migration.get("memberships_read")}  # fmt: skip
+              "memberships_read": migration.get("memberships_read"),
+              "directory": migration.get("directory")}  # fmt: skip  # Stage 13c
     sys.stdout.write(VERIFY_PREFIX + json.dumps(report, sort_keys=True) + "\n")
     return 0 if ok else 1
 

@@ -5,6 +5,7 @@ import type {
   AccessReviewSummary,
   Found,
   GroupAssignment,
+  WorkspaceDirectory,
   PiiErasure,
   Revealed,
   Assignment,
@@ -329,6 +330,9 @@ export const governanceApi = {
     data(request<AccessReview>(`/api/v1/access-reviews/${reviewId}`, { query: { ...query }, signal })),
   openReview: (body: { scopes: string[]; due_on: string }, key: string) =>
     data(request<AccessReview>("/api/v1/access-reviews", { method: "POST", body, idempotencyKey: key })),
+  // Stage 13c: whether the app could read the workspace's users at its last try.
+  workspaceDirectory: (signal?: AbortSignal) =>
+    data(request<WorkspaceDirectory>("/api/v1/workspace-directory", { signal })),
   // Stage 13a: roles granted to groups, and their items in a review.
   groupAssignments: (query: { q?: string | undefined; cursor?: string | undefined }, signal?: AbortSignal) =>
     data(request<Page<GroupAssignment>>("/api/v1/group-role-assignments", { query: { ...query }, signal })),

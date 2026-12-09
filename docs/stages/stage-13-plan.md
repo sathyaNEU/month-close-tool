@@ -93,9 +93,18 @@ Every Stage 13a criterion runs as regression, and:
 5. **On the dev workspace:** whether the app's identity may read the workspace's users is recorded and reported.
 6. **In the browser suite:** a dormant person marked in a review, and their grant revoked.
 
+## 13c as built
+
+- **As decided** ([stage-13c-summary.md](stage-13c-summary.md), [ADR-0029](../adr/0029-leavers.md)), with three additions:
+  - a scan that would mark more than a fifth of the grantees gone at once marks nobody;
+  - a request clears a gone mark;
+  - a grant never used becomes dormant after the days.
+- **Gate 13c's browser test** marks a person the workspace no longer lists, not a dormant one: on the stack, nobody can be 45 days old. The dormant marks are held by the app tests.
+
 ## Needs your decision
 
 1. **13b:** T42, how integrations sign in (a service principal through the Apps proxy, or the app's own client credentials).
 2. **13a:** one browser sign-in to `close-dev` with user authorization on, to prove the endpoint (decision 6).
 3. **Group names or ids:** the plan names groups as the workspace shows them. If your identity provider renames groups, grants by id survive a rename; names read better in a review. The plan takes names unless you say otherwise.
 4. **13c: revoking automatically.** Whether the grants of people the workspace says are gone are revoked without a reviewer after some days (30?), or always by a reviewer, as planned.
+5. **13c: the app reading the workspace's users.** If gate 13c reports that `close-dev`'s service principal may not read them, only dormant people are found, unless you grant it that permission.

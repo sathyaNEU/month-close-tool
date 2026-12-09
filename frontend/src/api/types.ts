@@ -63,6 +63,7 @@ export type Assignment = Schemas["Assignment"];
 export type AccessReview = Schemas["AccessReview"]; // Stage 11a
 export type AccessReviewGroupItem = Schemas["AccessReviewGroupItem"]; // Stage 13a
 export type GroupAssignment = Schemas["GroupAssignment"]; // Stage 13a
+export type WorkspaceDirectory = Schemas["WorkspaceDirectory"]; // Stage 13c
 export type AccessReviewSummary = Schemas["AccessReviewSummary"];
 export type AccessReviewItem = Schemas["AccessReviewItem"];
 export type Revealed = Schemas["Revealed"]; // Stage 11d

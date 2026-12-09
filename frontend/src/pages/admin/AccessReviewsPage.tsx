@@ -29,6 +29,7 @@ import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components
 import { Pager, usePager, type PagerState } from "../../components/Pager";
 import { formatDate, formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
+import { LeaverTag } from "./Leavers";
 
 const GLOBAL = "GLOBAL";
 
@@ -240,7 +241,10 @@ function Items({ review }: { review: AccessReview }) {
             {review.items.map((item) => (
               <TableRow key={item.assignment_id}>
                 <TableCell>
-                  <PersonName id={item.user_id} />
+                  <PersonName id={item.user_id} /> <LeaverTag item={item} />
+                  {item.leaver !== null && item.last_groups.length > 0 && (
+                    <span className="secondary-text"> {t("leavers.lastGroups", { groups: item.last_groups.join(", ") })}</span>
+                  )}
                 </TableCell>
                 <TableCell>{item.role}</TableCell>
                 <TableCell>{item.scope}</TableCell>

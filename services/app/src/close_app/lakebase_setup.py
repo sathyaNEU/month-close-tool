@@ -289,7 +289,20 @@ def main(argv: Sequence[str]) -> int:
         )
     with engine.connect() as conn:  # Stage 13a: people whose groups the app has read with their own tokens
         read = conn.execute(text("SELECT count(*) FROM close.group_memberships")).scalar_one()
-    report = {"checks": results, "ok": all(results.values()), "memberships_read": int(read), **check_run}
+        # Stage 13c: whether the app could read the workspace's users at its last try (its scan runs as it starts)
+        found = conn.execute(text("SELECT readable, users, checked_at FROM close.workspace_directory")).first()
+    directory = (
+        None
+        if found is None
+        else {"readable": bool(found.readable), "users": found.users, "checked_at": found.checked_at.isoformat()}
+    )
+    report = {
+        "checks": results,
+        "ok": all(results.values()),
+        "memberships_read": int(read),
+        "directory": directory,
+        **check_run,
+    }
     sys.stdout.write(RESULT_PREFIX + json.dumps(report, sort_keys=True) + "\n")
     sys.stdout.flush()
     return 0 if all(results.values()) else 1

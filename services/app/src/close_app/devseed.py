@@ -9,6 +9,7 @@ Users (ids match deploy/devproxy/Caddyfile). Each user's visible entities are th
                                platform_admin and auditor GLOBAL
   erin  1005  sees US01        journal_approver_l2 US01 (Stage 7)
   erp   1006  sees US01        integration_client US01: the stub ERP's machine identity (Stage 7b)
+  frank 1007  sees nothing     no assignments: the leaver the Stage 13c tests grant a role, mark gone and restore
 
 Stage 11d: erin may reveal US01's personal data (pii_viewer US01), and dave is the privacy officer (GLOBAL).
 """

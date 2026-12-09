@@ -1,8 +1,8 @@
 # devproxy: the local stand-in for the Databricks Apps proxy, and the only published service.
 # It strips every identity and provenance header a client could forge (in any spelling Go
 # canonicalizes: X-Forwarded-User, x_forwarded_user, X-FORWARDED_user...), then sets the identity of
-# the logged-in dev user and a fresh X-Request-Id. Log in with /__dev/login/<alice|bob|carol|dave|erin|erp>
-# (erp is the stub ERP's machine identity, an integration_client in US01).
+# the logged-in dev user and a fresh X-Request-Id. Log in with /__dev/login/<alice|bob|carol|dave|erin|erp|frank>
+# (erp is the stub ERP's machine identity, an integration_client in US01; frank holds nothing, for the leaver tests).
 # Development only: the cookie is the whole "authentication".
 {
 	admin off
@@ -29,10 +29,11 @@
 		dave 1004 dave@example.com
 		erin 1005 erin@example.com
 		erp 1006 erp@example.com
+		frank 1007 frank@example.com
 		default "" ""
 	}
 
-	@login path_regexp login ^/__dev/login/(alice|bob|carol|dave|erin|erp)$
+	@login path_regexp login ^/__dev/login/(alice|bob|carol|dave|erin|erp|frank)$
 	handle @login {
 		header Set-Cookie "close_dev_user={re.login.1}; Path=/; HttpOnly; SameSite=Strict"
 		respond "logged in as {re.login.1}" 200

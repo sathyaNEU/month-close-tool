@@ -29,6 +29,7 @@ import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components
 import { PeoplePicker } from "../../components/PeoplePicker";
 import { Pager, useDebounced, usePager } from "../../components/Pager";
 import { GroupGrants } from "./GroupGrants";
+import { DirectoryNotice, LeaverTag } from "./Leavers";
 import { formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 
@@ -68,6 +69,7 @@ function Access({ mayGrant }: { mayGrant: boolean }) {
         }
       />
       {revoke.isError && <ProblemNotice error={revoke.error} />}
+      <DirectoryNotice />
       <TableContainer aria-busy={assignments.isFetching}>
         <TableToolbar aria-label={t("access.title")}>
           <TableToolbarContent>
@@ -102,7 +104,7 @@ function Access({ mayGrant }: { mayGrant: boolean }) {
                 {shown.map((a) => (
                   <TableRow key={a.assignment_id}>
                     <TableCell>
-                      <PersonName id={a.user_id} /> <span className="muted">({a.user_id})</span>
+                      <PersonName id={a.user_id} /> <span className="muted">({a.user_id})</span> <LeaverTag item={a} />
                     </TableCell>
                     <TableCell>
                       <code className="column-name">{a.role}</code>

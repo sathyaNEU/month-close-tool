@@ -159,3 +159,27 @@ def test_the_apps_size_and_instances_are_the_sizings_or_left_as_the_app_has_them
         "compute_min_instances": 2,
         "compute_max_instances": 2,
     }
+
+
+@pytest.mark.parametrize(
+    ("given", "refused"),
+    [
+        ({"groups_ttl_s": "300", "groups_stale_s": "3600", "leavers_dormant_days": "30"}, None),
+        ({"leavers_dormant_days": "90"}, None),
+        ({"groups_ttl_s": "7200", "groups_stale_s": "3600"}, "groups_ttl_s"),
+        ({"groups_stale_s": "172800"}, "at most 86400"),
+        ({"leavers_dormant_days": "4000"}, "leavers_dormant_days"),
+    ],
+    ids=["shorter", "longer-dormancy", "fresh-past-standing", "standing-past-a-day", "dormancy-too-long"],
+)
+def test_an_install_may_set_the_identity_windows_within_the_apps_own_rules(
+    given: dict[str, str], refused: str | None
+) -> None:
+    """Stage 13: groups fresh and standing, and dormancy, are a company's to set; the app's rules are checked before
+    anything is made, as the app itself would refuse them at its start."""
+    settings = [f"{key}={value}" for key, value in given.items()]
+    if refused is None:
+        assert dict(parse_sizing(None, None, None, settings).settings) == given
+    else:
+        with pytest.raises(ValueError, match=refused):
+            parse_sizing(None, None, None, settings)

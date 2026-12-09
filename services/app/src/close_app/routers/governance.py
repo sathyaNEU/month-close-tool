@@ -24,7 +24,7 @@ from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
-from close_app import access_reviews, audit, idempotency, paging
+from close_app import access_reviews, audit, idempotency, leavers, paging
 from close_app.api_models import (
     AccessReview,
     AccessReviewList,
@@ -35,6 +35,7 @@ from close_app.api_models import (
     RevokedAssignment,
     RoleList,
     UserList,
+    WorkspaceDirectory,
     described,
 )
 from close_app.authz import GLOBAL, POLICY, Action, Role, access, holds, holds_anywhere
@@ -60,9 +61,10 @@ _EVENTS_BACK = text(  # Stage 9c: newest first, the same filters
     "ORDER BY seq DESC LIMIT :limit"
 )
 VERIFY_SLICE: Final = 50_000  # events one verification request checks at most (Stage 9c)
-_ASSIGNMENTS = (  # Stage 12a: paged and searched on the server
-    "SELECT a.assignment_id, a.user_id, a.role, a.scope, a.granted_by, a.granted_at FROM role_assignments a "
-    "LEFT JOIN people n ON n.user_id = a.user_id WHERE a.revoked_at IS NULL"
+_ASSIGNMENTS = (  # Stage 12a: paged and searched on the server; Stage 13c: with whether the grantee has left
+    "SELECT a.assignment_id, a.user_id, a.role, a.scope, a.granted_by, a.granted_at, n.last_seen_on, "
+    "CAST(n.updated_at AS date) AS seen_since, n.gone_reason "
+    "FROM role_assignments a LEFT JOIN people n ON n.user_id = a.user_id WHERE a.revoked_at IS NULL"
 )
 _FOUND = " AND (a.user_id ILIKE :q OR a.role ILIKE :q OR a.scope ILIKE :q OR n.display_name ILIKE :q)"
 _ROLES_OF = text(
@@ -180,6 +182,18 @@ def _require_global(p: Any, action: Action, target: str) -> None:
     require(p, action, None, target=target)
 
 
+@router.get("/workspace-directory", openapi_extra=access(Action.ACCESS_READ), responses=described(WorkspaceDirectory))
+def workspace_directory(request: Request, p: Caller) -> dict[str, Any]:
+    """Stage 13c: whether the app could read the workspace's users at its last try. Without that, only dormant people
+    are found among those with grants, not those the workspace says are gone. Why a read failed stays in the log."""
+    _require_global(p, Action.ACCESS_READ, "workspace-directory")
+    with _ctx(request).engine.connect() as conn:
+        row = conn.execute(text("SELECT readable, users, checked_at FROM workspace_directory WHERE id = 1")).first()
+    if row is None:
+        return {"readable": None, "users": None, "checked_at": None}
+    return {"readable": bool(row.readable), "users": row.users, "checked_at": row.checked_at.isoformat()}
+
+
 @router.get("/users", openapi_extra=access(Action.ACCESS_READ), responses=described(UserList))
 def users(request: Request, p: Caller, q: Search = None, limit: Limit = 100, cursor: Cursor = None) -> dict[str, Any]:
     """People who hold a role, by user id, a page at a time; ``q`` finds a part of an id or a name (Stage 12a)."""
@@ -239,10 +253,15 @@ def list_assignments(
     if at is not None:
         sql += " AND (a.user_id, a.role, a.scope) > (:cu, :cr, :cs)"
         params |= {"cu": at["u"], "cr": at["r"], "cs": at["s"]}
-    with _ctx(request).engine.connect() as conn:
+    ctx = _ctx(request)
+    with ctx.engine.connect() as conn:
         rows = conn.execute(text(sql + " ORDER BY a.user_id, a.role, a.scope LIMIT :n"), params).mappings().all()
     shown, next_cursor = paging.page(rows, limit, fp, lambda r: {"u": r["user_id"], "r": r["role"], "s": r["scope"]})
-    return {"items": [_assignment_json(r) for r in shown], "next_cursor": next_cursor}
+    days = ctx.settings.leavers_dormant_days
+    return {
+        "items": [_assignment_json(r) | leavers.marks(r, dormant_days=days) for r in shown],
+        "next_cursor": next_cursor,
+    }
 
 
 def _entities(scope: str) -> tuple[str, ...]:
@@ -344,7 +363,7 @@ def open_access_review(
 ) -> Any:
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         review_id = access_reviews.open_review(tx, body.scopes, body.due_on, p=p, request_id=request_id_var.get())
-        return 201, _review_page(tx, p, review_id), f"access_review:{review_id}"
+        return 201, _review_page(tx, p, review_id, days=_days(request)), f"access_review:{review_id}"
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
 
@@ -382,7 +401,12 @@ def get_access_review(
     if not holds_anywhere(p.assignments, Action.ACCESS_READ):
         raise deny(p, Action.ACCESS_READ, f"access_review:{review_id}")
     with _ctx(request).engine.connect() as conn:
-        return _review_page(conn, p, review_id, undecided=undecided, limit=limit, cursor=cursor)
+        return _review_page(conn, p, review_id, undecided=undecided, limit=limit, cursor=cursor, days=_days(request))
+
+
+def _days(request: Request) -> int:
+    """Stage 13c: after how many days without a request a grantee is dormant."""
+    return _ctx(request).settings.leavers_dormant_days
 
 
 def _review_page(
@@ -393,6 +417,7 @@ def _review_page(
     undecided: bool = False,
     limit: int = access_reviews.ITEMS_PAGE,
     cursor: str | None = None,
+    days: int = leavers.DORMANT_DAYS,
 ) -> dict[str, Any]:
     fp = paging.fingerprint(p.user_id, {"list": "access-review", "id": str(review_id), "undecided": undecided})
     at = paging.position(cursor, fp, s=str, u=str, r=str)
@@ -404,7 +429,9 @@ def _review_page(
     groups = access_reviews.group_items(conn, review_id, p)
     if undecided:
         groups = [g for g in groups if g["decision"] is None]
-    return access_reviews.review_json(review, shown, p, open_items, next_cursor=next_cursor, groups=groups)
+    return access_reviews.review_json(
+        review, shown, p, open_items, next_cursor=next_cursor, groups=groups, dormant_days=days
+    )
 
 
 @router.post(
@@ -426,7 +453,7 @@ def decide_access_review_item(
         access_reviews.decide(
             tx, review_id, assignment_id, body.decision, body.reason, p=p, request_id=request_id_var.get()
         )
-        return 200, _review_page(tx, p, review_id), f"access_review:{review_id}"
+        return 200, _review_page(tx, p, review_id, days=_days(request)), f"access_review:{review_id}"
 
     payload = {"review_id": str(review_id), "assignment_id": str(assignment_id), **body.model_dump(mode="json")}
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
@@ -453,7 +480,7 @@ def decide_access_review_group_item(
         access_reviews.decide_group(
             tx, review_id, assignment_id, body.decision, body.reason, p=p, request_id=request_id_var.get()
         )
-        return 200, _review_page(tx, p, review_id), f"access_review:{review_id}"
+        return 200, _review_page(tx, p, review_id, days=_days(request)), f"access_review:{review_id}"
 
     payload = {"review_id": str(review_id), "group_item": str(assignment_id), **body.model_dump(mode="json")}
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
@@ -473,6 +500,6 @@ def close_access_review(
 ) -> Any:
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         access_reviews.close_review(tx, review_id, p=p, request_id=request_id_var.get())
-        return 200, _review_page(tx, p, review_id), f"access_review:{review_id}"
+        return 200, _review_page(tx, p, review_id, days=_days(request)), f"access_review:{review_id}"
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, {"review_id": str(review_id)}, effect)

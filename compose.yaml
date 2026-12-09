@@ -214,7 +214,7 @@ services:
       CLOSE_INSTANCE_ID: app2
 
   devproxy:
-    # Databricks Apps proxy stand-in, the only published service. Log in: /__dev/login/<alice|bob|carol|dave>.
+    # Databricks Apps proxy stand-in, the only published service. Log in: /__dev/login/<alice|bob|...|frank>.
     image: caddy:2.11.4-alpine@sha256:6aeddd44c3078b0f9a35206472a11420648a79c184603ef95957d0a20044cb2b
     volumes:
       - ./deploy/devproxy/Caddyfile:/etc/caddy/Caddyfile:ro

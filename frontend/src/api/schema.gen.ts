@@ -4001,6 +4001,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace-directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Workspace Directory
+         * @description Stage 13c: whether the app could read the workspace's users at its last try. Without that, only dormant people
+         *     are found among those with grants, not those the workspace says are gone. Why a read failed stays in the log.
+         */
+        get: operations["workspace_directory_api_v1_workspace_directory_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -4121,10 +4142,21 @@ export interface components {
             decided_by: string | null;
             /** Decision */
             decision: string | null;
+            /** Gone Reason */
+            gone_reason?: ("inactive" | "unknown") | null;
             /** Granted At */
             granted_at: string;
             /** Granted By */
             granted_by: string;
+            /**
+             * Last Groups
+             * @default []
+             */
+            last_groups: string[];
+            /** Last Seen On */
+            last_seen_on?: string | null;
+            /** Leaver */
+            leaver?: ("dormant" | "gone") | null;
             /** May Decide */
             may_decide: boolean;
             /** Reason */
@@ -4289,10 +4321,16 @@ export interface components {
         Assignment: {
             /** Assignment Id */
             assignment_id: string;
+            /** Gone Reason */
+            gone_reason?: ("inactive" | "unknown") | null;
             /** Granted At */
             granted_at: string;
             /** Granted By */
             granted_by: string;
+            /** Last Seen On */
+            last_seen_on?: string | null;
+            /** Leaver */
+            leaver?: ("dormant" | "gone") | null;
             /** Role */
             role: string;
             /** Scope */
@@ -6826,10 +6864,16 @@ export interface components {
         RevokedAssignment: {
             /** Assignment Id */
             assignment_id: string;
+            /** Gone Reason */
+            gone_reason?: ("inactive" | "unknown") | null;
             /** Granted At */
             granted_at: string;
             /** Granted By */
             granted_by: string;
+            /** Last Seen On */
+            last_seen_on?: string | null;
+            /** Leaver */
+            leaver?: ("dormant" | "gone") | null;
             /** Revoked By */
             revoked_by: string;
             /** Role */
@@ -7172,6 +7216,19 @@ export interface components {
                 string,
                 string
             ][];
+        };
+        /**
+         * WorkspaceDirectory
+         * @description Whether the app could read the workspace's users at its last try: without that, only dormant people are
+         *     found, not those the workspace says are gone.
+         */
+        WorkspaceDirectory: {
+            /** Checked At */
+            checked_at: string | null;
+            /** Readable */
+            readable: boolean | null;
+            /** Users */
+            users: number | null;
         };
     };
     responses: never;
@@ -17205,6 +17262,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WhoAmI"];
+                };
+            };
+        };
+    };
+    workspace_directory_api_v1_workspace_directory_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceDirectory"];
                 };
             };
         };

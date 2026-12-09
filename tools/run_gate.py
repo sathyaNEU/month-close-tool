@@ -4149,6 +4149,109 @@ def _gate_13a() -> Gate:
 GATES["13a"] = _gate_13a()
 
 
+# ---------------------------------------------------------------------------------------------- Stage 13c
+def _dev_directory(r: dict[str, StepResult]) -> tuple[bool, str]:
+    """Gate 13c, item 5: whether close-dev's identity may read the workspace's users, as the app recorded it at its
+    last start (its scan runs then), reported by verify. Either answer passes: it is a finding, and without the
+    permission only dormant people are found."""
+    step = r[_DEV_WORKSPACE]
+    lines = [ln for ln in step.output.splitlines() if ln.startswith("CLOSE_DEV_VERIFY ")]
+    if not lines:
+        return False, "no CLOSE_DEV_VERIFY line (is DATABRICKS_HOST set, and the app deployed?)"
+    found = json.loads(lines[-1].split(" ", 1)[1]).get("directory")
+    if not found:
+        return False, "close-dev has not recorded whether it may read the workspace's users (it does as it starts)"
+    may = "may" if found.get("readable") else "may not"
+    return (
+        step.ok,
+        f"close-dev {may} read the workspace's users ({found.get('users')} read, at {found.get('checked_at')})",
+    )
+
+
+def _adr_13c(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0029-leavers.md"
+    model = (REPO / "docs/security/threat-model.md").read_text(encoding="utf-8")
+    recorded = adr.exists() and "Status: proposed with Stage 13c" in adr.read_text(encoding="utf-8")
+    threat = "| T52 |" in model
+    return recorded and threat, (
+        f"ADR-0029 {'records' if recorded else 'does not record'} 13c's decisions; the threat model "
+        f"{'has' if threat else 'lacks'} T52"
+    )
+
+
+_13C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A person's last sign-in day is kept, written once a day per person and instance, and a request clears a mark "
+        "that the workspace listed them as gone",
+        lambda _: _tests("app", "test_a_persons_last_sign_in_day_is_kept_once_a_day_and_a_request_clears_a_gone_mark"),
+    ),
+    (
+        "Dormant and gone people are found among those with grants of their own: the workspace's users read with the "
+        "app's own identity (the SDK's paging, on the emulator and on the stack), a mass marking refused, and without "
+        "the users only dormant people; the settings are bounded",
+        lambda _: _combine(
+            _tests(
+                "app",
+                "test_the_scan_marks_people_the_workspace_lists_as_inactive_or_not_at_all_and_clears_them",
+                "test_a_scan_that_would_mark_too_many_marks_nobody",
+                "test_without_the_workspaces_users_only_dormant_people_are_found",
+                "test_a_grant_never_used_becomes_dormant_after_the_days",
+                "test_leaver_settings_are_bounded",
+                at_least=7,
+            ),
+            _tests("emulator", "test_the_app_reads_the_workspaces_users_with_its_own_identity"),
+            _tests(
+                "e2e",
+                "test_the_app_reads_the_workspaces_users_with_its_own_identity",
+                "test_a_person_the_workspace_lists_as_gone_is_marked_until_listed_again",
+                at_least=3,
+            ),
+        ),
+    ),
+    (
+        "The access page and access reviews mark them (dormant, inactive or not in the workspace), with the groups the "
+        "app last read for them",
+        lambda _: _tests("app", "test_lists_and_reviews_say_who_has_left_with_the_groups_last_read"),
+    ),
+    (
+        "Who holds a role skips people the workspace says are gone, so reminders and approver lists don't count them",
+        lambda _: _tests("app", "test_who_holds_a_role_skips_people_the_workspace_says_are_gone"),
+    ),
+    (
+        "On the dev workspace: whether the app's identity may read the workspace's users is recorded and reported",
+        _dev_directory,
+    ),
+    (
+        "In the browser suite: a person the workspace no longer lists, marked on the access page and their grant "
+        "revoked; the leaver tags' wording",
+        lambda r: _combine(
+            _browser_tests(
+                "a person the workspace no longer lists is marked on the access page, and their grant revoked"
+            ),
+            _browsers(r, {"chromium": 40, "firefox": 12, "webkit": 12}),
+            _vitest(r, at_least=49),
+        ),
+    ),
+    ("ADR-0029 records 13c's decisions, and the threat model covers leavers (T52)", _adr_13c),
+]
+
+
+def _gate_13c() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (13a): {name}", check)
+        for name, check in GATES["13a"].criteria
+    ]
+    return Gate(
+        number="13c",
+        title="Stage 13c: leavers, found as dormant or gone and decided by a reviewer",
+        steps=_12a_steps("13c"),
+        criteria=[*_13C_CRITERIA, *regression],
+    )
+
+
+GATES["13c"] = _gate_13c()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

@@ -17,6 +17,7 @@ import re
 import uuid
 import weakref
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from typing import Final
 
 from fastapi import Request
@@ -129,21 +130,35 @@ _REMEMBER: Final = text(
     "WHERE (people.email, people.display_name) IS DISTINCT FROM (EXCLUDED.email, EXCLUDED.display_name)"
 )
 _written: weakref.WeakKeyDictionary[Engine, dict[str, tuple[str, str]]] = weakref.WeakKeyDictionary()
+# Stage 13c: the day of each person's latest request, written once a day per person and process. A request also
+# clears a mark that the workspace had listed the person as gone: the proxy let them in.
+_SEEN: Final = text(
+    "UPDATE people SET last_seen_on = CAST(:today AS date), gone_since = NULL, gone_reason = NULL "
+    "WHERE user_id = :u AND (last_seen_on IS DISTINCT FROM CAST(:today AS date) OR gone_since IS NOT NULL)"
+)
+_seen: weakref.WeakKeyDictionary[Engine, dict[str, date]] = weakref.WeakKeyDictionary()
 
 
 def remember(engine: Engine, user_id: str, email: str, display_name: str) -> None:
-    """Record the caller in the people directory, unless this process already wrote exactly this for them."""
+    """Record the caller in the people directory, unless this process already wrote exactly this for them, and the
+    day they were last seen, once a day (Stage 13c)."""
     written = _written.setdefault(engine, {})
-    if written.get(user_id) == (email, display_name):
+    seen = _seen.setdefault(engine, {})
+    today = datetime.now(UTC).date()
+    if written.get(user_id) == (email, display_name) and seen.get(user_id) == today:
         return
     with engine.begin() as tx:
-        tx.execute(_REMEMBER, {"u": user_id, "e": email, "n": display_name})
+        if written.get(user_id) != (email, display_name):
+            tx.execute(_REMEMBER, {"u": user_id, "e": email, "n": display_name})
+        tx.execute(_SEEN, {"u": user_id, "today": today})
     written[user_id] = (email, display_name)
+    seen[user_id] = today
 
 
 def forget_written(engine: Engine) -> None:
     """Drop what this process remembers writing for ``engine`` (tests that empty the database between cases)."""
     _written.pop(engine, None)
+    _seen.pop(engine, None)
 
 
 _ASSIGNMENTS: Final = text(

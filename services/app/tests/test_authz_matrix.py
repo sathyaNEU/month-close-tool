@@ -342,6 +342,7 @@ MATRIX: list[tuple[str, str, Rule, Any]] = [
     ("POST", "/api/v1/role-assignments", global_(ADMINS), "grant"),
     ("POST", "/api/v1/role-assignments/{assignment_id}:revoke", global_(ADMINS), None),
     ("GET", "/api/v1/group-role-assignments", global_(OVERSEERS), None),  # Stage 13a
+    ("GET", "/api/v1/workspace-directory", global_(OVERSEERS), None),  # Stage 13c
     ("POST", "/api/v1/group-role-assignments", global_(ADMINS), "group-grant"),  # 409 without the granter's groups
     ("POST", "/api/v1/group-role-assignments/{assignment_id}:revoke", global_(ADMINS), None),
     ("POST", "/api/v1/smoke/runs", anywhere(RUNNERS), {"rows": 10}),

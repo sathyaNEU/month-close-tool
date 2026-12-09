@@ -86,9 +86,31 @@ TUNABLES: Final[dict[str, type[int] | type[float]]] = {
     "worker_threads": int,
     "write_burst": int,
     "writes_per_second": float,
+    # Stage 13: how long a person's groups are fresh and may stand, and after how many days without a request a
+    # grantee is dormant. A company's policy may want them shorter or longer.
+    "groups_ttl_s": float,
+    "groups_stale_s": float,
+    "leavers_dormant_days": int,
 }
 MAY_BE_ZERO: Final = frozenset({"write_burst", "writes_per_second"})  # 0 turns the write limit off
 APP_POOL: Final = {"db_pool_size": 10, "db_max_overflow": 10}  # the app's own defaults, held to Settings by a test
+
+
+def identity_windows(settings: dict[str, str]) -> None:
+    """Stage 13: the app's own rules for the windows an install may set, checked before anything is made: a person's
+    groups are fresh at most as long as they may stand, which is at most a day; a grantee is dormant after 1 to 3,650
+    days."""
+    from close_app.settings import GROUPS_STANDING_MAX_S
+
+    ttl = float(settings.get("groups_ttl_s", 600))
+    stale = float(settings.get("groups_stale_s", GROUPS_STANDING_MAX_S))
+    if not ttl <= stale <= GROUPS_STANDING_MAX_S:
+        raise ValueError(
+            f"groups_ttl_s ({ttl:g}) is at most groups_stale_s ({stale:g}), which is at most "
+            f"{GROUPS_STANDING_MAX_S:g}: the database counts a person's groups for a day"
+        )
+    if not 1 <= int(settings.get("leavers_dormant_days", 45)) <= 3650:
+        raise ValueError("leavers_dormant_days is 1 to 3650")
 
 
 def lakebase_connections(min_cu: float, max_cu: float) -> int:
@@ -132,6 +154,7 @@ class Sizing:
                 ) from None
             if parsed < 0 or (parsed == 0 and key not in MAY_BE_ZERO):
                 raise ValueError(f"{key} must be more than 0, not {value!r}")
+        identity_windows(dict(self.settings))
         limit = lakebase_connections(low, high) - OTHER_CONNECTIONS
         if self.connections() > limit:
             raise ValueError(
