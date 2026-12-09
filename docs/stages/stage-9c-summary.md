@@ -22,6 +22,15 @@ The third part of the enterprise UI ([stage-9c-plan.md](stage-9c-plan.md)): gove
 
 The gate's report, [stage-9c-report.md](stage-9c-report.md), is the record.
 
+## The gate's result
+
+The first run of gate 9c tested 7f3ade2 and took 164 minutes. 41 of its 42 steps passed, and 156 of its 159 criteria. Its last step started `close-dev`, checked it and stopped it again.
+
+- **The failure.** It was one browser test, counted by three criteria: 9c's browser-suite criterion, and 9a's and 9b's as regression. The suite ran 52 tests and 51 passed. The test that failed was "an administrator grants a role to a colleague found by name, and revokes it", in Chromium.
+- **The cause.** axe found the grant dialog's main button below the contrast threshold. The screenshot taken at the failure shows that button as it should be, white on blue, which passes. The button had just turned from disabled to enabled as the form became complete, and axe read its colours halfway through that transition.
+- **The fix.** The browser suite's accessibility check (`expectAccessible`) now waits for every finite animation on the page to finish before axe reads it.
+- **The rerun.** Gate 9c runs again in the shared run with 8c-1, 8c-2, 10b, 10c and 10d, on the commit with the fix, and that run writes this report anew. The failed report stays in the branch's history.
+
 ## Found and fixed while building
 
 1. **The audit chain could only be verified from the command line**, in one pass. A screen can't wait for a pass over millions of events, so the server now verifies a slice at a time from a position the caller gives, and the command line runs the same slices with one head read first.

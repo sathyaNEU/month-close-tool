@@ -1,5 +1,39 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-09, gate 9c ran; 8c, 10b, 10c and 10d built; their gates and 9c's rerun share one run)
+
+- **Gate 9c** ran on 7f3ade2 in 164 minutes ([stage-9c-report.md](stage-9c-report.md)): 41 of 42 steps passed, and 156 of 159 criteria. Its last step started `close-dev`, checked it and stopped it again.
+  - The 3 failed criteria are one browser test, counted by 9c's criterion and by 9a's and 9b's as regression. axe read a dialog's button while it was turning from disabled to enabled, and judged its colours halfway through. The screenshot at the failure shows the button passing.
+  - The fix: the accessibility check waits for every finite animation to finish first. Gate 9c runs again in the shared run below ([stage-9c-summary.md](stage-9c-summary.md), "The gate's result").
+- **Built ahead of their gates, each with its summary:**
+  - 8c-1, account reconciliations (ADR-0023);
+  - 8c-2, the supporting-balances job;
+  - 10b, the engine on serverless jobs and Unity Catalog;
+  - 10c, the read path on a SQL warehouse;
+  - 10d, one installer for any workspace.
+
+  Each passed its own workspace checks before its gate.
+- **Their gates share one run,** with 9c's rerun (`make gates GATES="9c 8c1 8c2 10b 10c 10d"`):
+  - Gate 10d's steps hold every other's, so one run on one commit writes all six reports, each judging its own criteria.
+  - That takes about four hours instead of seventeen.
+  - Each report says it was a shared run.
+- **On the dev workspace now:**
+  - `close-dev`: the app (stopped), its Lakebase project, and the catalog `close_dev` with the engine's tables and sample data. Also the engine's serverless jobs, which run as the deploying user, and the read path's warehouse, cursor key and table resources.
+  - `close-test` is installed and removed by gate 10d's step; nothing of it stays between runs, except its jobs' service principal, an account-level identity that the next install reuses.
+  - The serverless SQL warehouse stops when idle; every check leaves it stopped.
+- **Found on the workspace and fixed:** see the 10b, 10c and 10d summaries. The largest: psycopg's aarch64 wheel aborts under serverless's `OPENSSL_FORCE_FIPS_MODE=0`. The reading process now runs without that variable when it says off.
+- **Stage 11** (enterprise hardening and compliance evidence) is planned ([stage-11-plan.md](stage-11-plan.md)), and 11a is being built on top of 10d:
+  - the period's evidence pack;
+  - access reviews;
+  - the change log;
+  - the writer check on the engine's tables.
+- **Waiting for you:**
+  - a second, clean workspace;
+  - a Marketplace provider profile and the app's security review;
+  - workload identity federation for CI/CD;
+  - `X-Forwarded-User`'s format.
+- **Next:** the shared gate run, then gate 11a, then 11b to 11d.
+
 ## Progress checkpoint (2026-12-09, gate 9b ran; 9c joins next, then 8c and 10b)
 
 - **Gate 9b** ran on a4fee68 in 168 minutes ([stage-9b-report.md](stage-9b-report.md)): all 42 steps passed, and 152 of 153 criteria. Its last step started `close-dev`, checked it and stopped it again.
