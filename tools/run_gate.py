@@ -4018,7 +4018,7 @@ GATES["12a"] = _gate_12a()
 
 # ---------------------------------------------------------------------------------------------- Stage 13a
 _IDENTITY_CHECKS: Final = (
-    "user authorization forwards each person's token, with its default scopes",
+    "user authorization is on, with its default scopes",
     "the identity endpoint gives a person's groups as the app reads them",
     "app role can't delete group grants or write who holds a role",
     "schema at 0019",
@@ -4112,10 +4112,10 @@ _13A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
         ),
     ),
     (
-        "On the dev workspace: close-dev forwards each person's token with user authorization's default scopes, the "
-        "identity endpoint gives a person's groups as the app reads them, and Lakebase is at 0019 with the group "
-        "grants' rules. A person's groups read through the app need a browser sign-in (the owner's): the detail "
-        "counts them",
+        "On the dev workspace: close-dev has user authorization on with its default scopes, the identity endpoint "
+        "gives a person's groups as the app reads them, and Lakebase is at 0019 with the group grants' rules. That the "
+        "proxy forwards a person's token, and their groups are read through the app, needs a browser sign-in (the "
+        "owner's): the detail counts the people read",
         _dev_identity,
     ),
     (

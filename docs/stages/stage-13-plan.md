@@ -64,8 +64,8 @@ Every Stage 12a criterion runs as regression, and:
 
 - **As decided** ([stage-13a-summary.md](stage-13a-summary.md), [ADR-0028](../adr/0028-roles-granted-to-groups.md)), with two additions:
   - Home shows each person's roles and where each comes from;
-  - every create and update of the app turns on user authorization with its default scopes, and `verify` checks it.
-- **Gate 13a's item 6 is split.** The gate checks what the dev workspace proves without a browser sign-in: the token is forwarded with the default scopes, and the identity endpoint gives a person's groups as the app reads them. It counts the people whose groups the app has read there. Your one sign-in completes it.
+  - every create and update of the app asks for the person's token to be forwarded, naming no scopes so the defaults apply (the dev workspace refused them named), and `verify` checks user authorization is on.
+- **Gate 13a's item 6 is split.** The gate checks what the dev workspace proves without a browser sign-in: user authorization is on with its default scopes, and the identity endpoint gives a person's groups as the app reads them. It counts the people whose groups the app has read there. Your one sign-in completes it.
 
 ## 13c decisions
 

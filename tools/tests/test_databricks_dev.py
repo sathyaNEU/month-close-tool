@@ -209,12 +209,10 @@ def _app(scopes: list[str] | None, forward: bool | None = True) -> SimpleNamespa
     return SimpleNamespace(effective_user_api_scopes=scopes, user_api_scopes=None, forward_user_access_token=forward)
 
 
-def test_every_create_and_update_of_the_app_turns_on_user_authorization_with_its_default_scopes() -> None:
-    """Stage 13a: the proxy forwards each person's token, which reads their own identity and nothing else."""
-    assert user_authorization() == {
-        "user_api_scopes": ["iam.access-control:read", "iam.current-user:read"],
-        "forward_user_access_token": True,
-    }
+def test_every_create_and_update_of_the_app_forwards_the_persons_token_with_the_default_scopes() -> None:
+    """Stage 13a: the proxy forwards each person's token, whose default scopes read their own identity and nothing
+    else. A workspace refuses those scopes by name, so the app names none and they apply."""
+    assert user_authorization() == {"forward_user_access_token": True}  # the default scopes can't be named
     source = Path("tools/databricks_dev.py").read_text(encoding="utf-8")
     calls = source.count("w.apps.update(") + source.count("w.apps.create_and_wait(")
     assert calls == source.count("**user_authorization()") == 4
@@ -226,14 +224,14 @@ def test_verify_checks_the_token_is_forwarded_and_the_identity_endpoint_gives_gr
     scopes = ["iam.access-control:read", "iam.current-user:read"]
     w = _Workspace(me)
     assert identity_checks(w, _app(scopes)) == {
-        "user authorization forwards each person's token, with its default scopes": True,
+        "user authorization is on, with its default scopes": True,
         "the identity endpoint gives a person's groups as the app reads them": True,
     }
     assert w.api_client.asked == [("GET", "/api/2.0/preview/scim/v2/Me")]
     off = identity_checks(_Workspace(me), _app(scopes, forward=False))
-    assert off["user authorization forwards each person's token, with its default scopes"] is False
+    assert off["user authorization is on, with its default scopes"] is False
     narrow = identity_checks(_Workspace(me), _app(["iam.current-user:read"]))
-    assert narrow["user authorization forwards each person's token, with its default scopes"] is False
+    assert narrow["user authorization is on, with its default scopes"] is False
     for answer, who in (({"groups": []}, "dev@example.com"), (me, "someone@example.com"), ({**me, "groups": []}, "")):
         found = identity_checks(_Workspace(answer, who), _app(scopes))
         assert found["the identity endpoint gives a person's groups as the app reads them"] is False

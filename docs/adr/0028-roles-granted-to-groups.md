@@ -17,6 +17,7 @@ Until this stage, the app read a person's roles from `role_assignments` by their
   - It uses the answer only when the endpoint's person is the proxy's person (their email). Otherwise it uses no groups and keeps nothing.
   - It takes exactly one well-formed token. The proxy strips any a client sends.
   - Locally, the dev proxy forwards a stand-in token for each dev user, and the jobs emulator answers `/Me` with their groups from a fixture.
+  - On Databricks, every create and update of the app asks for the person's token to be forwarded, and names no scopes of its own: the defaults apply only when an app names none, and a workspace refuses them by name.
 - **Groups are cached in the database, and the cache fails closed.**
   - A person's groups are kept in `group_memberships` (person, groups, when read), shared by every instance, and in each instance's memory while fresh.
   - They are fresh for 10 minutes (`CLOSE_GROUPS_TTL_S`), then read again.

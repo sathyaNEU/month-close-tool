@@ -45,13 +45,15 @@ from tools import build_dist  # noqa: E402
 RESULT_PREFIX: Final = "CLOSE_SETUP_RESULT "
 VERIFY_PREFIX: Final = "CLOSE_DEV_VERIFY "
 # Stage 13a (ADR-0028): user authorization, so the Apps proxy forwards each person's token, which the app reads their
-# groups with. These are its default scopes: they read the person's own identity, and no data or compute.
+# groups with. These are its default scopes: they read the person's own identity, and no data or compute. They apply
+# when an app names no scopes, and can't be named: a workspace refuses them as scopes to set.
 USER_API_SCOPES: Final = ("iam.access-control:read", "iam.current-user:read")
 
 
 def user_authorization() -> dict[str, Any]:
-    """What every create and update of the app sets for user authorization (Stage 13a)."""
-    return {"user_api_scopes": list(USER_API_SCOPES), "forward_user_access_token": True}
+    """What every create and update of the app sets for user authorization (Stage 13a): no scopes of its own, so the
+    defaults apply, and the person's token forwarded."""
+    return {"forward_user_access_token": True}
 
 
 ENVIRONMENT_VERSION: Final = "6"  # serverless: Python 3.12.3
@@ -938,8 +940,9 @@ def verify(app_name: str, *, keep_running: bool = False) -> int:
 
 
 def identity_checks(w: Any, app: Any) -> dict[str, bool]:
-    """Stage 13a: the app forwards each person's token with user authorization's default scopes, and the workspace's
-    identity endpoint, read as the person running this, answers with their groups as the app reads them. Whether a
+    """Stage 13a: the app has user authorization on, with its default scopes, and the workspace's identity endpoint,
+    read as the person running this, answers with their groups as the app reads them. That the proxy forwards a
+    signed-in person's token can't be seen from the API. Whether a
     signed-in person's groups were read through the app is the migration job's ``memberships_read``: that needs
     someone to sign in through a browser."""
     from close_app.groups import ME_PATH, GroupsUnavailableError, identity_from
@@ -952,7 +955,7 @@ def identity_checks(w: Any, app: Any) -> dict[str, bool]:
     except GroupsUnavailableError:
         answered = False
     return {
-        "user authorization forwards each person's token, with its default scopes": set(USER_API_SCOPES) <= scopes
+        "user authorization is on, with its default scopes": set(USER_API_SCOPES) <= scopes
         and app.forward_user_access_token is not False,
         "the identity endpoint gives a person's groups as the app reads them": answered,
     }

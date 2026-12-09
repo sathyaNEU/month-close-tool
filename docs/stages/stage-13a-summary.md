@@ -29,8 +29,8 @@ The first part of Stage 13 ([stage-13-plan.md](stage-13-plan.md), "13a decisions
   - the dev proxy forwards a stand-in token for each dev user;
   - the jobs emulator answers the identity endpoint with their groups: alice in Finance US, bob in Finance EU, carol in Close Reviewers, dave in Platform Admins, erin in Approvers US.
 - **On Databricks:**
-  - every create and update of the app turns on user authorization with its default scopes (`iam.access-control:read`, `iam.current-user:read`), on `close-dev` and in an install;
-  - `verify` checks that the app forwards each person's token, and that the identity endpoint, read as the person running `verify`, gives their groups as the app reads them;
+  - every create and update of the app asks for each person's token to be forwarded, and names no scopes of its own, so user authorization's defaults apply (`iam.access-control:read`, `iam.current-user:read`). The dev workspace refused them named: they apply only when an app names none. This holds on `close-dev` and in an install;
+  - `verify` checks that user authorization is on with its default scopes, and that the identity endpoint, read as the person running `verify`, gives their groups as the app reads them;
   - the migration job checks that the app's role can't delete group grants or write the view, and counts the people whose groups the app has read.
 
 ## Results
@@ -51,7 +51,7 @@ The gate's report, [stage-13a-report.md](stage-13a-report.md), is the record onc
 
 **Item 6 is split.** The plan's item 6, a signed-in person's groups read with their token on the dev workspace, needs someone to sign in through a browser. The gate checks everything short of that:
 
-- the app forwards each person's token with the default scopes;
+- user authorization is on, with its default scopes;
 - the identity endpoint gives a person's groups as the app reads them;
 - Lakebase is at 0019 with the group grants' rules.
 
