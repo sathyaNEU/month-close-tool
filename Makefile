@@ -45,7 +45,7 @@ UI_E2E_ARGS ?=
         wheel-smoke compose-up compose-down up-pg test-platform test-app test-emulator test-parity security ci \
         app-dist spark-dist images up down down-v smoke test-e2e lint-workflows scan read-benchmark uc-spike gate-0 \
         gate-1a \
-        gate-1b clean ui-deps ui ui-check ui-test ui-audit ui-e2e gate-9a gate-9b gate-9c gate-8c1 gate-8c2 gate-10a gate-10b gate-10c
+        gate-1b clean ui-deps ui ui-check ui-test ui-audit ui-e2e gate-9a gate-9b gate-9c gate-8c1 gate-8c2 gate-10a gate-10b gate-10c gates
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -229,6 +229,11 @@ gate-10b: ## Stage 10b: every 8c-2 step as regression + the engine's jobs on ser
 
 gate-10c: ## Stage 10c: every 10b step as regression + the read path on a SQL warehouse
 	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 10c
+
+GATES ?=
+gates: ## Several gates sharing one run of the last one's steps, a report each: make gates GATES="8c1 8c2 10b 10c"
+	@test -n "$(GATES)" || (echo 'name them: make gates GATES="8c1 8c2 10b 10c"' && exit 2)
+	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py $(GATES)
 
 gate-8a: ## Stage 8a: every 7c step as regression + the journaling stand-in, balances, the ERP tie-out, stack
 	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 8a
