@@ -76,6 +76,13 @@ export async function journal(
 export async function expectAccessible(page: Page): Promise<void> {
   if (page.context().browser()?.browserType().name() !== "chromium") return;
   await page.mouse.move(0, 0); // the same state every time: a hover depends on where the last click left the mouse
+  // A transition in flight (a button turning enabled, a dialog fading in) has colours halfway between its two states,
+  // and axe would judge those: every finite animation finishes first. Gate 9c's first run caught a dialog's button
+  // halfway from disabled to enabled.
+  await page.evaluate(async () => {
+    const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.all(finite.map((a) => a.finished.catch(() => undefined)));
+  });
   const builder = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]);
   // With a dialog open, the page behind it is dimmed and out of reach: only the dialog is checked.
   if ((await page.locator(".cds--modal.is-visible").count()) > 0) builder.include(".cds--modal.is-visible");
