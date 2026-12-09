@@ -62,7 +62,7 @@ export function JournalTable({ journals, columns, label }: {
         {journals.map((j) => (
           <TableRow key={j.journal_id}>
             {columns.map((c) => (
-              <TableCell key={c} className={c === "amount" ? "cell-number" : undefined}>
+              <TableCell key={c} className={c === "amount" ? "cell-number" : c === "date" ? "cell-date" : undefined}>
                 {cell(j, c)}
               </TableCell>
             ))}

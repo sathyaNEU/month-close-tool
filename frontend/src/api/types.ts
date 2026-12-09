@@ -21,3 +21,34 @@ export type Account = Schemas["Account"];
 export type Dimension = Schemas["Dimension"];
 export type Period = Schemas["Period"];
 export type Notification = Schemas["Notification"];
+// Stage 9b: the close and the ledger.
+export type Checklist = Schemas["Checklist"];
+export type CloseTask = Schemas["CloseTask"];
+export type CloseTaskDetail = Schemas["CloseTaskDetail"];
+export type TaskEvent = Schemas["TaskEvent"];
+export type Flux = Schemas["Flux"];
+export type FluxLine = Schemas["FluxLine"];
+export type Balances = Schemas["Balances"];
+export type AccountBalance = Schemas["AccountBalance"];
+export type RollForward = Schemas["RollForward"];
+export type LedgerLines = Schemas["LedgerLines"];
+export type LedgerLine = Schemas["LedgerLine"];
+// Stage 9b: imports.
+export type JournalImport = Schemas["JournalImport"];
+export type JournalImportRecord = Schemas["JournalImportRecord"];
+export type ImportIssue = Schemas["ImportIssue"];
+// Stage 9b: batches.
+export type Batch = Schemas["Batch"];
+export type BatchSummary = Schemas["BatchSummary"];
+export type BatchList = Schemas["BatchList"];
+export type BatchAction = Batch["allowed_actions"][number];
+export type BatchStatus = BatchSummary["status"];
+// Stage 9b: tie-outs.
+export type ErpExtract = Schemas["ErpExtract"];
+export type ErpTieOut = Schemas["ErpTieOut"];
+export type ErpTieOutLine = Schemas["ErpTieOutLine"];
+export type PostingTieOut = Schemas["PostingTieOut"];
+export type PostingTieOutLine = Schemas["PostingTieOutLine"];
+// Stage 9b: recurring journals.
+export type RecurringSchedule = Schemas["RecurringSchedule"];
+export type RecurringItem = Schemas["RecurringItem"];

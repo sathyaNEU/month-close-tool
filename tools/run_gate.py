@@ -2550,11 +2550,12 @@ _UI_RESULTS = REPO / "frontend" / "test-results" / "results.json"
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
-def _9a_steps() -> list[tuple[str, list[str], int]]:
+def _9a_steps(stage: str = "9a") -> list[tuple[str, list[str], int]]:
     """Every 10a step, the UI's checks, tests, build, audit and artifacts after the workflow lint, and the browser
-    suite on the stack after the end-to-end suite (inside the stack's phase, so a resume brings the stack up)."""
+    suite on the stack after the end-to-end suite (inside the stack's phase, so a resume brings the stack up).
+    Stage 9b runs the same steps, with its JUnit reports under its own name."""
     steps: list[tuple[str, list[str], int]] = []
-    for step in [*_6ref_steps("9a"), (_DEV_WORKSPACE, [*RUN, "python", "tools/databricks_dev.py", "verify"], 0)]:
+    for step in [*_6ref_steps(stage), (_DEV_WORKSPACE, [*RUN, "python", "tools/databricks_dev.py", "verify"], 0)]:
         steps.append(step)
         if step[0] == "workflow lint (actionlint, zizmor)":
             steps += [
@@ -2570,13 +2571,13 @@ def _9a_steps() -> list[tuple[str, list[str], int]]:
     return steps
 
 
-def _vitest(r: dict[str, StepResult]) -> tuple[bool, str]:
+def _vitest(r: dict[str, StepResult], at_least: int = 25) -> tuple[bool, str]:
     step = r[_UI_TESTS]
     found = re.search(r"Tests\s+(\d+) passed \((\d+)\)", _ANSI.sub("", step.output))
     if found is None:
         return False, "no Vitest summary"
     passed, total = int(found[1]), int(found[2])
-    return step.ok and passed == total and passed >= 25, f"{passed}/{total} passed"
+    return step.ok and passed == total and passed >= at_least, f"{passed}/{total} passed"
 
 
 def _budget(r: dict[str, StepResult]) -> tuple[bool, str]:
@@ -2607,7 +2608,8 @@ def _artifacts(r: dict[str, StepResult]) -> tuple[bool, str]:
     )
 
 
-def _browsers(r: dict[str, StepResult]) -> tuple[bool, str]:
+def _browsers(r: dict[str, StepResult], want: dict[str, int] | None = None) -> tuple[bool, str]:
+    """Each browser ran at least ``want`` tests (9a's counts by default), and every test passed first time."""
     step = r[_UI_BROWSERS]
     try:
         data = json.loads(_UI_RESULTS.read_text(encoding="utf-8"))
@@ -2625,7 +2627,7 @@ def _browsers(r: dict[str, StepResult]) -> tuple[bool, str]:
 
     for suite in data.get("suites", []):
         walk(suite)
-    want = {"chromium": 12, "firefox": 5, "webkit": 5}
+    want = want or {"chromium": 12, "firefox": 5, "webkit": 5}
     ok = step.ok and all(
         counts.get(project, {}).get("expected", 0) >= at_least and set(counts.get(project, {})) <= {"expected"}
         for project, at_least in want.items()
@@ -2724,6 +2726,100 @@ def _gate_9a() -> Gate:
 
 
 GATES["9a"] = _gate_9a()
+
+
+# ---------------------------------------------------------------- Stage 9b: the close's screens
+_9B_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The close's answers are described and checked against real ones: periods, the checklist and a task with its "
+        "history, the flux review, balances, the roll-forward and the ledger's lines",
+        lambda _: _tests(
+            "app",
+            "test_close.py::",
+            "test_flux.py::",
+            "test_balances_roll_forward_and_trial_balance_read_both_sources",
+            "test_a_run_posts_the_approved_journals_and_the_ledger_ties_out",
+            at_least=20,
+        ),
+    ),
+    (
+        "Journal imports: all or nothing; a rejected file is a problem document (status 422) whose issues name the "
+        "file's own line and column (amount, dim:..., value:...); every import keeps a record of what it created or "
+        "why not; the journal list finds an import's journals, and filters by source and batch",
+        lambda _: _tests(
+            "app",
+            "test_a_valid_file_creates_every_journal",
+            "test_a_bad_file_creates_nothing_and_says_where",
+            "test_an_issue_names_the_files_own_row_and_column",
+            "test_the_list_finds_an_imports_journals",
+            at_least=4,
+        ),
+    ),
+    (
+        "Batches: the list pages summaries by a cursor bound to its filters; a batch says what each caller may do "
+        "(add, submit, cancel, recall, approve, reject) by the rules its moves check; the drafts to add are the "
+        "caller's own in no batch",
+        lambda _: _tests(
+            "app",
+            "test_a_batch_says_what_each_caller_may_do",
+            "test_the_list_pages_batch_summaries",
+            "test_a_batch_is_approved_all_or_none",
+            at_least=3,
+        ),
+    ),
+    (
+        "Tie-outs: the GL against the ERP's latest accepted trial balance, every difference listed; a rejected ERP "
+        "upload is a problem document; the posting tie-out's sums are money a client reads exactly (debit_minor, "
+        "credit_minor)",
+        lambda _: _tests(
+            "app",
+            "test_an_erp_extract_ties_and_every_difference_is_reported",
+            "test_a_bad_extract_is_refused_with_its_rows_and_kept",
+            "test_a_run_posts_the_approved_journals_and_the_ledger_ties_out",
+            at_least=3,
+        ),
+    ),
+    (
+        "Recurring journals: each active one's schedule and amount, its next due period, the periods due with no "
+        "journal, and what it made",
+        lambda _: _tests("app", "test_the_schedule_shows_each_recurring_journal_and_what_it_made"),
+    ),
+    (
+        "An unbalanced journal says its totals as people write them (10.00 USD), never in minor units",
+        lambda _: _tests("unit", "test_an_unbalanced_journal_says_its_totals_as_people_write_them"),
+    ),
+    (
+        "Migration 0010 (journals by import) runs up, down and up with the privilege rules kept",
+        lambda _: _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+    ),
+    (
+        "The UI's unit tests, 9b's too: an import's issues by line and column, a starting file per template, and a "
+        "file sent as it is with its content type",
+        lambda r: _vitest(r, at_least=30),
+    ),
+    (
+        "The browser suite on the stack, 9b's flows too: periods, the checklist board, flux, the ledger, imports, "
+        "batches, the tie-outs and recurring journals, in Chromium with axe on each page (WCAG 2.2 AA, no serious "
+        "or critical finding) and no content security policy refusal; the smoke flows in Firefox and WebKit too",
+        lambda r: _browsers(r, {"chromium": 25, "firefox": 10, "webkit": 10}),
+    ),
+]
+
+
+def _gate_9b() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (9a): {name}", check)
+        for name, check in GATES["9a"].criteria
+    ]
+    return Gate(
+        number="9b",
+        title="Stage 9b: the close's screens (periods, the checklist, flux, the ledger, imports, batches, tie-outs)",
+        steps=_9a_steps("9b"),
+        criteria=[*_9B_CRITERIA, *regression],
+    )
+
+
+GATES["9b"] = _gate_9b()
 
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:

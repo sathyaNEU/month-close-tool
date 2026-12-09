@@ -146,6 +146,14 @@ function Loaded({ journal }: { journal: Journal }) {
               <Fact label={t("journal.date")}>{formatDate(journal.accounting_date)}</Fact>
               <Fact label={t("journal.template")}>{template?.name ?? journal.template_id}</Fact>
               <Fact label={t("journal.currency")}>{journal.currency}</Fact>
+              <Fact label={t("journal.source")}>
+                <Source journal={journal} />
+              </Fact>
+              {journal.batch_id !== null && (
+                <Fact label={t("journal.batch")}>
+                  <Link to={`/batches/${journal.batch_id}`}>{t("journal.batch.link")}</Link>
+                </Fact>
+              )}
               <Fact label={t("journal.preparedBy")}>
                 <PersonName id={journal.created_by} />
               </Fact>
@@ -166,6 +174,40 @@ function Loaded({ journal }: { journal: Journal }) {
       </Grid>
     </>
   );
+}
+
+/** Where a journal came from, with the way to what made it. */
+function Source({ journal }: { journal: Journal }) {
+  switch (journal.source) {
+    case "import":
+      return (
+        <>
+          {t("journal.source.import")}
+          {journal.import_id !== null && (
+            <>
+              {" · "}
+              <Link to={`/journals/imports/${journal.import_id}`}>{t("journal.source.importLink")}</Link>
+            </>
+          )}
+        </>
+      );
+    case "recurring":
+      return <>{t("journal.source.recurring", { id: journal.recurring_id ?? "", period: formatPeriod(journal.recurring_period ?? journal.period) })}</>;
+    case "reversal":
+      return (
+        <>
+          {t("journal.source.reversal")}
+          {journal.reverses_journal_id !== null && (
+            <>
+              {" · "}
+              <Link to={`/journals/${journal.reverses_journal_id}`}>{t("journal.source.reversedLink")}</Link>
+            </>
+          )}
+        </>
+      );
+    default:
+      return <>{t("journal.source.manual")}</>;
+  }
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {

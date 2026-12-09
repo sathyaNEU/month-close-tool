@@ -29,6 +29,7 @@ from sqlalchemy import Connection
 from starlette.convertors import Convertor, register_url_convertor
 
 from close_app import idempotency
+from close_app.api_models import CheckedTask, Checklist, CloseTask, CloseTaskDetail, Flux, described
 from close_app.authz import Action, access
 from close_app.close import checklists, checks, flux
 from close_app.context import AppContext
@@ -105,7 +106,12 @@ def _task_target(entity_id: str, period: str, task_id: str) -> str:
 # ---------------------------------------------------------------------------------------------- checklists
 
 
-@router.get("/close/checklists", openapi_extra=access(Action.JOURNAL_READ), name="get_close_checklist")
+@router.get(
+    "/close/checklists",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="get_close_checklist",
+    responses=described(Checklist),
+)
 def get_close_checklist(request: Request, p: Caller, entity_id: Entity, period: Period) -> dict[str, Any]:
     readable_entities(p, Action.JOURNAL_READ, entity_id)
     with _ctx(request).engine.connect() as conn:
@@ -113,7 +119,11 @@ def get_close_checklist(request: Request, p: Caller, entity_id: Entity, period: 
 
 
 @router.post(
-    "/close/checklists", status_code=201, openapi_extra=access(Action.PERIOD_MANAGE), name="generate_close_checklist"
+    "/close/checklists",
+    status_code=201,
+    openapi_extra=access(Action.PERIOD_MANAGE),
+    name="generate_close_checklist",
+    responses=described(Checklist, status=201),
 )
 def generate_close_checklist(
     request: Request,
@@ -138,7 +148,9 @@ def generate_close_checklist(
 # ---------------------------------------------------------------------------------------------- tasks
 
 
-@router.get(TASK_PATH, openapi_extra=access(Action.JOURNAL_READ), name="get_close_task")
+@router.get(
+    TASK_PATH, openapi_extra=access(Action.JOURNAL_READ), name="get_close_task", responses=described(CloseTaskDetail)
+)
 def get_close_task(request: Request, p: Caller, entity_id: str, period: str, task_id: str) -> dict[str, Any]:
     require(p, Action.JOURNAL_READ, [entity_id], target=_task_target(entity_id, period, task_id))
     with _ctx(request).engine.connect() as conn:
@@ -167,7 +179,12 @@ def _move(
     return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
 
 
-@router.post(f"{TASK_PATH}:prepare", openapi_extra=access(Action.CLOSE_PREPARE), name="prepare_close_task")
+@router.post(
+    f"{TASK_PATH}:prepare",
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="prepare_close_task",
+    responses=described(CloseTask),
+)
 def prepare_close_task(
     request: Request,
     p: Caller,
@@ -193,7 +210,12 @@ def prepare_close_task(
     )
 
 
-@router.post(f"{TASK_PATH}:check", openapi_extra=access(Action.CLOSE_PREPARE), name="check_close_task")
+@router.post(
+    f"{TASK_PATH}:check",
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="check_close_task",
+    responses=described(CheckedTask),
+)
 def check_close_task(
     request: Request,
     p: Caller,
@@ -229,7 +251,12 @@ def check_close_task(
     return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
 
 
-@router.post(f"{TASK_PATH}:review", openapi_extra=access(Action.CLOSE_REVIEW), name="review_close_task")
+@router.post(
+    f"{TASK_PATH}:review",
+    openapi_extra=access(Action.CLOSE_REVIEW),
+    name="review_close_task",
+    responses=described(CloseTask),
+)
 def review_close_task(
     request: Request,
     p: Caller,
@@ -251,7 +278,12 @@ def review_close_task(
     )
 
 
-@router.post(f"{TASK_PATH}:send-back", openapi_extra=access(Action.CLOSE_REVIEW), name="send_back_close_task")
+@router.post(
+    f"{TASK_PATH}:send-back",
+    openapi_extra=access(Action.CLOSE_REVIEW),
+    name="send_back_close_task",
+    responses=described(CloseTask),
+)
 def send_back_close_task(
     request: Request,
     p: Caller,
@@ -276,7 +308,12 @@ def send_back_close_task(
     )
 
 
-@router.post(f"{TASK_PATH}:reopen", openapi_extra=access(Action.PERIOD_MANAGE), name="reopen_close_task")
+@router.post(
+    f"{TASK_PATH}:reopen",
+    openapi_extra=access(Action.PERIOD_MANAGE),
+    name="reopen_close_task",
+    responses=described(CloseTask),
+)
 def reopen_close_task(
     request: Request,
     p: Caller,
@@ -301,7 +338,12 @@ def reopen_close_task(
     )
 
 
-@router.post(f"{TASK_PATH}:reassign", openapi_extra=access(Action.PERIOD_MANAGE), name="reassign_close_task")
+@router.post(
+    f"{TASK_PATH}:reassign",
+    openapi_extra=access(Action.PERIOD_MANAGE),
+    name="reassign_close_task",
+    responses=described(CloseTask),
+)
 def reassign_close_task(
     request: Request,
     p: Caller,
@@ -338,7 +380,7 @@ def reassign_close_task(
 # ---------------------------------------------------------------------------------------------- flux
 
 
-@router.get("/flux", openapi_extra=access(Action.JOURNAL_READ), name="get_flux")
+@router.get("/flux", openapi_extra=access(Action.JOURNAL_READ), name="get_flux", responses=described(Flux))
 def get_flux(request: Request, p: Caller, entity_id: Entity, period: Period) -> dict[str, Any]:
     readable_entities(p, Action.JOURNAL_READ, entity_id)
     return flux.compute(_ctx(request), p, entity_id, period)

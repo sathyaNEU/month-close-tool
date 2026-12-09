@@ -23,6 +23,7 @@ from uuid import UUID
 from sqlalchemy import Connection, RowMapping, text
 
 from close_app import audit
+from close_app.authz import Action, holds
 from close_app.errors import Denied, Problem
 from close_app.identity import Principal
 from close_app.journals import store, workflow
@@ -113,11 +114,50 @@ def target(row: RowMapping) -> str:
     return f"journal_batch:{row['entity_id']}:{row['batch_id']}"
 
 
-def as_json(tx: Connection, row: RowMapping) -> dict[str, Any]:
+def summary(row: RowMapping) -> dict[str, Any]:
+    """A batch as a list shows it: its own fields and how many journals it holds (``journal_count`` in the row)."""
+    return {name: _plain(row[name]) for name in FIELDS} | {"journal_count": int(row["journal_count"])}
+
+
+def as_json(tx: Connection, row: RowMapping, p: Principal | None = None) -> dict[str, Any]:
+    """A batch with its journals and its ETag, and with ``p``, what that caller may do to it now (Stage 9b)."""
     out = {name: _plain(row[name]) for name in FIELDS}
     found = members(tx, row)
+    out["journal_count"] = len(found)
     out["etag"] = _etag(row, [(m["journal_id"], m["row_version"]) for m in found])
     out["journals"] = [store.as_json(tx, m, detail=False) for m in found]
+    if p is not None:
+        out["allowed_actions"] = allowed_actions(tx, p, row, found)
+    return out
+
+
+_EARLIER: Final = text(
+    "SELECT a.approver, a.on_behalf_of FROM journal_approvals a JOIN journals j "
+    "ON a.journal_id = j.journal_id AND a.submission = j.submission WHERE j.batch_id = :b"
+)
+
+
+def allowed_actions(tx: Connection, p: Principal, row: RowMapping, found: list[RowMapping]) -> list[str]:
+    """What the caller may do to the batch now, by the rules its steps check (Stage 9b), so a client offers only
+    those. The steps still check every rule; a move someone else makes first can still refuse one of these."""
+    entity_id, status = row["entity_id"], row["status"]
+    preparer = holds(p.assignments, Action.JOURNAL_PREPARE, entity_id)  # adds and removes their own drafts
+    creator = preparer and row["created_by"] == p.user_id
+    out: list[str] = []
+    if status == "draft":
+        out += [
+            *(["add"] if preparer else []),
+            *(["submit"] if creator and found else []),
+            *(["cancel"] if creator else []),
+        ]
+    elif status == "pending_approval":
+        if creator:
+            out.append("recall")
+        level = row["current_level"]
+        who = workflow.acting(tx, p, entity_id, level, workflow.now(tx).date()) if level is not None else None
+        if who is not None and not (who.people() & _preparers(row, found)):
+            earlier = {x for a in tx.execute(_EARLIER, {"b": row["batch_id"]}) for x in a if x}
+            out += [*([] if who.people() & earlier else ["approve"]), "reject"]
     return out
 
 

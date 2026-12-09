@@ -6,7 +6,7 @@ test("@smoke a preparer sees their navigation and home page, with no accessibili
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Welcome, alice" })).toBeVisible();
   const nav = page.getByRole("navigation", { name: "Main navigation" });
-  await expect(nav.getByRole("link", { name: "Journals" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Journals", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Approvals" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Waiting for your approval" })).toBeVisible();
   await expectAccessible(page);
@@ -18,7 +18,7 @@ test("someone without access to journals sees only the home page", async ({ page
   await expect(page.getByRole("heading", { level: 1, name: "Welcome, carol" })).toBeVisible();
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await expect(nav.getByRole("link", { name: "Home" })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Journals" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Journals", exact: true })).toHaveCount(0);
   await expectAccessible(page);
 });
 

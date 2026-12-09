@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from apptestkit import assign
+from apptestkit import assign, described
 from fastapi.testclient import TestClient
 from journalkit import (
     APPROVER_1,
@@ -47,7 +47,7 @@ from test_journal_fx import _alembic
 from test_journal_posting import start_run as start_posting
 from test_ledger import manual, rollup
 
-from close_app import configs
+from close_app import api_models, configs
 from close_app.close import checklists, gate
 from close_app.context import SCHEMA_HEAD
 from close_app.errors import Problem
@@ -113,7 +113,9 @@ def act(client: TestClient, task_id: str, verb: str, user: str, **body: Any) -> 
 def done(client: TestClient, task_id: str, verb: str, user: str, **body: Any) -> dict[str, Any]:
     r = act(client, task_id, verb, user, **body)
     assert r.status_code == 200, (task_id, verb, r.text)
-    out: dict[str, Any] = r.json()
+    out: dict[str, Any] = described(api_models.CheckedTask if verb == "check" else api_models.CloseTask, r.json())
+    detail = client.get(f"{TASKS}/{task_id}", headers=h(AUDITOR))
+    described(api_models.CloseTaskDetail, detail.json())  # Stage 9b: the task as the UI reads it
     return out
 
 
@@ -335,6 +337,7 @@ def test_a_checklist_is_generated_with_business_day_due_dates_and_frozen(
     assert [(t["task_id"], t["due_on"]) for t in august["tasks"]] == [("settled", "2026-09-08")]
     # The September checklist kept its version 1 tasks.
     again = client.get(f"/api/v1/close/checklists?entity_id=US01&period={PERIOD}", headers=h(AUDITOR)).json()
+    described(api_models.Checklist, again)
     assert (again["checklist_version"], len(again["tasks"])) == (1, 4)
     assert generate(client).status_code == 409  # once per period
 

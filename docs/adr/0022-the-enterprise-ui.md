@@ -1,6 +1,6 @@
 # ADR-0022: the enterprise UI
 
-Status: proposed with Stage 9a. Date: 2026-12-09. Implements the first part of Stage 9 as planned in [stage-9-plan.md](../stages/stage-9-plan.md): the UI's frame, home page, journals, editor and approvals inbox, and what the API adds for them. The plan's decisions stand; this records how they were built and where the build differs.
+Status: proposed with Stage 9a, extended with Stage 9b. Date: 2026-12-09. Implements the first part of Stage 9 as planned in [stage-9-plan.md](../stages/stage-9-plan.md): the UI's frame, home page, journals, editor and approvals inbox, and what the API adds for them. The plan's decisions stand; this records how they were built and where the build differs.
 
 ## Context
 
@@ -57,5 +57,19 @@ The product is a Databricks App companies install into their own workspace, for 
 - **Building the app's images now needs Node.js** (`make app-dist` builds the UI). Tiers 1 to 3 don't.
 - **The UI follows the API's descriptions.** A route the UI reads that changes its answer fails the contract test or the drift check before the UI breaks.
 - **Carbon's full stylesheet is 110 KiB gzipped.** It loads once and is cached; importing only the components used would shrink it.
-- **Open for 9b and 9c:** the close's screens, governance and administration, which may need more described responses and paged lists.
+- **Open for 9c:** governance and administration, which may need more described responses and paged lists.
+
+## Stage 9b: the close's screens
+
+9b adds periods, the checklist board, flux, the ledger, journal imports, batches, the tie-outs and recurring journals ([stage-9b-summary.md](../stages/stage-9b-summary.md)). Decisions 1 to 10 stand. These add to them:
+
+11. **A rejected upload is a problem document.** A journal import or an ERP trial balance that is refused answers 422 with `type`, `title`, the HTTP `status`, `detail` and its `issues`, beside the upload's own fields. The stored record still says "rejected". Before, one answered `"status": "rejected"` and the other had no title.
+12. **An amount is always named `*_minor`.** Clients read exactly only the fields so named, and a browser rounds any other number past 2**53. The posting tie-out's sums are `debit_minor` and `credit_minor` (were `debits` and `credits`).
+13. **A problem with a file names the file's own line and column.** An import's issues say `amount`, `line_description`, `dim:<dimension>` or `value:<column>`, not the draft's field names, and amounts in messages are in major units with the currency.
+14. **Lists are paged on the server.** The batch list joins the journal list: summaries, newest first, by a keyset cursor bound to the caller and the filters. The journal list adds filters by source, import and batch, and for drafts in no batch; migration 0010 indexes journals by import.
+15. **What a caller may do comes from the server.** A batch lists its allowed actions as a journal does, by the rules its moves check: any preparer adds their own drafts; the creator submits, cancels and recalls; an approver with the level's authority, who prepared none of it, approves (once a submission) or rejects.
+16. **A screen gets a read model when the configuration API doesn't fit it.** `GET /recurring-schedule` gives each active recurring journal's schedule, amount, next due period, the periods due with no journal, and its latest journals, in one read. The definitions stay configurations, changed through maker-checker.
+17. **People read the ERP's trial balances; only the integration client sends them.** The tie-outs page shows every upload with its problems and changes nothing.
+
+Consequences of these: the 422 bodies of rejected uploads, the posting tie-out's field names and the batch list's shape changed. The UI and the tests are their only clients so far.
 - **Open for 10d:** the UI's path through the Marketplace install, and whether the Apps proxy's host needs anything from the content security policy.

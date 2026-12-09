@@ -95,6 +95,10 @@
   white-space: nowrap;
 }
 
+.cell-date {
+  white-space: nowrap;
+}
+
 .account-code {
   font-family: "IBM Plex Mono", monospace;
 }
@@ -343,4 +347,242 @@
 
 .user-panel__email {
   color: $text-secondary;
+}
+
+// Stage 9b: the close.
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-02;
+}
+
+.prewrap {
+  white-space: pre-wrap;
+}
+
+.ledger-intro {
+  margin-bottom: $spacing-05;
+}
+
+.flux-explanation {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-02;
+  align-items: flex-start;
+  max-width: 28rem;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: $spacing-05;
+  margin-top: $spacing-06;
+
+  &__column {
+    padding: $spacing-05;
+    background: $layer-01;
+  }
+
+  &__title {
+    @include type-style("productive-heading-02");
+
+    margin-bottom: $spacing-05;
+  }
+
+  &__cards {
+    list-style: none;
+
+    > li + li {
+      margin-top: $spacing-03;
+    }
+  }
+}
+
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-02;
+  width: 100%;
+  padding: $spacing-04;
+  text-align: left;
+  color: $text-primary;
+  background: $layer-02;
+  border: 1px solid $border-subtle;
+  cursor: pointer;
+
+  &:hover {
+    background: $layer-hover-02;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: -2px;
+  }
+
+  &__name {
+    @include type-style("productive-heading-01");
+  }
+
+  &__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-02;
+  }
+
+  &__meta {
+    @include type-style("label-01");
+
+    color: $text-secondary;
+  }
+}
+
+.task-panel > * + * {
+  margin-top: $spacing-05;
+}
+
+.helper-block {
+  margin-bottom: $spacing-05;
+}
+
+// A hovered table row is $layer-hover, where Carbon's link blue is 4.1:1, under WCAG AA's 4.5:1 (axe found it). Its
+// hover blue is 6.8:1 there.
+.cds--data-table tbody tr:hover a {
+  color: $link-primary-hover;
+}
+
+// Stage 9b: journal imports.
+.page-header__link {
+  @include type-style("body-01");
+}
+
+.import-form {
+  margin-bottom: $spacing-07;
+
+  &__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-05;
+    align-items: center;
+  }
+
+  .cds--inline-notification {
+    margin-top: $spacing-05;
+  }
+}
+
+.import-result {
+  margin-bottom: $spacing-07;
+
+  > .cds--inline-notification {
+    margin-bottom: $spacing-05;
+  }
+
+  // WCAG 2.2's target size: each link at least 24 px tall, with room around it.
+  &__journals {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    list-style: none;
+    gap: $spacing-03 $spacing-05;
+    margin-bottom: $spacing-05;
+
+    a {
+      display: inline-block;
+      padding-block: $spacing-02;
+    }
+  }
+
+  > p > a {
+    display: inline-block;
+    padding-block: $spacing-02;
+  }
+}
+
+.import-help {
+  max-width: 60rem;
+
+  > p {
+    margin-bottom: $spacing-05;
+  }
+
+  &__start {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-05;
+    align-items: flex-end;
+    margin-top: $spacing-06;
+
+    .cds--select {
+      min-width: 16rem;
+    }
+  }
+}
+
+.column-name,
+.digest {
+  font-family: "IBM Plex Mono", monospace;
+  overflow-wrap: anywhere;
+}
+
+// Stage 9b: the tie-outs.
+.upload-list {
+  list-style: none;
+  max-width: 60rem;
+
+  &__item {
+    padding: $spacing-05 0;
+    border-bottom: 1px solid $border-subtle;
+
+    > * + * {
+      margin-top: $spacing-03;
+    }
+  }
+
+  &__title {
+    @include type-style("productive-heading-02");
+  }
+}
+
+// Stage 9b: recurring journals.
+.recurring-list {
+  display: grid;
+  gap: $spacing-05;
+  max-width: 60rem;
+  list-style: none;
+}
+
+.recurring {
+  > * + * {
+    margin-top: $spacing-04;
+  }
+
+  &__title {
+    @include type-style("productive-heading-03");
+  }
+
+  &__made {
+    @include type-style("productive-heading-02");
+  }
+
+  &__journals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-03 $spacing-06;
+    list-style: none;
+
+    li {
+      display: flex;
+      gap: $spacing-03;
+      align-items: center;
+    }
+
+    a {
+      display: inline-block;
+      padding-block: $spacing-02;
+    }
+  }
+
+  &__period {
+    color: $text-secondary;
+  }
 }

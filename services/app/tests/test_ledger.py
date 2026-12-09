@@ -16,7 +16,7 @@ import uuid
 from typing import Any
 
 import pytest
-from apptestkit import assign
+from apptestkit import assign, described
 from fastapi.testclient import TestClient
 from journalkit import AUDITOR, CONTROLLER, PERIOD, PREPARER, activate, approved, create, h, open_period, set_up
 from pgtestkit import engine_for
@@ -24,6 +24,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import ProgrammingError
 from test_journal_posting import start_run as start_posting
 
+from close_app import api_models
 from close_app.context import AppContext
 from close_app.ledger import balances, erp, journaling
 from close_contracts.canonical_json import content_sha256
@@ -323,7 +324,9 @@ def ledger(lake: ReferenceBackend) -> ReferenceBackend:
 def test_balances_roll_forward_and_trial_balance_read_both_sources(
     client: TestClient, ledger: ReferenceBackend, ready: None
 ) -> None:
-    out = client.get("/api/v1/gl/balances?entity_id=US01&period=2026-08", headers=h(AUDITOR)).json()
+    out = described(
+        api_models.Balances, client.get("/api/v1/gl/balances?entity_id=US01&period=2026-08", headers=h(AUDITOR)).json()
+    )
     assert {
         a["account"]: (a["opening_minor"], a["debits_minor"], a["credits_minor"], a["closing_minor"])
         for a in out["accounts"]
@@ -334,7 +337,10 @@ def test_balances_roll_forward_and_trial_balance_read_both_sources(
         "2410": (0, 0, 200, -200),
     }
     assert out["balanced"]
-    rf = client.get("/api/v1/gl/roll-forward?entity_id=US01&from=2026-07&to=2026-09", headers=h(AUDITOR)).json()
+    rf = described(
+        api_models.RollForward,
+        client.get("/api/v1/gl/roll-forward?entity_id=US01&from=2026-07&to=2026-09", headers=h(AUDITOR)).json(),
+    )
     assert (rf["ties"], [p["period"] for p in rf["periods"]]) == (True, ["2026-07", "2026-08", "2026-09"])
     september = {a["account"]: a["opening_minor"] for a in rf["periods"][2]["accounts"]}
     assert september == {"1110": 1_500, "4010": -1_500, "5020": 200, "2410": -200}
@@ -349,7 +355,10 @@ def test_the_roll_forward_reports_a_break_and_a_rollup_without_functional_amount
     rows = ledger.snapshots["ledger.gl_rollup_lines"][-1]
     odd = rollup("2026-08-adj", "1110", "DR", 7)  # sorts between August and September, so a period query misses it
     ledger.load("ledger.gl_rollup_lines", [*rows, odd, rollup("2026-08-adj", "4010", "CR", 7)])
-    rf = client.get("/api/v1/gl/roll-forward?entity_id=US01&from=2026-07&to=2026-09", headers=h(AUDITOR)).json()
+    rf = described(
+        api_models.RollForward,
+        client.get("/api/v1/gl/roll-forward?entity_id=US01&from=2026-07&to=2026-09", headers=h(AUDITOR)).json(),
+    )
     assert not rf["ties"]
     assert {(b["account"], b["period"]) for b in rf["breaks"]} == {("1110", "2026-08"), ("4010", "2026-08")}
     nulls = rollup("2026-08", "1190", "DR", 1, functional_debit_minor=None, functional_credit_minor=None)
@@ -363,15 +372,24 @@ def test_the_roll_forward_reports_a_break_and_a_rollup_without_functional_amount
 
 def upload(client: TestClient, csv: str, period: str = "2026-08", user: str = ERP) -> Any:
     headers = h(user) | {"Content-Type": "text/csv"}
-    return client.post(
-        f"/api/v1/erp/trial-balances?entity_id=US01&period={period}", content=csv.encode(), headers=headers
-    )
+    r = client.post(f"/api/v1/erp/trial-balances?entity_id=US01&period={period}", content=csv.encode(), headers=headers)
+    if r.status_code == 201:
+        described(api_models.ErpExtract, r.json())
+    elif r.status_code == 422:  # a problem document (RFC 9457) with the extract's fields
+        problem = r.json()
+        assert (problem["status"], problem["title"]) == (422, "The trial balance was not accepted"), problem
+        described(
+            api_models.ErpExtract,
+            {k: v for k, v in problem.items() if k not in ("type", "title", "detail")} | {"status": "rejected"},
+        )
+    return r
 
 
 def tie_out(client: TestClient, period: str = "2026-08") -> dict[str, Any]:
-    found: dict[str, Any] = client.get(
-        f"/api/v1/gl/erp-tie-out?entity_id=US01&period={period}", headers=h(AUDITOR)
-    ).json()
+    found: dict[str, Any] = described(
+        api_models.ErpTieOut,
+        client.get(f"/api/v1/gl/erp-tie-out?entity_id=US01&period={period}", headers=h(AUDITOR)).json(),
+    )
     return found
 
 
@@ -420,7 +438,8 @@ def test_a_bad_extract_is_refused_with_its_rows_and_kept(
         assert conn.execute(text("SELECT count(*) FROM erp_trial_balance_lines")).scalar_one() == 0
     assert statuses == ["rejected"] * 5  # every upload is kept, and none counts
     listed = client.get("/api/v1/erp/trial-balances?entity_id=US01&period=2026-08", headers=h(AUDITOR)).json()
-    assert [e["version"] for e in listed["items"]] == [1, 2, 3, 4, 5]
+    assert [e["version"] for e in described(api_models.ErpExtractList, listed)["items"]] == [1, 2, 3, 4, 5]
+    assert {e["status"] for e in listed["items"]} == {"rejected"}
     assert upload(client, "account,balance\n1110,1.00\n", user=PREPARER).status_code == 403  # an integration only
 
 

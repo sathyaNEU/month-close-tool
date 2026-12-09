@@ -23,6 +23,8 @@ export interface Call {
   method?: "GET" | "POST" | "PUT";
   query?: Record<string, QueryValue>;
   body?: unknown;
+  /** A file sent as it is, with its content type, in place of a JSON body. */
+  file?: { data: Blob; contentType: string };
   ifMatch?: string | undefined;
   idempotencyKey?: string;
   signal?: AbortSignal | undefined;
@@ -71,11 +73,12 @@ export async function request<T>(path: string, call: Call = {}): Promise<Answer<
   const method = call.method ?? "GET";
   const key = method === "POST" ? (call.idempotencyKey ?? newId()) : undefined;
   const headers: Record<string, string> = { Accept: "application/json, application/problem+json" };
-  if (call.body !== undefined) headers["Content-Type"] = "application/json";
+  if (call.file !== undefined) headers["Content-Type"] = call.file.contentType;
+  else if (call.body !== undefined) headers["Content-Type"] = "application/json";
   if (call.ifMatch !== undefined) headers["If-Match"] = call.ifMatch;
   if (key !== undefined) headers["Idempotency-Key"] = key;
   const repeatable = method === "GET" || key !== undefined;
-  const body = call.body === undefined ? null : stringifyJson(call.body);
+  const body = call.file?.data ?? (call.body === undefined ? null : stringifyJson(call.body)); // a Blob can be sent again
 
   for (let attempt = 1; ; attempt += 1) {
     const signals = [AbortSignal.timeout(TIMEOUT_MS), ...(call.signal ? [call.signal] : [])];

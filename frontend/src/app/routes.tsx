@@ -26,6 +26,14 @@ export const routes: RouteObject[] = [
             lazy: async () => ({ Component: (await import("../pages/journals/JournalEditor")).NewJournal }),
           },
           {
+            path: "journals/import",
+            lazy: async () => ({ Component: (await import("../pages/journals/ImportPage")).ImportPage }),
+          },
+          {
+            path: "journals/imports/:importId",
+            lazy: async () => ({ Component: (await import("../pages/journals/ImportPage")).ImportRecordPage }),
+          },
+          {
             path: "journals/:id",
             lazy: async () => ({ Component: (await import("../pages/journals/JournalDetail")).JournalDetail }),
           },
@@ -34,8 +42,38 @@ export const routes: RouteObject[] = [
             lazy: async () => ({ Component: (await import("../pages/journals/JournalEditor")).EditJournal }),
           },
           {
+            path: "recurring",
+            lazy: async () => ({ Component: (await import("../pages/journals/RecurringPage")).RecurringPage }),
+          },
+          {
+            path: "batches",
+            lazy: async () => ({ Component: (await import("../pages/batches/BatchesPage")).BatchesPage }),
+          },
+          {
+            path: "batches/:batchId",
+            lazy: async () => ({ Component: (await import("../pages/batches/BatchDetail")).BatchDetail }),
+          },
+          {
             path: "approvals",
             lazy: async () => ({ Component: (await import("../pages/approvals/Approvals")).Approvals }),
+          },
+          {
+            path: "periods",
+            lazy: async () => ({ Component: (await import("../pages/close/PeriodsPage")).PeriodsPage }),
+          },
+          {
+            path: "close",
+            lazy: async () => ({ Component: (await import("../pages/close/ChecklistPage")).ChecklistPage }),
+          },
+          { path: "flux", lazy: async () => ({ Component: (await import("../pages/close/FluxPage")).FluxPage }) },
+          { path: "ledger", lazy: async () => ({ Component: (await import("../pages/ledger/LedgerPage")).LedgerPage }) },
+          {
+            path: "tie-outs",
+            lazy: async () => ({ Component: (await import("../pages/ledger/TieOutsPage")).TieOutsPage }),
+          },
+          {
+            path: "ledger/lines",
+            lazy: async () => ({ Component: (await import("../pages/ledger/LedgerLinesPage")).LedgerLinesPage }),
           },
           { path: "*", lazy: async () => ({ Component: (await import("../pages/NotFound")).NotFound }) },
         ],

@@ -3,7 +3,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test";
 
-export type DevUser = "alice" | "bob" | "carol" | "dave" | "erin";
+export type DevUser = "alice" | "bob" | "carol" | "dave" | "erin" | "erp"; // erp: the ERP's integration client
 
 /** Sign the page in as a dev user (devproxy's stand-in for the Apps proxy). */
 export async function signIn(page: Page, user: DevUser): Promise<void> {
@@ -15,6 +15,14 @@ export async function apiAs(request: APIRequestContext, user: DevUser): Promise<
   const response = await request.get(`/__dev/login/${user}`);
   expect(response.ok()).toBe(true);
   return request;
+}
+
+// Node's Buffer: the tests run in Node, but the UI's types leave Node's out (Playwright's file payloads need one).
+declare const Buffer: { from: (text: string, encoding: "utf-8") => Uint8Array };
+
+/** A file to put in an upload control, made from text. */
+export function textFile(name: string, text: string, mimeType = "text/csv") {
+  return { name, mimeType, buffer: Buffer.from(text, "utf-8") };
 }
 
 let counter = 0;
@@ -62,14 +70,16 @@ export async function journal(
   return body;
 }
 
-/** No serious or critical WCAG 2.2 AA finding on the page as it is now. axe runs in Chromium, on every page a test
+/** No serious or critical WCAG 2.2 AA finding on the page as it is now (in an open dialog, if there is one). axe runs in Chromium, on every page a test
  * visits there: Firefox's content process (Playwright 1.65.2's build, in Docker) segfaults under axe now and then,
  * and axe's rules read the page's structure, so Firefox and WebKit run the same flows without it. */
 export async function expectAccessible(page: Page): Promise<void> {
   if (page.context().browser()?.browserType().name() !== "chromium") return;
-  const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
+  await page.mouse.move(0, 0); // the same state every time: a hover depends on where the last click left the mouse
+  const builder = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]);
+  // With a dialog open, the page behind it is dimmed and out of reach: only the dialog is checked.
+  if ((await page.locator(".cds--modal.is-visible").count()) > 0) builder.include(".cds--modal.is-visible");
+  const results = await builder.analyze();
   const blocking = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(
     blocking.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join("; ")})`),

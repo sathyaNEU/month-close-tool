@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from close_contracts import journals as journals_module
 from close_contracts.config.journal_workflow import (
     ApprovalMatrix,
     Column,
@@ -126,6 +127,23 @@ def test_journal_validation_codes() -> None:
     huge = [("5020", "DR", 10**15)] * 10 + [("2410", "CR", 10**15)] * 10
     assert codes(draft(*huge)) == {"total_too_large"}
     assert codes(draft(*huge[:9], *huge[10:19])) == set()  # 9 * 10**15 a side fits
+
+
+def test_an_unbalanced_journal_says_its_totals_as_people_write_them() -> None:
+    def said(d: JournalDraft, currency: str = "USD") -> list[str]:
+        issues = journal_issues(
+            d, template=STANDARD, chart=SAMPLE_CHART, dimensions=SAMPLE_DIMENSIONS, currency=currency
+        )
+        return [i.message for i in issues if i.code == "unbalanced"]
+
+    assert said(draft(("5020", "DR", 1000), ("2410", "CR", 900))) == [
+        "debits of 10.00 USD don't equal credits of 9.00 USD"
+    ]
+    assert said(draft(("5020", "DR", 5), ("2410", "CR", 7))) == ["debits of 0.05 USD don't equal credits of 0.07 USD"]
+    assert journals_module._for_people(10**20, "USD") == "1000000000000000000.00 USD"  # past every range: words
+    assert journals_module._for_people(1500, "JPY") == "1500 JPY"
+    assert journals_module._for_people(-1, "BHD") == "-0.001 BHD"
+    assert journals_module._for_people(42, "XXX") == "42 minor units"
 
 
 def test_accounts_must_suit_the_entity_and_its_currency() -> None:

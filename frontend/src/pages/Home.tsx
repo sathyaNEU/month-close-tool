@@ -13,8 +13,8 @@ import {
 } from "@carbon/react";
 import { Link, useNavigate } from "react-router";
 
-import type { ChecklistTask } from "../api/endpoints";
 import { isApiError } from "../api/problem";
+import type { CloseTask } from "../api/types";
 import { useChecklist, useJournals, useNotifications, usePeriods } from "../api/queries";
 import { currentPeriod, useWorkspace } from "../app/workspace";
 import { Loading, PageHeader, PeriodTag, ProblemNotice } from "../components/common";
@@ -155,7 +155,7 @@ function Periods() {
   );
 }
 
-function waitingOn(task: ChecklistTask, me: string): boolean {
+function waitingOn(task: CloseTask, me: string): boolean {
   return (task.status === "open" && task.preparer === me) || (task.status === "prepared" && task.reviewer === me);
 }
 
@@ -185,7 +185,7 @@ function Tasks() {
           {mine.map((task) => (
             <li key={task.task_id}>
               <span>{task.name}</span>
-              {task.due_on !== null && <span className="muted"> · {formatDate(task.due_on)}</span>}
+              <span className="muted"> · {formatDate(task.due_on)}</span>
             </li>
           ))}
         </ul>

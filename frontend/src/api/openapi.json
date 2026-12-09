@@ -96,6 +96,45 @@
         "title": "Account",
         "type": "object"
       },
+      "AccountBalance": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "closing_minor": {
+            "title": "Closing Minor",
+            "type": "integer"
+          },
+          "credits_minor": {
+            "title": "Credits Minor",
+            "type": "integer"
+          },
+          "debits_minor": {
+            "title": "Debits Minor",
+            "type": "integer"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "opening_minor": {
+            "title": "Opening Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account",
+          "opening_minor",
+          "debits_minor",
+          "credits_minor",
+          "closing_minor",
+          "lines"
+        ],
+        "title": "AccountBalance",
+        "type": "object"
+      },
       "AccountRange": {
         "additionalProperties": false,
         "description": "Codes from ``first`` to ``last`` inclusive, compared as text (give codes of equal length).",
@@ -327,6 +366,234 @@
         "title": "AttachmentList",
         "type": "object"
       },
+      "Balances": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountBalance"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "balanced": {
+            "title": "Balanced",
+            "type": "boolean"
+          },
+          "credits_minor": {
+            "title": "Credits Minor",
+            "type": "integer"
+          },
+          "debits_minor": {
+            "title": "Debits Minor",
+            "type": "integer"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "accounts",
+          "debits_minor",
+          "credits_minor",
+          "balanced"
+        ],
+        "title": "Balances",
+        "type": "object"
+      },
+      "Batch": {
+        "additionalProperties": false,
+        "description": "One batch with its journals, its ETag, and what the caller may do to it now (the moves still check).",
+        "properties": {
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "add",
+                "submit",
+                "cancel",
+                "recall",
+                "approve",
+                "reject"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "current_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Level"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "journal_count": {
+            "title": "Journal Count",
+            "type": "integer"
+          },
+          "journals": {
+            "items": {
+              "$ref": "#/components/schemas/JournalSummary"
+            },
+            "title": "Journals",
+            "type": "array"
+          },
+          "level_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Since"
+          },
+          "required_levels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Levels"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "pending_approval",
+              "approved",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submission": {
+            "title": "Submission",
+            "type": "integer"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "submitted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By"
+          }
+        },
+        "required": [
+          "batch_id",
+          "entity_id",
+          "description",
+          "status",
+          "created_by",
+          "created_at",
+          "submission",
+          "submitted_by",
+          "submitted_at",
+          "required_levels",
+          "current_level",
+          "level_since",
+          "approved_at",
+          "cancelled_by",
+          "cancelled_at",
+          "row_version",
+          "journal_count",
+          "etag",
+          "journals",
+          "allowed_actions"
+        ],
+        "title": "Batch",
+        "type": "object"
+      },
       "BatchBody": {
         "additionalProperties": false,
         "properties": {
@@ -347,6 +614,192 @@
           "description"
         ],
         "title": "BatchBody",
+        "type": "object"
+      },
+      "BatchList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "BatchList",
+        "type": "object"
+      },
+      "BatchSummary": {
+        "additionalProperties": false,
+        "description": "A batch as lists show it (Stage 9b).",
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "current_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Level"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "journal_count": {
+            "title": "Journal Count",
+            "type": "integer"
+          },
+          "level_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Since"
+          },
+          "required_levels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Levels"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "pending_approval",
+              "approved",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submission": {
+            "title": "Submission",
+            "type": "integer"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "submitted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By"
+          }
+        },
+        "required": [
+          "batch_id",
+          "entity_id",
+          "description",
+          "status",
+          "created_by",
+          "created_at",
+          "submission",
+          "submitted_by",
+          "submitted_at",
+          "required_levels",
+          "current_level",
+          "level_since",
+          "approved_at",
+          "cancelled_by",
+          "cancelled_at",
+          "row_version",
+          "journal_count"
+        ],
+        "title": "BatchSummary",
         "type": "object"
       },
       "ChartOfAccounts": {
@@ -384,6 +837,686 @@
           "fx_rounding_account"
         ],
         "title": "ChartOfAccounts",
+        "type": "object"
+      },
+      "CheckedTask": {
+        "additionalProperties": false,
+        "description": "An automatic task after its check: whether the check passed (its evidence says why).",
+        "properties": {
+          "check_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Name"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "due_day": {
+            "title": "Due Day",
+            "type": "integer"
+          },
+          "due_on": {
+            "title": "Due On",
+            "type": "string"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "automatic",
+              "manual"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "prepared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared By"
+          },
+          "preparer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preparer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "done"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "position",
+          "name",
+          "instructions",
+          "due_day",
+          "due_on",
+          "depends_on",
+          "preparer",
+          "reviewer",
+          "check_name",
+          "status",
+          "prepared_by",
+          "prepared_at",
+          "note",
+          "reviewed_by",
+          "reviewed_at",
+          "checked_at",
+          "evidence",
+          "row_version",
+          "kind",
+          "passed"
+        ],
+        "title": "CheckedTask",
+        "type": "object"
+      },
+      "Checklist": {
+        "additionalProperties": false,
+        "properties": {
+          "calendar_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Code"
+          },
+          "calendar_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Version"
+          },
+          "checklist_id": {
+            "title": "Checklist Id",
+            "type": "string"
+          },
+          "checklist_version": {
+            "title": "Checklist Version",
+            "type": "integer"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "escalate_after_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Escalate After Days"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "generated_by": {
+            "title": "Generated By",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/CloseTask"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "checklist_id",
+          "checklist_version",
+          "calendar_code",
+          "calendar_version",
+          "escalate_after_days",
+          "generated_by",
+          "generated_at",
+          "tasks",
+          "done",
+          "complete"
+        ],
+        "title": "Checklist",
+        "type": "object"
+      },
+      "CloseTask": {
+        "additionalProperties": false,
+        "properties": {
+          "check_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Name"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "due_day": {
+            "title": "Due Day",
+            "type": "integer"
+          },
+          "due_on": {
+            "title": "Due On",
+            "type": "string"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "automatic",
+              "manual"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "prepared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared By"
+          },
+          "preparer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preparer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "done"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "position",
+          "name",
+          "instructions",
+          "due_day",
+          "due_on",
+          "depends_on",
+          "preparer",
+          "reviewer",
+          "check_name",
+          "status",
+          "prepared_by",
+          "prepared_at",
+          "note",
+          "reviewed_by",
+          "reviewed_at",
+          "checked_at",
+          "evidence",
+          "row_version",
+          "kind"
+        ],
+        "title": "CloseTask",
+        "type": "object"
+      },
+      "CloseTaskDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "check_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Name"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "due_day": {
+            "title": "Due Day",
+            "type": "integer"
+          },
+          "due_on": {
+            "title": "Due On",
+            "type": "string"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/TaskEvent"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "automatic",
+              "manual"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "prepared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared By"
+          },
+          "preparer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preparer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "done"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "position",
+          "name",
+          "instructions",
+          "due_day",
+          "due_on",
+          "depends_on",
+          "preparer",
+          "reviewer",
+          "check_name",
+          "status",
+          "prepared_by",
+          "prepared_at",
+          "note",
+          "reviewed_by",
+          "reviewed_at",
+          "checked_at",
+          "evidence",
+          "row_version",
+          "kind",
+          "history"
+        ],
+        "title": "CloseTaskDetail",
         "type": "object"
       },
       "Column": {
@@ -674,6 +1807,206 @@
         "title": "Entity",
         "type": "object"
       },
+      "ErpExtract": {
+        "additionalProperties": false,
+        "description": "An ERP trial balance as uploaded, accepted or rejected. A rejected upload answers 422, a problem document\nwith these fields (its status the HTTP status) and its ``issues``.",
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "extract_id": {
+            "title": "Extract Id",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ImportIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "line_count": {
+            "title": "Line Count",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "accepted",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "uploaded_at": {
+            "title": "Uploaded At",
+            "type": "string"
+          },
+          "uploaded_by": {
+            "title": "Uploaded By",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "extract_id",
+          "entity_id",
+          "period",
+          "version",
+          "status",
+          "sha256",
+          "currency",
+          "line_count",
+          "issues",
+          "uploaded_by",
+          "uploaded_at"
+        ],
+        "title": "ErpExtract",
+        "type": "object"
+      },
+      "ErpExtractList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ErpExtract"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ErpExtractList",
+        "type": "object"
+      },
+      "ErpExtractRef": {
+        "additionalProperties": false,
+        "properties": {
+          "extract_id": {
+            "title": "Extract Id",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "uploaded_at": {
+            "title": "Uploaded At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "extract_id",
+          "version",
+          "sha256",
+          "uploaded_at"
+        ],
+        "title": "ErpExtractRef",
+        "type": "object"
+      },
+      "ErpTieOut": {
+        "additionalProperties": false,
+        "description": "Each account's closing balance in the Databricks GL against the latest accepted ERP extract.",
+        "properties": {
+          "differences": {
+            "title": "Differences",
+            "type": "integer"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "extract": {
+            "$ref": "#/components/schemas/ErpExtractRef"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ErpTieOutLine"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "ties": {
+            "title": "Ties",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "extract",
+          "items",
+          "differences",
+          "ties"
+        ],
+        "title": "ErpTieOut",
+        "type": "object"
+      },
+      "ErpTieOutLine": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "difference_minor": {
+            "title": "Difference Minor",
+            "type": "integer"
+          },
+          "erp_balance_minor": {
+            "title": "Erp Balance Minor",
+            "type": "integer"
+          },
+          "gl_closing_minor": {
+            "title": "Gl Closing Minor",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ties",
+              "differs",
+              "gl_only",
+              "erp_only"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "gl_closing_minor",
+          "erp_balance_minor",
+          "difference_minor",
+          "status"
+        ],
+        "title": "ErpTieOutLine",
+        "type": "object"
+      },
       "ExplainBody": {
         "additionalProperties": false,
         "properties": {
@@ -706,6 +2039,254 @@
           "explanation"
         ],
         "title": "ExplainBody",
+        "type": "object"
+      },
+      "Flux": {
+        "additionalProperties": false,
+        "properties": {
+          "comparison_period": {
+            "title": "Comparison Period",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "explained": {
+            "title": "Explained",
+            "type": "integer"
+          },
+          "explainers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Explainers",
+            "type": "array"
+          },
+          "flux_hash": {
+            "title": "Flux Hash",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/FluxLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "needing_explanation": {
+            "title": "Needing Explanation",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FluxReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rules": {
+            "$ref": "#/components/schemas/FluxRules"
+          },
+          "unexplained": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unexplained",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "comparison_period",
+          "currency",
+          "rules",
+          "lines",
+          "needing_explanation",
+          "explained",
+          "unexplained",
+          "explainers",
+          "flux_hash",
+          "review"
+        ],
+        "title": "Flux",
+        "type": "object"
+      },
+      "FluxExplanation": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "explained_at": {
+            "title": "Explained At",
+            "type": "string"
+          },
+          "explained_by": {
+            "title": "Explained By",
+            "type": "string"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "explanation_id": {
+            "title": "Explanation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "explanation_id",
+          "explanation",
+          "explained_by",
+          "explained_at",
+          "current"
+        ],
+        "title": "FluxExplanation",
+        "type": "object"
+      },
+      "FluxLine": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "account_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Type"
+          },
+          "change_minor": {
+            "title": "Change Minor",
+            "type": "integer"
+          },
+          "comparison_minor": {
+            "title": "Comparison Minor",
+            "type": "integer"
+          },
+          "current_minor": {
+            "title": "Current Minor",
+            "type": "integer"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FluxExplanation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "measure": {
+            "enum": [
+              "closing",
+              "activity"
+            ],
+            "title": "Measure",
+            "type": "string"
+          },
+          "needs_explanation": {
+            "title": "Needs Explanation",
+            "type": "boolean"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
+          }
+        },
+        "required": [
+          "account",
+          "account_type",
+          "measure",
+          "current_minor",
+          "comparison_minor",
+          "change_minor",
+          "percent",
+          "needs_explanation",
+          "explanation"
+        ],
+        "title": "FluxLine",
+        "type": "object"
+      },
+      "FluxReview": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "flux_hash": {
+            "title": "Flux Hash",
+            "type": "string"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "reviewed_at": {
+            "title": "Reviewed At",
+            "type": "string"
+          },
+          "reviewed_by": {
+            "title": "Reviewed By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_id",
+          "reviewed_by",
+          "reviewed_at",
+          "flux_hash",
+          "current"
+        ],
+        "title": "FluxReview",
+        "type": "object"
+      },
+      "FluxRules": {
+        "additionalProperties": false,
+        "properties": {
+          "rules_id": {
+            "title": "Rules Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rules_id",
+          "version"
+        ],
+        "title": "FluxRules",
         "type": "object"
       },
       "GrantBody": {
@@ -881,6 +2462,55 @@
           "at"
         ],
         "title": "HistoryEntry",
+        "type": "object"
+      },
+      "ImportIssue": {
+        "additionalProperties": false,
+        "description": "One problem with an imported file. ``path`` says where: ``/rows/<line>/<column>`` or ``/rows/<line>``, with\nthe file's own line number (the header is line 1), or ``/`` for the whole file.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "path",
+          "message"
+        ],
+        "title": "ImportIssue",
+        "type": "object"
+      },
+      "ImportedJournal": {
+        "additionalProperties": false,
+        "properties": {
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "journal_id": {
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "journal_id",
+          "number",
+          "etag"
+        ],
+        "title": "ImportedJournal",
         "type": "object"
       },
       "Journal": {
@@ -1306,6 +2936,12 @@
             "type": "integer"
           },
           "source": {
+            "enum": [
+              "manual",
+              "import",
+              "recurring",
+              "reversal"
+            ],
             "title": "Source",
             "type": "string"
           },
@@ -1489,6 +3125,107 @@
           "lines"
         ],
         "title": "JournalDraft",
+        "type": "object"
+      },
+      "JournalImport": {
+        "additionalProperties": false,
+        "description": "An import that created its journals (201). One that didn't answers 422, a problem document with these fields\n(``journals`` empty) and its ``issues``: all or nothing.",
+        "properties": {
+          "import_id": {
+            "title": "Import Id",
+            "type": "string"
+          },
+          "journals": {
+            "items": {
+              "$ref": "#/components/schemas/ImportedJournal"
+            },
+            "title": "Journals",
+            "type": "array"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "status": {
+            "const": "created",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "import_id",
+          "status",
+          "sha256",
+          "rows",
+          "journals"
+        ],
+        "title": "JournalImport",
+        "type": "object"
+      },
+      "JournalImportRecord": {
+        "additionalProperties": false,
+        "description": "An import as recorded, whether it created its journals or not.",
+        "properties": {
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "import_id": {
+            "title": "Import Id",
+            "type": "string"
+          },
+          "imported_at": {
+            "title": "Imported At",
+            "type": "string"
+          },
+          "imported_by": {
+            "title": "Imported By",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ImportIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "journal_count": {
+            "title": "Journal Count",
+            "type": "integer"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "created",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "import_id",
+          "entity_id",
+          "sha256",
+          "row_count",
+          "journal_count",
+          "status",
+          "issues",
+          "imported_by",
+          "imported_at"
+        ],
+        "title": "JournalImportRecord",
         "type": "object"
       },
       "JournalLine": {
@@ -2057,6 +3794,12 @@
             "type": "integer"
           },
           "source": {
+            "enum": [
+              "manual",
+              "import",
+              "recurring",
+              "reversal"
+            ],
             "title": "Source",
             "type": "string"
           },
@@ -2267,6 +4010,187 @@
           "name"
         ],
         "title": "JournalTemplate",
+        "type": "object"
+      },
+      "LedgerLine": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "credit_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Minor"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "debit_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debit Minor"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "functional_amount_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Functional Amount Minor"
+          },
+          "functional_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Functional Currency"
+          },
+          "journal_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Description"
+          },
+          "journal_id": {
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "line_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Description"
+          },
+          "line_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Kind"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "DR",
+              "CR"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "journal_id",
+          "number",
+          "line_no",
+          "period",
+          "account",
+          "side",
+          "amount_minor",
+          "currency",
+          "debit_minor",
+          "credit_minor",
+          "line_description",
+          "journal_description",
+          "source",
+          "entity_id",
+          "functional_amount_minor",
+          "functional_currency",
+          "line_kind"
+        ],
+        "title": "LedgerLine",
+        "type": "object"
+      },
+      "LedgerLines": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lines",
+          "next_cursor",
+          "version"
+        ],
+        "title": "LedgerLines",
         "type": "object"
       },
       "MemberBody": {
@@ -2696,6 +4620,85 @@
         "title": "PersonList",
         "type": "object"
       },
+      "PostingSums": {
+        "additionalProperties": false,
+        "properties": {
+          "credit_minor": {
+            "title": "Credit Minor",
+            "type": "integer"
+          },
+          "debit_minor": {
+            "title": "Debit Minor",
+            "type": "integer"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lines",
+          "debit_minor",
+          "credit_minor"
+        ],
+        "title": "PostingSums",
+        "type": "object"
+      },
+      "PostingTieOut": {
+        "additionalProperties": false,
+        "description": "Posted journals in Postgres against the lines in the Delta ledger, by entity and period.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PostingTieOutLine"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "ties": {
+            "title": "Ties",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "ties"
+        ],
+        "title": "PostingTieOut",
+        "type": "object"
+      },
+      "PostingTieOutLine": {
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "ledger": {
+            "$ref": "#/components/schemas/PostingSums"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "postgres": {
+            "$ref": "#/components/schemas/PostingSums"
+          },
+          "ties": {
+            "title": "Ties",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "postgres",
+          "ledger",
+          "ties"
+        ],
+        "title": "PostingTieOutLine",
+        "type": "object"
+      },
       "ReasonBody": {
         "additionalProperties": false,
         "properties": {
@@ -2743,6 +4746,175 @@
         "title": "ReassignBody",
         "type": "object"
       },
+      "RecurringItem": {
+        "additionalProperties": false,
+        "description": "An active recurring journal: its schedule, one journal's amount, and what it made.",
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "auto_approve": {
+            "title": "Auto Approve",
+            "type": "boolean"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "day": {
+            "title": "Day",
+            "type": "integer"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "first_period": {
+            "title": "First Period",
+            "type": "string"
+          },
+          "frequency": {
+            "enum": [
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Frequency",
+            "type": "string"
+          },
+          "journals": {
+            "items": {
+              "$ref": "#/components/schemas/RecurringMade"
+            },
+            "title": "Journals",
+            "type": "array"
+          },
+          "last_period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Period"
+          },
+          "line_count": {
+            "title": "Line Count",
+            "type": "integer"
+          },
+          "missed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missed",
+            "type": "array"
+          },
+          "next_due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due"
+          },
+          "preparer": {
+            "title": "Preparer",
+            "type": "string"
+          },
+          "recurring_id": {
+            "title": "Recurring Id",
+            "type": "string"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recurring_id",
+          "description",
+          "template_id",
+          "frequency",
+          "day",
+          "first_period",
+          "last_period",
+          "preparer",
+          "auto_approve",
+          "currency",
+          "amount_minor",
+          "line_count",
+          "next_due",
+          "missed",
+          "journals"
+        ],
+        "title": "RecurringItem",
+        "type": "object"
+      },
+      "RecurringMade": {
+        "additionalProperties": false,
+        "properties": {
+          "journal_id": {
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "pending_approval",
+              "approved",
+              "posting",
+              "posted",
+              "erp_confirmed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "journal_id",
+          "number",
+          "status"
+        ],
+        "title": "RecurringMade",
+        "type": "object"
+      },
+      "RecurringSchedule": {
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecurringItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entity_id",
+          "items"
+        ],
+        "title": "RecurringSchedule",
+        "type": "object"
+      },
       "Role": {
         "enum": [
           "platform_admin",
@@ -2760,6 +4932,126 @@
         ],
         "title": "Role",
         "type": "string"
+      },
+      "RollForward": {
+        "additionalProperties": false,
+        "properties": {
+          "breaks": {
+            "items": {
+              "$ref": "#/components/schemas/RollForwardBreak"
+            },
+            "title": "Breaks",
+            "type": "array"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/RollForwardPeriod"
+            },
+            "title": "Periods",
+            "type": "array"
+          },
+          "ties": {
+            "title": "Ties",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entity_id",
+          "periods",
+          "ties",
+          "breaks"
+        ],
+        "title": "RollForward",
+        "type": "object"
+      },
+      "RollForwardAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "closing_minor": {
+            "title": "Closing Minor",
+            "type": "integer"
+          },
+          "credits_minor": {
+            "title": "Credits Minor",
+            "type": "integer"
+          },
+          "debits_minor": {
+            "title": "Debits Minor",
+            "type": "integer"
+          },
+          "opening_minor": {
+            "title": "Opening Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account",
+          "opening_minor",
+          "debits_minor",
+          "credits_minor",
+          "closing_minor"
+        ],
+        "title": "RollForwardAccount",
+        "type": "object"
+      },
+      "RollForwardBreak": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "closing_minor": {
+            "title": "Closing Minor",
+            "type": "integer"
+          },
+          "next_opening_minor": {
+            "title": "Next Opening Minor",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "period",
+          "closing_minor",
+          "next_opening_minor"
+        ],
+        "title": "RollForwardBreak",
+        "type": "object"
+      },
+      "RollForwardPeriod": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/RollForwardAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "accounts"
+        ],
+        "title": "RollForwardPeriod",
+        "type": "object"
       },
       "RunBody": {
         "additionalProperties": false,
@@ -2839,6 +5131,63 @@
           }
         },
         "title": "StepBody",
+        "type": "object"
+      },
+      "TaskEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "generate",
+              "prepare",
+              "check",
+              "review",
+              "reject",
+              "reopen",
+              "reassign"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "action",
+          "actor",
+          "at",
+          "note",
+          "detail"
+        ],
+        "title": "TaskEvent",
         "type": "object"
       },
       "TemplateVersion": {
@@ -7091,6 +9440,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Checklist",
                   "title": "Response Get Close Checklist Api V1 Close Checklists Get",
                   "type": "object"
                 }
@@ -7147,6 +9497,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Checklist",
                   "title": "Response Generate Close Checklist Api V1 Close Checklists Post"
                 }
               }
@@ -7205,6 +9556,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CloseTaskDetail",
                   "title": "Response Get Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Get",
                   "type": "object"
                 }
@@ -7280,6 +9632,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CheckedTask",
                   "title": "Response Check Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Check Post"
                 }
               }
@@ -7371,6 +9724,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CloseTask",
                   "title": "Response Prepare Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Prepare Post"
                 }
               }
@@ -7455,6 +9809,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CloseTask",
                   "title": "Response Reassign Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Reassign Post"
                 }
               }
@@ -7539,6 +9894,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CloseTask",
                   "title": "Response Reopen Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Reopen Post"
                 }
               }
@@ -7613,6 +9969,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CloseTask",
                   "title": "Response Review Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Review Post"
                 }
               }
@@ -7697,6 +10054,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CloseTask",
                   "title": "Response Send Back Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Send Back Post"
                 }
               }
@@ -10244,6 +12602,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ErpExtractList",
                   "title": "Response List Erp Trial Balances Api V1 Erp Trial Balances Get",
                   "type": "object"
                 }
@@ -10322,6 +12681,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ErpExtract",
                   "title": "Response Upload Erp Trial Balance Api V1 Erp Trial Balances Post"
                 }
               }
@@ -11161,6 +13521,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Flux",
                   "title": "Response Get Flux Api V1 Flux Get",
                   "type": "object"
                 }
@@ -12188,6 +14549,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Balances",
                   "title": "Response Gl Balances Api V1 Gl Balances Get",
                   "type": "object"
                 }
@@ -12240,6 +14602,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ErpTieOut",
                   "title": "Response Gl Erp Tie Out Api V1 Gl Erp Tie Out Get",
                   "type": "object"
                 }
@@ -12345,6 +14708,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/LedgerLines",
                   "title": "Response Ledger Lines Api V1 Gl Lines Get",
                   "type": "object"
                 }
@@ -12479,6 +14843,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/RollForward",
                   "title": "Response Gl Roll Forward Api V1 Gl Roll Forward Get",
                   "type": "object"
                 }
@@ -12562,6 +14927,7 @@
     },
     "/api/v1/journal-batches": {
       "get": {
+        "description": "Batches in the caller's entities, newest first, each with how many journals it holds (Stage 9b: one batch's\npage lists them). A page holds ``limit`` batches; ``next_cursor`` gives the next, with the same filters.",
         "operationId": "list_batches_api_v1_journal_batches_get",
         "parameters": [
           {
@@ -12580,6 +14946,57 @@
               ],
               "title": "Entity Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "pending_approval",
+                    "approved",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
           }
         ],
         "responses": {
@@ -12587,6 +15004,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/BatchList",
                   "title": "Response List Batches Api V1 Journal Batches Get",
                   "type": "object"
                 }
@@ -12643,6 +15061,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Create Batch Api V1 Journal Batches Post"
                 }
               }
@@ -12683,7 +15102,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Batch"
+                }
               }
             },
             "description": "Successful Response"
@@ -12765,6 +15186,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Add To Batch Api V1 Journal Batches  Batch Id  Journals Post"
                 }
               }
@@ -12848,6 +15270,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Remove From Batch Api V1 Journal Batches  Batch Id  Journals  Journal Id  Remove Post"
                 }
               }
@@ -12938,6 +15361,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Approve Batch Api V1 Journal Batches  Batch Id  Approve Post"
                 }
               }
@@ -13028,6 +15452,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Cancel Batch Api V1 Journal Batches  Batch Id  Cancel Post"
                 }
               }
@@ -13118,6 +15543,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Recall Batch Api V1 Journal Batches  Batch Id  Recall Post"
                 }
               }
@@ -13208,6 +15634,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Reject Batch Api V1 Journal Batches  Batch Id  Reject Post"
                 }
               }
@@ -13298,6 +15725,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Batch",
                   "title": "Response Submit Batch Api V1 Journal Batches  Batch Id  Submit Post"
                 }
               }
@@ -13416,6 +15844,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/JournalImport",
                   "title": "Response Import Journals Api V1 Journal Imports Post"
                 }
               }
@@ -13457,6 +15886,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/JournalImportRecord",
                   "title": "Response Get Import Api V1 Journal Imports  Import Id  Get",
                   "type": "object"
                 }
@@ -14637,6 +17067,78 @@
               ],
               "description": "Only journals waiting at a level the caller may approve now.",
               "title": "Awaiting"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "manual",
+                    "import",
+                    "recurring",
+                    "reversal"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "description": "Only the journals this import created.",
+            "in": "query",
+            "name": "import_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the journals this import created.",
+              "title": "Import Id"
+            }
+          },
+          {
+            "description": "Only the journals in this batch.",
+            "in": "query",
+            "name": "batch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the journals in this batch.",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "description": "Only journals in no batch.",
+            "in": "query",
+            "name": "unbatched",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only journals in no batch.",
+              "title": "Unbatched",
+              "type": "boolean"
             }
           },
           {
@@ -16650,6 +19152,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Period",
                   "title": "Response Open Period Api V1 Periods Post"
                 }
               }
@@ -16698,7 +19201,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Period"
+                }
               }
             },
             "description": "Successful Response"
@@ -16795,6 +19300,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Period",
                   "title": "Response Close Period Api V1 Periods  Entity Id   Period  Close Post"
                 }
               }
@@ -16893,6 +19399,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Period",
                   "title": "Response Lock Period Api V1 Periods  Entity Id   Period  Lock Post"
                 }
               }
@@ -16991,6 +19498,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Period",
                   "title": "Response Reopen Period Api V1 Periods  Entity Id   Period  Reopen Post"
                 }
               }
@@ -17089,6 +19597,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Period",
                   "title": "Response Soft Close Period Api V1 Periods  Entity Id   Period  Soft Close Post"
                 }
               }
@@ -17341,6 +19850,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/PostingTieOut",
                   "title": "Response Posting Tie Out Api V1 Posting Tie Out Get",
                   "type": "object"
                 }
@@ -18937,6 +21447,50 @@
         },
         "summary": "Submit Recurring Journal",
         "x-close-access": "config.author"
+      }
+    },
+    "/api/v1/recurring-schedule": {
+      "get": {
+        "description": "The entity's active recurring journals (Stage 9b): each one's schedule and amount, its next due period, the\nperiods already due with no journal (skipped: its preparer was told why), and its latest journals.",
+        "operationId": "recurring_schedule_api_v1_recurring_schedule_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{2,16}$",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecurringSchedule",
+                  "title": "Response Recurring Schedule Api V1 Recurring Schedule Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recurring Schedule",
+        "x-close-access": "journal.read"
       }
     },
     "/api/v1/role-assignments": {

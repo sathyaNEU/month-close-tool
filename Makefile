@@ -45,7 +45,7 @@ UI_E2E_ARGS ?=
         wheel-smoke compose-up compose-down up-pg test-platform test-app test-emulator test-parity security ci \
         app-dist spark-dist images up down down-v smoke test-e2e lint-workflows scan read-benchmark uc-spike gate-0 \
         gate-1a \
-        gate-1b clean ui-deps ui ui-check ui-test ui-audit ui-e2e gate-9a gate-10a
+        gate-1b clean ui-deps ui ui-check ui-test ui-audit ui-e2e gate-9a gate-9b gate-10a
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -211,6 +211,9 @@ gate-10a: ## Stage 10a: every 8b step as regression + the app on Lakebase in the
 
 gate-9a: ## Stage 9a: every 10a step as regression + the UI's checks, tests, budget, artifacts and the browser suite
 	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 9a
+
+gate-9b: ## Stage 9b: every 9a step as regression + the close's screens, imports, batches, tie-outs, recurring
+	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 9b
 
 gate-8a: ## Stage 8a: every 7c step as regression + the journaling stand-in, balances, the ERP tie-out, stack
 	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 8a

@@ -14,11 +14,13 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from apptestkit import described
 from fastapi.testclient import TestClient
 from journalkit import APPROVER_1, AUDITOR, CONTROLLER, PERIOD, PREPARER, activate, h, open_period, set_up
 from sqlalchemy import Engine
 from test_ledger import manual, rollup
 
+from close_app import api_models
 from close_contracts.config.close import CloseChecklist, CloseTask, FluxRules, FluxThreshold
 from close_contracts.config.envelope import ConfigKind
 from close_platform.query.reference import ReferenceBackend
@@ -60,7 +62,9 @@ def ready(engine: Engine, lake: ReferenceBackend) -> ReferenceBackend:
 
 
 def flux(client: TestClient, user: str = AUDITOR) -> dict[str, Any]:
-    found: dict[str, Any] = client.get(f"/api/v1/flux?entity_id=US01&period={PERIOD}", headers=h(user)).json()
+    found: dict[str, Any] = described(
+        api_models.Flux, client.get(f"/api/v1/flux?entity_id=US01&period={PERIOD}", headers=h(user)).json()
+    )
     return found
 
 

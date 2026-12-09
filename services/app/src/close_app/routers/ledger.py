@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
 from close_app import idempotency
+from close_app.api_models import Balances, ErpExtract, ErpExtractList, ErpTieOut, RollForward, described
 from close_app.authz import Action, access
 from close_app.context import AppContext
 from close_app.errors import Problem
@@ -99,13 +100,20 @@ def get_journaling_run(request: Request, p: Caller, run_id: UUID) -> dict[str, A
 # ---------------------------------------------------------------------------------------------- balances
 
 
-@router.get("/gl/balances", openapi_extra=access(Action.JOURNAL_READ), name="gl_balances")
+@router.get(
+    "/gl/balances", openapi_extra=access(Action.JOURNAL_READ), name="gl_balances", responses=described(Balances)
+)
 def gl_balances(request: Request, p: Caller, entity_id: Entity, period: Period) -> dict[str, Any]:
     readable_entities(p, Action.JOURNAL_READ, entity_id)
     return gl.balances(_ctx(request), p, entity_id, period)
 
 
-@router.get("/gl/roll-forward", openapi_extra=access(Action.JOURNAL_READ), name="gl_roll_forward")
+@router.get(
+    "/gl/roll-forward",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="gl_roll_forward",
+    responses=described(RollForward),
+)
 def gl_roll_forward(
     request: Request,
     p: Caller,
@@ -121,7 +129,11 @@ def gl_roll_forward(
 
 
 @router.post(
-    "/erp/trial-balances", status_code=201, openapi_extra=access(Action.ERP_EXTRACT), name="upload_erp_trial_balance"
+    "/erp/trial-balances",
+    status_code=201,
+    openapi_extra=access(Action.ERP_EXTRACT),
+    name="upload_erp_trial_balance",
+    responses=described(ErpExtract, status=201),
 )
 def upload_erp_trial_balance(
     request: Request,
@@ -147,14 +159,24 @@ def upload_erp_trial_balance(
     return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
 
 
-@router.get("/erp/trial-balances", openapi_extra=access(Action.JOURNAL_EXPORT), name="list_erp_trial_balances")
+@router.get(
+    "/erp/trial-balances",
+    openapi_extra=access(Action.JOURNAL_EXPORT),
+    name="list_erp_trial_balances",
+    responses=described(ErpExtractList),
+)
 def list_erp_trial_balances(request: Request, p: Caller, entity_id: Entity, period: Period) -> dict[str, Any]:
     readable_entities(p, Action.JOURNAL_EXPORT, entity_id)
     with _ctx(request).engine.connect() as conn:
         return {"items": erp.extracts(conn, entity_id, period)}
 
 
-@router.get("/gl/erp-tie-out", openapi_extra=access(Action.JOURNAL_EXPORT), name="gl_erp_tie_out")
+@router.get(
+    "/gl/erp-tie-out",
+    openapi_extra=access(Action.JOURNAL_EXPORT),
+    name="gl_erp_tie_out",
+    responses=described(ErpTieOut),
+)
 def gl_erp_tie_out(request: Request, p: Caller, entity_id: Entity, period: Period) -> dict[str, Any]:
     readable_entities(p, Action.JOURNAL_EXPORT, entity_id)
     return erp.tie_out(_ctx(request), p, entity_id, period)

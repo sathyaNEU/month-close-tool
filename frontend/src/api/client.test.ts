@@ -53,6 +53,17 @@ describe("the API client", () => {
     expect(header(0, "Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it("sends a file as it is, with its own content type, and the same file on a retry", async () => {
+    serve(answer(503, '{"title": "Busy", "status": 503}', { "Retry-After": "1" }), answer(201, "{}"));
+    const file = new Blob(["journal_key,amount\nJ1,1.00\n"], { type: "application/octet-stream" });
+    const pending = request("/api/v1/journal-imports", { method: "POST", file: { data: file, contentType: "text/csv" } });
+    await vi.advanceTimersByTimeAsync(1000);
+    await pending;
+    expect(calls.map((c) => c.init?.body)).toEqual([file, file]);
+    expect(header(0, "Content-Type")).toBe("text/csv");
+    expect(header(1, "Idempotency-Key")).toBe(header(0, "Idempotency-Key"));
+  });
+
   it("retries a busy 503 with the same key, after its Retry-After", async () => {
     serve(answer(503, '{"title": "The database is busy", "status": 503}', { "Retry-After": "2" }), answer(200, "{}"));
     const pending = request("/api/v1/journals/x:approve", { method: "POST" });

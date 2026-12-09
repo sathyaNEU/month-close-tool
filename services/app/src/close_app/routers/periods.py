@@ -19,7 +19,7 @@ from sqlalchemy import Connection, RowMapping, text
 from starlette.convertors import Convertor, register_url_convertor
 
 from close_app import idempotency
-from close_app.api_models import PeriodList, described
+from close_app.api_models import Period, PeriodList, described
 from close_app.authz import Action, access
 from close_app.context import AppContext
 from close_app.guard import Caller, not_found, require
@@ -89,7 +89,13 @@ def list_periods(
         return {"items": [periods.as_json(r) for r in rows]}
 
 
-@router.post("/periods", status_code=201, openapi_extra=access(Action.PERIOD_MANAGE), name="open_period")
+@router.post(
+    "/periods",
+    status_code=201,
+    openapi_extra=access(Action.PERIOD_MANAGE),
+    name="open_period",
+    responses=described(Period, status=201),
+)
 def open_period(
     request: Request,
     p: Caller,
@@ -107,7 +113,12 @@ def open_period(
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
 
 
-@router.get("/periods/{entity_id}/{period:period}", openapi_extra=access(Action.JOURNAL_READ), name="get_period")
+@router.get(
+    "/periods/{entity_id}/{period:period}",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="get_period",
+    responses=described(Period),
+)
 def get_period(request: Request, p: Caller, entity_id: str, period: str) -> JSONResponse:
     with _ctx(request).engine.connect() as conn:
         row = _period(conn, p, entity_id, period, Action.JOURNAL_READ)
@@ -119,6 +130,7 @@ def _register_move(verb: str) -> None:
         f"/periods/{{entity_id}}/{{period:period}}:{verb}",
         openapi_extra=access(Action.PERIOD_MANAGE),
         name=f"{verb.replace('-', '_')}_period",
+        responses=described(Period),
     )
     def move(
         request: Request,

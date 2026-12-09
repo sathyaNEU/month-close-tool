@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from apptestkit import assign
+from apptestkit import assign, described
 from fastapi.testclient import TestClient
 from journalkit import (
     APPROVER_1,
@@ -26,7 +26,8 @@ from journalkit import (
 )
 from sqlalchemy import Engine, text
 
-from close_app.journals import tasks
+from close_app.api_models import RecurringSchedule
+from close_app.journals import tasks, workflow
 from close_contracts.config.envelope import ConfigKind
 from close_contracts.samples.journal_workflow import SAMPLE_RECURRING
 
@@ -68,6 +69,31 @@ def test_recurring_journals_are_created_once_per_period(client: TestClient, engi
         for e in client.get("/api/v1/journal-exceptions?entity_id=US01", headers=h(CONTROLLER)).json()["items"]
     ]
     assert sorted(kinds) == ["bypass", "recurring_skipped", "recurring_skipped"]
+
+
+def test_the_schedule_shows_each_recurring_journal_and_what_it_made(
+    client: TestClient, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_up(engine)
+    open_period(engine)  # September only
+    monthly = SAMPLE_RECURRING[0].model_copy(update={"preparer": PREPARER})  # US01, from July, on the 28th
+    quarterly = SAMPLE_RECURRING[1].model_copy(update={"preparer": OUTSIDER})  # EU01's
+    activate(engine, ConfigKind.RECURRING_JOURNAL, monthly.recurring_id, monthly)
+    activate(engine, ConfigKind.RECURRING_JOURNAL, quarterly.recurring_id, quarterly)
+    at = datetime(2026, 9, 29, 12, tzinfo=UTC)
+    tasks.run_recurring(engine, as_of=at)
+    monkeypatch.setattr(workflow, "now", lambda _conn: at)
+    r = client.get("/api/v1/recurring-schedule?entity_id=US01", headers=h(PREPARER))
+    assert r.status_code == 200, r.text
+    [item] = described(RecurringSchedule, r.json())["items"]  # EU01's isn't listed
+    assert (item["recurring_id"], item["frequency"], item["currency"]) == (monthly.recurring_id, "monthly", "USD")
+    assert item["amount_minor"] == sum(ln.amount_minor for ln in monthly.lines if ln.side == "DR")
+    assert [(j["period"], j["status"]) for j in item["journals"]] == [("2026-09", "approved")]
+    assert (item["missed"], item["next_due"]) == (["2026-07", "2026-08"], "2026-10")  # skipped: no open period
+    monkeypatch.setattr(workflow, "now", lambda _conn: datetime(2026, 9, 20, 12, tzinfo=UTC))
+    early = client.get("/api/v1/recurring-schedule?entity_id=US01", headers=h(PREPARER)).json()["items"][0]
+    assert (early["missed"], early["next_due"]) == (["2026-07", "2026-08"], "2026-10")  # September's was made
+    assert client.get("/api/v1/recurring-schedule?entity_id=EU01", headers=h(PREPARER)).status_code in (403, 404)
 
 
 def _submitted_at(engine: Engine, journal: dict[str, Any]) -> datetime:

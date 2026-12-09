@@ -6,8 +6,17 @@
 import { newId } from "./ids";
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type JournalQuery, type Verb } from "./endpoints";
-import type { Journal, JournalDraft, Person } from "./types";
+import {
+  api,
+  batchApi,
+  importJournals,
+  type BatchVerb,
+  type JournalQuery,
+  type PeriodVerb,
+  type TaskVerb,
+  type Verb,
+} from "./endpoints";
+import type { Batch, BatchStatus, Journal, JournalDraft, Person } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -145,6 +154,22 @@ export function useSaveDraft() {
   });
 }
 
+export const useJournalImport = (id: string) =>
+  useQuery({
+    queryKey: ["journal-import", id],
+    queryFn: ({ signal }) => api.journalImport(id, signal),
+    staleTime: Infinity, // an import's record never changes
+  });
+
+/** Import a file. Its key is made when the file is chosen, so sending the same choice again can't import it twice. */
+export function useImportJournals(entityId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ file, key }: { file: File; key: string }) => importJournals(entityId, file, file.name, key),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["journals"] }),
+  });
+}
+
 export function useAttachmentChanges(journalId: string) {
   const client = useQueryClient();
   const refresh = () => {
@@ -162,3 +187,198 @@ export function useAttachmentChanges(journalId: string) {
   });
   return { attach, remove };
 }
+
+// ---------------------------------------------------------------------------------------------- the close (9b)
+
+export const closeKeys = {
+  period: (entityId: string, period: string) => ["period", entityId, period] as const,
+  task: (entityId: string, period: string, taskId: string) => ["task", entityId, period, taskId] as const,
+  flux: (entityId: string, period: string) => ["flux", entityId, period] as const,
+  balances: (entityId: string, period: string) => ["balances", entityId, period] as const,
+  rollForward: (entityId: string, from: string, to: string) => ["roll-forward", entityId, from, to] as const,
+  lines: (entityId: string, period: string, account: string, cursor: string) =>
+    ["ledger-lines", entityId, period, account, cursor] as const,
+};
+
+export const usePeriod = (entityId: string | undefined, period: string | undefined) =>
+  useQuery({
+    queryKey: closeKeys.period(entityId ?? "", period ?? ""),
+    queryFn: ({ signal }) => api.period(entityId ?? "", period ?? "", signal),
+    enabled: Boolean(entityId) && Boolean(period),
+  });
+
+export function usePeriodMoves(entityId: string, period: string) {
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: keys.periods });
+    void client.invalidateQueries({ queryKey: closeKeys.period(entityId, period) });
+    void client.invalidateQueries({ queryKey: keys.checklist(entityId, period) });
+  };
+  const move = useMutation({
+    mutationFn: ({ verb, etag, reason }: { verb: PeriodVerb; etag: string; reason?: string }) =>
+      api.movePeriod(entityId, period, verb, etag, newId(), reason),
+    onSuccess: refresh,
+  });
+  const open = useMutation({
+    mutationFn: (next: string) => api.openPeriod(entityId, next, newId()),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.periods });
+    },
+  });
+  return { move, open };
+}
+
+export function useChecklistChanges(entityId: string, period: string) {
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: keys.checklist(entityId, period) });
+    void client.invalidateQueries({ queryKey: ["task", entityId, period] });
+  };
+  const generate = useMutation({
+    mutationFn: () => api.generateChecklist(entityId, period, newId()),
+    onSuccess: refresh,
+  });
+  const move = useMutation({
+    mutationFn: ({ taskId, verb, body }: { taskId: string; verb: TaskVerb; body?: object }) =>
+      api.moveTask(entityId, period, taskId, verb, newId(), body),
+    onSuccess: refresh,
+  });
+  return { generate, move };
+}
+
+export const useTask = (entityId: string, period: string, taskId: string | undefined) =>
+  useQuery({
+    queryKey: closeKeys.task(entityId, period, taskId ?? ""),
+    queryFn: ({ signal }) => api.task(entityId, period, taskId ?? "", signal),
+    enabled: Boolean(taskId),
+  });
+
+export const useFlux = (entityId: string | undefined, period: string | undefined) =>
+  useQuery({
+    queryKey: closeKeys.flux(entityId ?? "", period ?? ""),
+    queryFn: ({ signal }) => api.flux(entityId ?? "", period ?? "", signal),
+    enabled: Boolean(entityId) && Boolean(period),
+  });
+
+export function useFluxChanges(entityId: string, period: string) {
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: closeKeys.flux(entityId, period) });
+  };
+  const explain = useMutation({
+    mutationFn: ({ account, explanation }: { account: string; explanation: string }) =>
+      api.explainFlux(entityId, period, account, explanation, newId()),
+    onSuccess: refresh,
+  });
+  const review = useMutation({ mutationFn: () => api.reviewFlux(entityId, period, newId()), onSuccess: refresh });
+  return { explain, review };
+}
+
+export const useBalances = (entityId: string | undefined, period: string | undefined) =>
+  useQuery({
+    queryKey: closeKeys.balances(entityId ?? "", period ?? ""),
+    queryFn: ({ signal }) => api.balances(entityId ?? "", period ?? "", signal),
+    enabled: Boolean(entityId) && Boolean(period),
+  });
+
+export const useRollForward = (entityId: string | undefined, from: string | undefined, to: string | undefined) =>
+  useQuery({
+    queryKey: closeKeys.rollForward(entityId ?? "", from ?? "", to ?? ""),
+    queryFn: ({ signal }) => api.rollForward(entityId ?? "", from ?? "", to ?? "", signal),
+    enabled: Boolean(entityId) && Boolean(from) && Boolean(to),
+  });
+
+export const useLedgerLines = (entityId: string, period: string, account: string, cursor: string) =>
+  useQuery({
+    queryKey: closeKeys.lines(entityId, period, account, cursor),
+    queryFn: ({ signal }) =>
+      api.ledgerLines(
+        { entity_id: entityId, period, account, ...(cursor === "" ? {} : { cursor }) },
+        signal,
+      ),
+    placeholderData: (previous) => previous,
+  });
+
+// ---------------------------------------------------------------------------------------------- batches (9b)
+
+export const batchKeys = {
+  list: (query: object) => ["batches", query] as const,
+  one: (id: string) => ["batch", id] as const,
+};
+
+export const useBatches = (query: { entity_id?: string; status?: BatchStatus; cursor?: string }, enabled = true) =>
+  useQuery({
+    queryKey: batchKeys.list(query),
+    queryFn: ({ signal }) => batchApi.list(query, signal),
+    enabled,
+    placeholderData: (previous) => previous,
+  });
+
+export const useBatch = (id: string) =>
+  useQuery({ queryKey: batchKeys.one(id), queryFn: ({ signal }) => batchApi.get(id, signal) });
+
+/** A batch's changes: each answers with the batch, which replaces the cached one; its journals and the lists refresh. */
+export function useBatchChanges(batch: Batch | undefined) {
+  const client = useQueryClient();
+  const changed = (next: Batch) => {
+    client.setQueryData(batchKeys.one(next.batch_id), next);
+    void client.invalidateQueries({ queryKey: ["batches"] });
+    void client.invalidateQueries({ queryKey: ["journals"] });
+    void client.invalidateQueries({ queryKey: ["journal"] }); // members, and journals a cancel or removal freed
+  };
+  const need = (): Batch => {
+    if (batch === undefined) throw new Error("no batch yet");
+    return batch;
+  };
+  const add = useMutation({
+    mutationFn: (journalId: string) => batchApi.add(need(), journalId, newId()),
+    onSuccess: changed,
+  });
+  const remove = useMutation({
+    mutationFn: (journalId: string) => batchApi.remove(need(), journalId, newId()),
+    onSuccess: changed,
+  });
+  const move = useMutation({
+    mutationFn: ({ verb, reason }: { verb: BatchVerb; reason?: string }) => batchApi.move(need(), verb, newId(), reason),
+    onSuccess: changed,
+  });
+  return { add, remove, move };
+}
+
+export function useCreateBatch() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ entityId, description, key }: { entityId: string; description: string; key: string }) =>
+      batchApi.create(entityId, description, key),
+    onSuccess: (batch) => {
+      client.setQueryData(batchKeys.one(batch.batch_id), batch);
+      void client.invalidateQueries({ queryKey: ["batches"] });
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------------------------- tie-outs (9b)
+
+export const useErpTieOut = (entityId: string, period: string) =>
+  useQuery({
+    queryKey: ["erp-tie-out", entityId, period],
+    queryFn: ({ signal }) => api.erpTieOut(entityId, period, signal),
+  });
+
+export const useErpExtracts = (entityId: string, period: string) =>
+  useQuery({
+    queryKey: ["erp-extracts", entityId, period],
+    queryFn: ({ signal }) => api.erpExtracts(entityId, period, signal),
+  });
+
+export const usePostingTieOut = (entityId: string) =>
+  useQuery({
+    queryKey: ["posting-tie-out", entityId],
+    queryFn: ({ signal }) => api.postingTieOut(entityId, signal),
+  });
+
+export const useRecurringSchedule = (entityId: string) =>
+  useQuery({
+    queryKey: ["recurring-schedule", entityId],
+    queryFn: ({ signal }) => api.recurringSchedule(entityId, signal),
+  });
