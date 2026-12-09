@@ -15,6 +15,7 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.core import Config
 from sqlalchemy import Engine, text
 
+from close_app import idempotency
 from close_app.close import checklists as close_checklists
 from close_app.close import supporting as close_supporting
 from close_app.journals import posting as journal_posting
@@ -180,6 +181,7 @@ class AppContext:
                     lambda: journal_tasks.run_recurring(self.engine, rates=self.rates),
                 ),
                 PeriodicTask("journal-reminders", journal_every, lambda: journal_tasks.run_reminders(self.engine)),
+                PeriodicTask("idempotency-purge", timedelta(hours=1), lambda: idempotency.purge_expired(self.engine)),
                 PeriodicTask("close-reminders", journal_every, lambda: close_checklists.run_reminders(self.engine)),
                 PeriodicTask(
                     "posting-reconcile",

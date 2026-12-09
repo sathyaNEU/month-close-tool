@@ -6,7 +6,7 @@ services:
   # S3-compatible object store standing in for AWS S3 (MinIO community edition was archived on
   # 2026-04-25; see docs/adr/0003-local-object-store-seaweedfs.md).
   seaweedfs:
-    image: chrislusf/seaweedfs:4.47
+    image: chrislusf/seaweedfs:4.47@sha256:ce9e796f1fe6f06968f4c04bdaf8f678dad9c8acdfef3d244133d71bfa6bf882
     command: >-
       server -dir=/data -ip.bind=0.0.0.0
       -master.volumeSizeLimitMB=256 -volume.max=100
@@ -27,7 +27,7 @@ services:
   # Control-plane database for host-side tests (profile `pg`): same roles and init script as the dev
   # stack, published on 127.0.0.1:55432 so it never collides with a Postgres already on the machine.
   postgres:
-    image: postgres:17.11
+    image: postgres:17.11@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
     profiles: ["pg"]
     env_file: .local/secrets/postgres.env
     volumes:

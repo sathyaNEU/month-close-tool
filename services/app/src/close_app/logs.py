@@ -9,7 +9,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
-_EXTRAS = ("method", "path", "status", "duration_ms", "event_id", "topic", "task", "claim_seq", "instance")
+_EXTRAS = ("method", "path", "user", "status", "duration_ms", "event_id", "topic", "task", "claim_seq", "instance")
 
 
 class RequestIdFilter(logging.Filter):

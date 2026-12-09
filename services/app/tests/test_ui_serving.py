@@ -73,7 +73,7 @@ def test_the_api_and_the_health_checks_are_never_the_ui(built: Path) -> None:
         assert r.status_code == 404, path
         assert r.headers["content-type"].startswith("application/problem+json"), path
     assert client.get("/healthz").status_code == 200
-    assert client.get("/openapi.json").json()["info"]["title"] == "close platform"
+    assert client.get("/openapi.json").status_code == 404  # Stage 11b: the committed document describes the API
 
 
 def test_without_a_built_ui_the_root_says_how_to_build_one(tmp_path: Path) -> None:

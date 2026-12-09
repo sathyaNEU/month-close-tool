@@ -40,7 +40,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, RowMapping, text
 
-from close_app import idempotency, paging, workflow_configs
+from close_app import audit, idempotency, paging, workflow_configs
 from close_app.api_models import (
     AttachmentList,
     Batch,
@@ -931,8 +931,21 @@ for _verb, _action in (
 @router.get("/journal-population", openapi_extra=access(Action.JOURNAL_EXPORT), name="journal_population")
 def journal_population(request: Request, p: Caller, entity_id: EntityFilter = None) -> PlainTextResponse:
     entities = readable_entities(p, Action.JOURNAL_EXPORT, entity_id)
-    with _ctx(request).engine.connect() as conn:
+    engine = _ctx(request).engine
+    with engine.connect() as conn:
         body = evidence.population_csv(conn, entities)
+    with engine.begin() as tx:  # Stage 11b: who took the population away, and exactly what they took
+        audit.append(
+            tx,
+            audit.Event(
+                p.user_id,
+                "journals.export",
+                entity_ids=tuple(sorted(entities)),
+                target="journal-population",
+                payload={"sha256": hashlib.sha256(body.encode()).hexdigest(), "rows": body.count("\n") - 1},
+            ),
+            request_id_var.get(),
+        )
     return PlainTextResponse(
         body,
         media_type="text/csv",

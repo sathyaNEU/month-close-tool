@@ -1,5 +1,6 @@
-"""The first platform admin on a new install (Stage 10a, ADR-0021): while no active platform_admin exists, the caller
-whose proxy email is ``CLOSE_BOOTSTRAP_ADMIN_EMAIL`` becomes one, once, with an audit event."""
+"""The first platform admin on a new install (Stage 10a, ADR-0021): while no platform_admin has ever existed, the caller
+whose proxy email is ``CLOSE_BOOTSTRAP_ADMIN_EMAIL`` becomes one, once in the install's life (Stage 11b), with an audit
+event."""
 
 from __future__ import annotations
 
@@ -66,3 +67,16 @@ def test_two_racing_first_requests_grant_once(engine: Engine) -> None:
         granted = list(pool.map(grant, range(8)))
     assert granted.count(True) == 1
     assert len(_admins(engine)) == 1
+
+
+def test_once_an_admin_has_existed_revoking_every_admin_never_hands_the_role_back(engine: Engine) -> None:
+    """Stage 11b: the bootstrap email stays in an install's configuration, so it must not re-arm when every admin is
+    revoked; a new admin then comes from a database operator, deliberately."""
+    assert bootstrap_admin(engine, "8812345678", "owner@example.com", "owner@example.com", None)
+    with engine.begin() as tx:
+        revoke = "UPDATE role_assignments SET revoked_at = now(), revoked_by = 'test' WHERE role = 'platform_admin'"
+        tx.execute(text(revoke))
+    assert _admins(engine) == []
+    assert not bootstrap_admin(engine, "8812345678", "owner@example.com", "owner@example.com", None)
+    assert not bootstrap_admin(engine, "8800000003", "owner@example.com", "owner@example.com", None)
+    assert _admins(engine) == []

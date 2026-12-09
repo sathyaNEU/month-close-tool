@@ -39,11 +39,13 @@ x-app: &app
     retries: 60
   stop_grace_period: 25s
   mem_limit: 512m
+  security_opt: ["no-new-privileges:true"]  # Stage 11b: nothing gains privileges
+  cap_drop: [ALL]  # and it needs no capability
   networks: [backend]
 
 services:
   postgres:
-    image: postgres:17.11
+    image: postgres:17.11@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
     env_file: .local/secrets/postgres.env
     command: ["postgres", "-c", "shared_buffers=96MB", "-c", "max_connections=60", "-c", "log_min_duration_statement=1000"]
     volumes:
@@ -55,10 +57,11 @@ services:
       timeout: 3s
       retries: 60
     mem_limit: 384m
+    security_opt: ["no-new-privileges:true"]  # Stage 11b: nothing gains privileges
     networks: [backend]
 
   seaweedfs:
-    image: chrislusf/seaweedfs:4.47
+    image: chrislusf/seaweedfs:4.47@sha256:ce9e796f1fe6f06968f4c04bdaf8f678dad9c8acdfef3d244133d71bfa6bf882
     command: >-
       server -dir=/data -ip.bind=0.0.0.0
       -master.volumeSizeLimitMB=256 -volume.max=100
@@ -78,22 +81,25 @@ services:
       # 614-633 MiB without it, 411 MiB with it; the lake itself was only ~50 MB, so the growth was buffers.
       GOMEMLIMIT: "512MiB"
     mem_limit: 768m
+    security_opt: ["no-new-privileges:true"]  # Stage 11b: nothing gains privileges
     networks: [backend]
 
   lake-init:
-    image: chrislusf/seaweedfs:4.47
+    image: chrislusf/seaweedfs:4.47@sha256:ce9e796f1fe6f06968f4c04bdaf8f678dad9c8acdfef3d244133d71bfa6bf882
     depends_on:
       seaweedfs:
         condition: service_healthy
     entrypoint: ["/bin/sh", "-c"]
     command: ["echo 's3.bucket.create -name close-lake' | weed shell -master=seaweedfs:9333 && echo bucket-ready"]
     restart: "no"
+    security_opt: ["no-new-privileges:true"]  # Stage 11b: nothing gains privileges
+    cap_drop: [ALL]  # and it needs no capability
     networks: [backend]
 
   pg-roles:
     # Deploy step: the posting job's read-only role (Stage 7b), created or updated on every `up`, because the
     # initdb scripts only run on an empty data volume. Runs the same idempotent script as the superuser.
-    image: postgres:17.11
+    image: postgres:17.11@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
     env_file: .local/secrets/pg-roles.env  # the superuser and the reader's password only, not the other roles'
     entrypoint: ["sh", "-c", "PGPASSWORD=\"$$POSTGRES_PASSWORD\" sh /scripts/20-ledger-reader.sh"]
     volumes:
@@ -103,6 +109,8 @@ services:
         condition: service_healthy
     restart: "no"
     mem_limit: 64m
+    security_opt: ["no-new-privileges:true"]  # Stage 11b: nothing gains privileges
+    cap_drop: [ALL]  # and it needs no capability
     networks: [backend]
 
   migrate:
@@ -122,6 +130,8 @@ services:
         condition: service_completed_successfully
     restart: "no"
     mem_limit: 256m
+    security_opt: ["no-new-privileges:true"]  # Stage 11b: nothing gains privileges
+    cap_drop: [ALL]  # and it needs no capability
     networks: [backend]
 
   jobs:
@@ -152,6 +162,8 @@ services:
       retries: 40
     stop_grace_period: 30s
     mem_limit: 3072m  # Stage 2b: the medium generator peaks at ~2.3 GiB (driver JVM ~1.6 GiB + Python ~0.6 GiB)
+    security_opt: ["no-new-privileges:true"]  # Stage 11b: nothing gains privileges
+    cap_drop: [ALL]  # and it needs no capability
     networks: [backend]
 
   spark-connect:
@@ -179,6 +191,8 @@ services:
     # metaspace and 128 MiB code cache, plus thread stacks, the collector and native buffers, about 1.9 GiB at most.
     # Measured peaks ran from 1,644 to 1,722 MiB in earlier gates, and 1,744 MiB in gate 9a: 85.2% of the 2,048 it had.
     mem_limit: 2304m
+    security_opt: ["no-new-privileges:true"]  # Stage 11b: nothing gains privileges
+    cap_drop: [ALL]  # and it needs no capability
     networks: [backend]
 
   app:
@@ -211,6 +225,8 @@ services:
       timeout: 3s
       retries: 20
     mem_limit: 64m
+    security_opt: ["no-new-privileges:true"]  # Stage 11b: nothing gains privileges
+    cap_drop: [ALL]  # and it needs no capability
     networks: [backend]
 
   faults:
@@ -227,6 +243,8 @@ services:
       jobs:
         condition: service_healthy
     mem_limit: 1792m
+    security_opt: ["no-new-privileges:true"]  # Stage 11b: nothing gains privileges
+    cap_drop: [ALL]  # and it needs no capability
     networks: [backend]
 
 volumes:

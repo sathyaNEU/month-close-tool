@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # principal, or the dev workspace's deploying user), for the writer check. Unset locally, where Delta records no
     # user and the check reads each commit's run metadata instead.
     jobs_identity: str | None = None
+    # Stage 11b (ADR-0025): each user's writes, per app instance: this many at once, refilled at this rate; 0 is off.
+    write_burst: int = 1000
+    writes_per_second: float = 20.0
     query_timeout_s: int = 30
     query_concurrency: int = 4
 

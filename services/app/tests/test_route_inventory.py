@@ -63,3 +63,28 @@ def test_every_authenticated_operation_is_reviewed_for_entity_scoping() -> None:
 
 def test_public_operations_are_only_health_and_readiness() -> None:
     assert {p for _, p, op in operations() if op.get(ACCESS_KEY) == "public"} == {"/healthz", "/readyz"}
+
+
+def _models(schema: dict[str, Any]) -> list[str | None]:
+    """The component models a body schema names (an optional body is ``anyOf`` the model and null); None for an
+    inline schema, which names no model and so forbids nothing."""
+    if "$ref" in schema:
+        return [str(schema["$ref"]).rsplit("/", 1)[1]]
+    branches = [s for key in ("anyOf", "oneOf", "allOf") for s in schema.get(key, []) if s.get("type") != "null"]
+    return [name for branch in branches for name in _models(branch)] if branches else [None]
+
+
+def test_every_request_body_refuses_fields_it_does_not_know() -> None:
+    """Stage 11b: a body with an unknown field is a 422, never quietly ignored (a misspelled control field must not
+    pass as if it were absent). Every JSON body an operation takes is a model that forbids extra fields, which the
+    published document says as ``additionalProperties: false``; a raw body (a CSV, a workbook) has no fields."""
+    components = create_app().openapi()["components"]["schemas"]
+    lax, checked = [], 0
+    for method, path, op in operations():
+        body = op.get("requestBody", {}).get("content", {}).get("application/json")
+        for name in _models(body["schema"]) if body else []:
+            checked += 1
+            if name is None or components[name].get("additionalProperties") is not False:
+                lax.append((method, path, name))
+    assert checked >= 100  # the scan finds the bodies
+    assert lax == []

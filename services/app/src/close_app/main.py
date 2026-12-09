@@ -13,6 +13,7 @@ from fastapi import FastAPI
 
 from close_app import errors, logs, middleware, ui
 from close_app.context import AppContext, build_context
+from close_app.guards import WriteRate
 from close_app.routers import (
     close,
     configs,
@@ -42,8 +43,18 @@ def create_app(settings: Settings | None = None, *, context: AppContext | None =
         finally:
             ctx.stop_background()
 
-    app = FastAPI(title="close platform", version="0.1.0", lifespan=lifespan)
-    middleware.install(app)
+    configured = context.settings if context is not None else (settings or Settings())
+    # Stage 11b (ADR-0025): no interactive API documentation and no schema to fetch: the API is described by the
+    # committed OpenAPI document (frontend/src/api/openapi.json), which the UI's types are generated from.
+    app = FastAPI(
+        title="close platform", version="0.1.0", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+    )
+    rate = (
+        WriteRate(configured.write_burst, configured.writes_per_second)
+        if configured.write_burst > 0 and configured.writes_per_second > 0
+        else None
+    )
+    middleware.install(app, rate=rate)
     errors.install(app)
     app.include_router(health.router)
     app.include_router(smoke.router)
@@ -58,7 +69,7 @@ def create_app(settings: Settings | None = None, *, context: AppContext | None =
     app.include_router(close.router)
     app.include_router(reconciliations.router)
     app.include_router(people.router)
-    ui.install(app, (settings or Settings()).ui_dir if context is None else context.settings.ui_dir)
+    ui.install(app, configured.ui_dir)
     return app
 
 

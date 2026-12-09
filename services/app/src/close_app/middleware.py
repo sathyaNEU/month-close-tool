@@ -16,14 +16,27 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request, Response
 
 from close_app.errors import problem_response
+from close_app.guards import Guards, WriteRate
+from close_app.identity import USER_HEADER, VALUE_RE
 from close_app.logs import request_id_var
 
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _access = logging.getLogger("close_app.access")
+
+
+def _user(request: Request) -> str | None:
+    """Who asked, as the proxy says (Stage 11b): the access log's answer to who did what, never an unchecked value."""
+    values = request.headers.getlist(USER_HEADER)
+    return values[0].strip() if len(values) == 1 and VALUE_RE.fullmatch(values[0].strip()) else None
+
+
 _errors = logging.getLogger("close_app.errors")
 
 
-def install(app: FastAPI) -> None:
+def install(app: FastAPI, *, rate: WriteRate | None = None) -> None:
+    # Added first, so it runs inside the request context below: its refusals carry the request id and are logged.
+    app.add_middleware(Guards, rate=rate)
+
     @app.middleware("http")
     async def _request_context(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         raw = request.headers.get("x-request-id", "")
@@ -40,6 +53,7 @@ def install(app: FastAPI) -> None:
                 extra={
                     "method": request.method,
                     "path": request.url.path,
+                    "user": _user(request),
                     "status": response.status_code,
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },

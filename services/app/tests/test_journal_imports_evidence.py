@@ -5,6 +5,7 @@ went wrong or skipped approval."""
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 
 import pytest
@@ -154,6 +155,39 @@ def test_the_export_neutralises_spreadsheet_formulas(client: TestClient, ready: 
     exported = client.get("/api/v1/journal-population?entity_id=US01", headers=h(AUDITOR)).text
     [row] = list(csv.DictReader(io.StringIO(exported)))
     assert row["description"] == "'" + '=HYPERLINK("http://example.invalid","click")'
+
+
+def test_an_export_of_the_population_is_audited_with_exactly_what_it_took(
+    client: TestClient, engine: Engine, ready: None
+) -> None:
+    """Stage 11b: the population leaves the app as a file, so who took it, and its SHA-256, are in the audit chain."""
+    create(client)
+    exported = client.get("/api/v1/journal-population?entity_id=US01", headers=h(AUDITOR))
+    assert exported.status_code == 200
+    with engine.connect() as conn:
+        exports = "SELECT actor, entity_ids, payload FROM audit_events WHERE action = 'journals.export'"
+        event = conn.execute(text(exports + " ORDER BY seq DESC")).first()
+    assert event is not None
+    assert (event.actor, list(event.entity_ids)) == (AUDITOR, ["US01"])
+    assert event.payload == {"sha256": hashlib.sha256(exported.content).hexdigest(), "rows": 1}
+
+
+def test_a_file_over_its_limits_is_refused_whole_and_recorded(client: TestClient, engine: Engine, ready: None) -> None:
+    """Stage 11b: the import's own limits, 50,000 rows and 5 MiB, refuse a file whole, before any journal is made."""
+    header = "journal_key,template_id,accounting_date,description,account,side,amount\n"
+    line = "J1,sample_standard_journal,2026-09-10,Carrier accrual true-up,5020,DR,10.00\n"
+    rows = upload(client, header + line * (imports.MAX_ROWS + 1))
+    assert rows.status_code == 422  # type: ignore[attr-defined]
+    assert [i["code"] for i in rows.json()["issues"]] == ["too_many_rows"]  # type: ignore[attr-defined]
+    padded = header + line.replace("Carrier accrual true-up", "x" * 1000) * (imports.MAX_BYTES // 1000 + 1)
+    assert len(padded.encode()) > imports.MAX_BYTES
+    large = upload(client, padded)
+    assert large.status_code == 422  # type: ignore[attr-defined]
+    assert [i["code"] for i in large.json()["issues"]] == ["too_large"]  # type: ignore[attr-defined]
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM journals")).scalar_one() == 0
+        statuses = conn.execute(text("SELECT status FROM journal_imports")).scalars().all()
+    assert statuses == ["rejected", "rejected"]  # each refusal recorded, with its file's SHA-256
 
 
 def test_an_issue_names_the_files_own_row_and_column() -> None:

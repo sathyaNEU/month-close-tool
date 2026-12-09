@@ -51,14 +51,19 @@ def test_not_ready_when_the_schema_is_not_at_head(client: TestClient, monkeypatc
 
 
 @pytest.mark.pg
-def test_a_failing_dependency_makes_the_instance_unready(client: TestClient, ctx: AppContext) -> None:
+def test_a_failing_dependency_makes_the_instance_unready_and_says_only_what_kind_of_failure(
+    client: TestClient, ctx: AppContext, caplog: pytest.LogCaptureFixture
+) -> None:
     def broken() -> tuple[bool, str]:
-        raise ConnectionError("jobs api down")
+        raise ConnectionError("db.internal:5432 refused user close_app")
 
     ctx.readiness.append(("jobs_api", broken))
-    body = client.get("/readyz").json()
+    with caplog.at_level(logging.WARNING, logger="close_app.readiness"):
+        body = client.get("/readyz").json()
     assert body["ready"] is False
-    assert body["checks"]["jobs_api"] == {"ok": False, "detail": "ConnectionError: jobs api down"}
+    assert body["checks"]["jobs_api"] == {"ok": False, "detail": "ConnectionError (the app's log has the detail)"}
+    assert "db.internal" not in str(body)  # Stage 11b: a public check never says where or as whom
+    assert any("db.internal:5432" in str(r.exc_info[1]) for r in caplog.records if r.exc_info)
 
 
 def _run(request_id: str | None = "req-9") -> tuple[Run, Attempt]:

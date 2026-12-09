@@ -111,6 +111,8 @@ def test_up_down_up_is_clean_and_keeps_the_privilege_rules(engine: Engine, admin
         "UPDATE reconciliation_events SET actor = 'x'",  # ...their history is append-only
         "DELETE FROM supporting_runs",  # Stage 8c-2: a supporting-balances run is kept...
         "UPDATE supporting_balances SET balance_minor = 0",  # ...and its balances never change
+        "DELETE FROM access_reviews",  # Stage 11a: a review is closed, never deleted...
+        "TRUNCATE access_review_items",  # ...and its decisions are kept
     ):
         with pytest.raises(ProgrammingError, match="permission denied"), engine.begin() as tx:
             tx.execute(text(statement))

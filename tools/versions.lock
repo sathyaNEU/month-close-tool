@@ -42,8 +42,8 @@ hadoop_aws = "org.apache.hadoop:hadoop-aws:3.4.2"   # must equal pyspark's bundl
 # Every image referenced by a compose*.yaml file, a deploy/docker/*/Dockerfile or a Makefile *_IMAGE
 # variable must be one of these exact strings (tools/check_versions.py enforces it). Project images
 # (*:local) are built here.
-seaweedfs = "chrislusf/seaweedfs:4.47"
-postgres = "postgres:17.11"
+seaweedfs = "chrislusf/seaweedfs:4.47@sha256:ce9e796f1fe6f06968f4c04bdaf8f678dad9c8acdfef3d244133d71bfa6bf882"
+postgres = "postgres:17.11@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f"
 python_base = "python:3.12.14-slim-trixie@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f"
 uv = "ghcr.io/astral-sh/uv:0.10.2@sha256:94a23af2d50e97b87b522d3cea24aaf8a1faedec1344c952767434f69585cbf9"
 caddy = "caddy:2.11.4-alpine@sha256:6aeddd44c3078b0f9a35206472a11420648a79c184603ef95957d0a20044cb2b"

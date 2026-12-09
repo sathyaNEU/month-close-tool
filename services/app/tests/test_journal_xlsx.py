@@ -111,6 +111,54 @@ def test_what_a_workbook_cannot_do(client: TestClient, engine: Engine, ready: No
     assert statuses == ["rejected"] * 4  # every refused file is still recorded
 
 
+def _sheet_with(data: bytes, sheet: bytes) -> bytes:
+    """The workbook with its first sheet's XML replaced."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+        for item in src.infolist():
+            dst.writestr(item, sheet if item.filename == "xl/worksheets/sheet1.xml" else src.read(item))
+    return out.getvalue()
+
+
+LAUGHS = b"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE worksheet [
+<!ENTITY a "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">
+<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;"><!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">
+<!ENTITY d "&c;&c;&c;&c;&c;&c;&c;&c;&c;&c;"><!ENTITY e "&d;&d;&d;&d;&d;&d;&d;&d;&d;&d;">
+<!ENTITY f "&e;&e;&e;&e;&e;&e;&e;&e;&e;&e;"><!ENTITY g "&f;&f;&f;&f;&f;&f;&f;&f;&f;&f;">
+<!ENTITY h "&g;&g;&g;&g;&g;&g;&g;&g;&g;&g;"><!ENTITY i "&h;&h;&h;&h;&h;&h;&h;&h;&h;&h;">
+]>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+<row r="1"><c r="A1" t="inlineStr"><is><t>&i;</t></is></c></row></sheetData></worksheet>"""
+
+
+def test_a_workbook_of_too_many_parts_or_too_large_or_of_nested_entities_is_refused_and_the_app_stays_up(
+    client: TestClient, engine: Engine, ready: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stage 11b: the archive's limits before any XML is read (here lowered, so the test needs no large file), and a
+    workbook whose XML expands an entity a billion times: the parser refuses the amplification in the child, which
+    also has its own memory and CPU limits."""
+    data = workbook([["J1", "sample_standard_journal", "2026-09-10", "Accrual", 5020, "DR", 10]])
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        parts = len(archive.infolist())
+        size = sum(e.file_size for e in archive.infolist())
+    monkeypatch.setattr(xlsx, "MAX_ENTRIES", parts - 1)
+    r = upload(client, data)
+    assert (r.status_code, r.json()["issues"][0]["code"]) == (422, "zip_bomb")
+    assert "more than" in r.json()["issues"][0]["message"]
+    monkeypatch.setattr(xlsx, "MAX_ENTRIES", parts)
+    monkeypatch.setattr(xlsx, "MAX_UNCOMPRESSED", size - 1)
+    r = upload(client, data)
+    assert (r.status_code, r.json()["issues"][0]["code"]) == (422, "zip_bomb")
+    monkeypatch.undo()
+    r = upload(client, _sheet_with(data, LAUGHS))
+    assert r.status_code == 422
+    assert r.json()["issues"][0]["code"] == "invalid_workbook"
+    assert client.get("/healthz").status_code == 200  # the app carries on
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM journals")).scalar_one() == 0
+
+
 def test_one_workbook_is_read_at_a_time(
     client: TestClient, engine: Engine, ready: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

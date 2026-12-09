@@ -26,7 +26,7 @@ from close_app.logs import request_id_var
 USER_HEADER: Final = "x-forwarded-user"
 EMAIL_HEADER: Final = "x-forwarded-email"
 NAME_HEADER: Final = "x-forwarded-preferred-username"
-_VALUE_RE: Final = re.compile(r"^[^\s,;][^,;]{0,254}$")
+VALUE_RE: Final = re.compile(r"^[^\s,;][^,;]{0,254}$")
 
 
 @dataclass(frozen=True)
@@ -44,15 +44,16 @@ def _single(request: Request, name: str, *, required: bool) -> str | None:
         if required:
             raise Problem(401, "Not authenticated", f"missing {name} header")
         return None
-    if len(values) != 1 or not _VALUE_RE.fullmatch(values[0].strip()):
+    if len(values) != 1 or not VALUE_RE.fullmatch(values[0].strip()):
         raise Problem(401, "Not authenticated", f"malformed {name} header")
     return values[0].strip()
 
 
 def bootstrap_admin(engine: Engine, user_id: str, email: str, admin_email: str | None, request_id: str | None) -> bool:
-    """Make the caller ``platform_admin`` at GLOBAL, once, while no active platform admin exists, if the email the
-    proxy sends is the configured bootstrap email (ADR-0021). The proxy is the only way in (ADR-0006), so its email
-    is the IdP's. Later admins are granted through the governance API. Returns True if it granted."""
+    """Make the caller ``platform_admin`` at GLOBAL if the email the proxy sends is the configured bootstrap email and
+    no platform admin has ever existed: once in an install's life (ADR-0021; once ever since Stage 11b). The proxy is
+    the only way in (ADR-0006), so its email is the IdP's. Later admins are granted through the governance API.
+    Returns True if it granted."""
     if not admin_email or email.casefold() != admin_email.strip().casefold():
         return False
     from close_app import audit  # a late import: audit needs the database layer, identity does not
@@ -68,7 +69,9 @@ def bootstrap_admin(engine: Engine, user_id: str, email: str, admin_email: str |
     return True
 
 
-_ANY_ADMIN: Final = text("SELECT 1 FROM role_assignments WHERE role = 'platform_admin' AND revoked_at IS NULL LIMIT 1")
+# Any platform admin there has ever been, revoked or not (Stage 11b): the bootstrap grant happens once in an install's
+# life, so revoking every admin never hands the role back to whoever holds the bootstrap email.
+_ANY_ADMIN: Final = text("SELECT 1 FROM role_assignments WHERE role = 'platform_admin' LIMIT 1")
 _GRANT_ADMIN: Final = text(
     "INSERT INTO role_assignments (assignment_id, user_id, role, scope, granted_by) "
     "VALUES (:id, :u, 'platform_admin', :s, 'bootstrap')"
