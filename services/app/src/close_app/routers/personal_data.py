@@ -16,11 +16,11 @@ from __future__ import annotations
 from typing import Annotated, Any, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
-from close_app import idempotency, pii
+from close_app import idempotency, paging, pii
 from close_app.api_models import Found, PiiErasure, PiiErasureList, Revealed, described
 from close_app.authz import Action, access
 from close_app.context import AppContext
@@ -136,11 +136,18 @@ def erase(
     name="list_erasures",
     responses=described(PiiErasureList),
 )
-def list_erasures(request: Request, p: Caller) -> dict[str, Any]:
+def list_erasures(
+    request: Request,
+    p: Caller,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """Erasures, newest first, a page at a time (Stage 12a)."""
     require(p, Action.PII_ERASE, None, target="pii:erasures")
+    fp = paging.fingerprint(p.user_id, {"list": "erasures"})
     with _ctx(request).engine.connect() as conn:
-        rows = conn.execute(text("SELECT * FROM pii_erasures ORDER BY requested_at DESC LIMIT 200")).mappings()
-        return {"items": [pii.erasure_json(r) for r in rows]}
+        rows, next_cursor = paging.recent(conn, "pii_erasures", {}, fp=fp, limit=limit, cursor=cursor)
+        return {"items": [pii.erasure_json(r) for r in rows], "next_cursor": next_cursor}
 
 
 @router.get(

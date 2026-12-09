@@ -26,6 +26,7 @@ import { useAccessReview, useAccessReviewChanges, useAccessReviews } from "../..
 import type { AccessReview, AccessReviewItem } from "../../api/types";
 import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
+import { Pager, usePager, type PagerState } from "../../components/Pager";
 import { formatDate, formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 
@@ -158,11 +159,14 @@ function OpenReview({ entities, onDone }: { entities: string[]; onDone: () => vo
   );
 }
 
-/** One review: its items, the decisions the caller may make, and, for an administrator, closing it. */
+/** One review: its items, the decisions the caller may make, and, for an administrator, closing it. Stage 12a: the
+items a page at a time, or only those still to decide. */
 export function AccessReviewPage() {
   const { reviewId = "" } = useParams();
   const workspace = useWorkspace();
-  const review = useAccessReview(reviewId);
+  const [undecided, setUndecided] = useState(false);
+  const pager = usePager({ reviewId, undecided });
+  const review = useAccessReview(reviewId, { undecided, ...(pager.cursor ? { cursor: pager.cursor } : {}) });
   const { close } = useAccessReviewChanges();
   if (review.isPending) return <Loading />;
   if (review.isError) return <ProblemNotice error={review.error} onRetry={() => void review.refetch()} />;
@@ -195,9 +199,22 @@ export function AccessReviewPage() {
         <InlineNotification kind="info" lowContrast hideCloseButton title={t("reviews.closeWaits", { count: r.undecided })} />
       )}
       {close.error !== null && <ProblemNotice error={close.error} lowContrast />}
+      <Checkbox
+        id="review-undecided"
+        labelText={t("reviews.undecidedOnly")}
+        checked={undecided}
+        onChange={(_event, { checked }) => {
+          setUndecided(checked);
+        }}
+      />
       <Items review={r} />
+      <ReviewPager pager={pager} review={review.data} busy={review.isPlaceholderData} />
     </>
   );
+}
+
+function ReviewPager({ pager, review, busy }: { pager: PagerState; review: AccessReview; busy: boolean }) {
+  return <Pager pager={pager} nextCursor={review.next_cursor} busy={busy} />;
 }
 
 function Items({ review }: { review: AccessReview }) {

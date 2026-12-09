@@ -1,5 +1,6 @@
 // Roles and assignments (Stage 9c): who holds which role where, granting a role to a colleague found by name, and
 // revoking one. Access administration is global, and nobody grants themselves a role (the server's rules).
+// Stage 12a: found on the server by a part of a person's id or name, a role or a scope, a page at a time.
 
 import {
   Button,
@@ -26,6 +27,7 @@ import type { Assignment, Person } from "../../api/types";
 import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
 import { PeoplePicker } from "../../components/PeoplePicker";
+import { Pager, useDebounced, usePager } from "../../components/Pager";
 import { formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 
@@ -38,14 +40,14 @@ export function AccessPage() {
 }
 
 function Access({ mayGrant }: { mayGrant: boolean }) {
-  const assignments = useAssignments();
   const { revoke } = useAccessChanges();
   const [filter, setFilter] = useState("");
+  const q = useDebounced(filter.trim());
+  const pager = usePager({ q });
+  const assignments = useAssignments({ ...(q === "" ? {} : { q }), ...(pager.cursor ? { cursor: pager.cursor } : {}) });
   const [granting, setGranting] = useState(false);
   const [revoking, setRevoking] = useState<Assignment | null>(null);
-  const all = assignments.data?.items ?? [];
-  const words = filter.trim().toLowerCase();
-  const shown = words === "" ? all : all.filter((a) => `${a.user_id} ${a.role} ${a.scope}`.toLowerCase().includes(words));
+  const shown = assignments.data?.items ?? [];
   return (
     <>
       <PageHeader
@@ -133,6 +135,7 @@ function Access({ mayGrant }: { mayGrant: boolean }) {
           </div>
         )}
       </TableContainer>
+      <Pager pager={pager} nextCursor={assignments.data?.next_cursor} busy={assignments.isPlaceholderData} />
       {granting && (
         <Grant
           onClose={() => {

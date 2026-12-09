@@ -10,6 +10,7 @@ import { useDelegationChanges, useDelegations } from "../../api/queries";
 import type { Delegation, Person } from "../../api/types";
 import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
+import { Pager, usePager } from "../../components/Pager";
 import { PeoplePicker } from "../../components/PeoplePicker";
 import { formatDate } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
@@ -31,7 +32,8 @@ const TAG: Record<State, "green" | "blue" | "cool-gray" | "red"> = {
 
 export function DelegationsPage() {
   const workspace = useWorkspace();
-  const delegations = useDelegations();
+  const pager = usePager({}); // Stage 12a: newest first, a page at a time
+  const delegations = useDelegations(pager.cursor);
   const { revoke } = useDelegationChanges();
   const [creating, setCreating] = useState(false);
   const me = workspace.me.user_id;
@@ -122,6 +124,7 @@ export function DelegationsPage() {
         <>
           {table(items.filter((d) => d.delegator === me), t("delegations.given"), "delegate")}
           {table(items.filter((d) => d.delegate === me), t("delegations.received"), "delegator")}
+          <Pager pager={pager} nextCursor={delegations.data.next_cursor} busy={delegations.isPlaceholderData} />
         </>
       )}
       {creating && (

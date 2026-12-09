@@ -30,11 +30,13 @@ import type {
   JournalDraft,
   JournalImport,
   JournalImportRecord,
+  JournalCount,
   JournalingRun,
   JournalList,
   JournalSetup,
   LedgerLines,
   Notification,
+  Page,
   Period,
   Person,
   PostingRun,
@@ -80,10 +82,13 @@ export const api = {
   whoami: (signal?: AbortSignal) => data(request<WhoAmI>("/api/v1/whoami", { signal })),
   people: (ids: string[], signal?: AbortSignal) =>
     data(request<{ items: Person[] }>("/api/v1/people", { query: { ids: ids.join(",") }, signal })),
-  periods: (entityId?: string, signal?: AbortSignal) =>
-    data(request<{ items: Period[] }>("/api/v1/periods", { query: { entity_id: entityId }, signal })),
+  periods: (entityId?: string, cursor?: string, signal?: AbortSignal) =>
+    data(request<Page<Period>>("/api/v1/periods", { query: { entity_id: entityId, cursor }, signal })),
   notifications: (signal?: AbortSignal) =>
-    data(request<{ items: Notification[] }>("/api/v1/notifications", { signal })),
+    data(request<Page<Notification>>("/api/v1/notifications", { signal })),
+  // Stage 12a: how many journals a list's filters select, without loading them.
+  journalCount: (query: Pick<JournalQuery, "entity_id" | "status" | "period" | "mine" | "awaiting">, signal?: AbortSignal) =>
+    data(request<JournalCount>("/api/v1/journal-counts", { query: { ...query }, signal })),
   journals: (query: JournalQuery, signal?: AbortSignal) =>
     data(request<JournalList>(J, { query: { ...query }, signal })),
   journal: (id: string, signal?: AbortSignal) => data(request<Journal>(`${J}/${id}`, { signal })),
@@ -171,8 +176,8 @@ export const api = {
       }),
     ),
   // Stage 8c-2: supporting-balances runs.
-  supportingRuns: (entityId: string, signal?: AbortSignal) =>
-    data(request<SupportingRunList>("/api/v1/supporting/runs", { query: { entity_id: entityId }, signal })),
+  supportingRuns: (entityId: string, cursor?: string, signal?: AbortSignal) =>
+    data(request<SupportingRunList>("/api/v1/supporting/runs", { query: { entity_id: entityId, cursor }, signal })),
   startSupportingRun: (entityId: string, key: string) =>
     data(
       request<SupportingRun>("/api/v1/supporting/runs", {
@@ -307,17 +312,20 @@ export const governanceApi = {
       }),
     ),
   roles: (signal?: AbortSignal) => data(request<{ items: RoleInfo[] }>("/api/v1/roles", { signal })),
-  users: (signal?: AbortSignal) => data(request<{ items: UserRoles[] }>("/api/v1/users", { signal })),
-  assignments: (userId: string | undefined, signal?: AbortSignal) =>
-    data(request<{ items: Assignment[] }>("/api/v1/role-assignments", { query: { user_id: userId }, signal })),
+  users: (query: { q?: string | undefined; cursor?: string | undefined }, signal?: AbortSignal) =>
+    data(request<Page<UserRoles>>("/api/v1/users", { query: { ...query }, signal })),
+  assignments: (
+    query: { user_id?: string | undefined; q?: string | undefined; limit?: number; cursor?: string | undefined },
+    signal?: AbortSignal,
+  ) => data(request<Page<Assignment>>("/api/v1/role-assignments", { query: { ...query }, signal })),
   grant: (body: { user_id: string; role: string; scope: string }, key: string) =>
     data(request<Assignment>("/api/v1/role-assignments", { method: "POST", body, idempotencyKey: key })),
   revoke: (assignmentId: string, key: string) =>
     data(request<Assignment>(`/api/v1/role-assignments/${assignmentId}:revoke`, { method: "POST", idempotencyKey: key })),
   accessReviews: (signal?: AbortSignal) =>
     data(request<{ items: AccessReviewSummary[] }>("/api/v1/access-reviews", { signal })),
-  accessReview: (reviewId: string, signal?: AbortSignal) =>
-    data(request<AccessReview>(`/api/v1/access-reviews/${reviewId}`, { signal })),
+  accessReview: (reviewId: string, query: { undecided?: boolean | undefined; cursor?: string | undefined }, signal?: AbortSignal) =>
+    data(request<AccessReview>(`/api/v1/access-reviews/${reviewId}`, { query: { ...query }, signal })),
   openReview: (body: { scopes: string[]; due_on: string }, key: string) =>
     data(request<AccessReview>("/api/v1/access-reviews", { method: "POST", body, idempotencyKey: key })),
   decideReview: (reviewId: string, assignmentId: string, body: { decision: string; reason?: string }, key: string) =>
@@ -335,13 +343,14 @@ export const governanceApi = {
     data(request<Revealed>("/api/v1/personal-data/reveal", { method: "POST", body })),
   searchPersonal: (body: { scope: string; value: string; case: string }) =>
     data(request<Found>("/api/v1/personal-data/search", { method: "POST", body })),
-  erasures: (signal?: AbortSignal) =>
-    data(request<{ items: PiiErasure[] }>("/api/v1/personal-data/erasures", { signal })),
+  erasures: (cursor?: string, signal?: AbortSignal) =>
+    data(request<Page<PiiErasure>>("/api/v1/personal-data/erasures", { query: { cursor }, signal })),
   erase: (body: { tokens: string[]; case: string }, key: string) =>
     data(request<PiiErasure>("/api/v1/personal-data/erasures", { method: "POST", body, idempotencyKey: key })),
   searchPeople: (q: string, signal?: AbortSignal) =>
     data(request<{ items: Person[] }>("/api/v1/people", { query: { q }, signal })),
-  delegations: (signal?: AbortSignal) => data(request<{ items: Delegation[] }>("/api/v1/delegations", { signal })),
+  delegations: (cursor?: string, signal?: AbortSignal) =>
+    data(request<Page<Delegation>>("/api/v1/delegations", { query: { cursor }, signal })),
   delegate: (body: { delegate: string; entity_ids: string[]; starts_on: string; ends_on: string }, key: string) =>
     data(request<Delegation>("/api/v1/delegations", { method: "POST", body, idempotencyKey: key })),
   undelegate: (delegationId: string, key: string) =>
@@ -355,10 +364,10 @@ export const governanceApi = {
         signal,
       }),
     ),
-  journalingRuns: (entityId: string, signal?: AbortSignal) =>
-    data(request<{ items: JournalingRun[] }>("/api/v1/journaling/runs", { query: { entity_id: entityId }, signal })),
-  postingRuns: (entityId: string, signal?: AbortSignal) =>
-    data(request<{ items: PostingRun[] }>("/api/v1/posting/runs", { query: { entity_id: entityId }, signal })),
+  journalingRuns: (entityId: string, cursor?: string, signal?: AbortSignal) =>
+    data(request<Page<JournalingRun>>("/api/v1/journaling/runs", { query: { entity_id: entityId, cursor }, signal })),
+  postingRuns: (entityId: string, cursor?: string, signal?: AbortSignal) =>
+    data(request<Page<PostingRun>>("/api/v1/posting/runs", { query: { entity_id: entityId, cursor }, signal })),
   startJournaling: (entityId: string, key: string) =>
     data(request<JournalingRun>("/api/v1/journaling/runs", { method: "POST", body: { entity_id: entityId }, idempotencyKey: key })),
   startPosting: (entityId: string, key: string) =>

@@ -19,11 +19,12 @@ from typing import Any, Final
 from sqlalchemy import Connection, RowMapping, text
 
 from close_app import audit
-from close_app.authz import GLOBAL, Action, holds
+from close_app.authz import GLOBAL, POLICY, Action, Role, holds
 from close_app.errors import Denied, Problem
 from close_app.identity import Principal
 
 MAX_REASON: Final = 2000
+ITEMS_PAGE: Final = 100  # Stage 12a: a review lists every assignment in scope, so its items come a page at a time
 _OPEN: Final = text("SELECT review_id FROM access_reviews WHERE status = 'open'")
 _INSERT: Final = text(
     "INSERT INTO access_reviews (review_id, scopes, due_on, status, opened_by, items) "
@@ -38,7 +39,6 @@ _COUNT: Final = text("UPDATE access_reviews SET items = :n WHERE review_id = :id
 _REVIEW: Final = text("SELECT * FROM access_reviews WHERE review_id = :id")
 _REVIEW_LOCKED: Final = text("SELECT * FROM access_reviews WHERE review_id = :id FOR UPDATE")
 _REVIEWS: Final = text("SELECT * FROM access_reviews ORDER BY opened_at DESC LIMIT 100")
-_ITEMS: Final = text("SELECT * FROM access_review_items WHERE review_id = :id ORDER BY scope, user_id, role")
 _ITEM_LOCKED: Final = text("SELECT * FROM access_review_items WHERE review_id = :id AND assignment_id = :a FOR UPDATE")
 _DECIDE: Final = text(
     "UPDATE access_review_items SET decision = :d, reason = :why, decided_by = :by, decided_at = clock_timestamp(), "
@@ -118,22 +118,52 @@ def visible(p: Principal, item: RowMapping) -> bool:
     )
 
 
-def review_json(review: RowMapping, items: Sequence[RowMapping], p: Principal) -> dict[str, Any]:
+def visible_scopes(p: Principal) -> list[str] | None:
+    """The scopes whose items the caller sees (as :func:`visible`); None for all of them, a platform admin's."""
+    if holds(p.assignments, Action.ACCESS_GRANT, GLOBAL):
+        return None
+    return sorted({s for r, s in p.assignments if POLICY[Role(r)] & {Action.ACCESS_READ, Action.ACCESS_REVIEW}})
+
+
+def review_json(
+    review: RowMapping, items: Sequence[RowMapping], p: Principal, undecided: int, next_cursor: str | None = None
+) -> dict[str, Any]:
+    """A review with a page of the items the caller sees; ``undecided`` counts all of the review's items."""
     return summary_json(review) | {
-        "undecided": sum(1 for i in items if i["decision"] is None),
+        "undecided": undecided,
         "items": [
             {**{k: _plain(v) for k, v in i.items()}, "may_decide": review["status"] == "open" and may_decide(p, i)}
             for i in items
             if visible(p, i)
         ],
+        "next_cursor": next_cursor,
     }
 
 
-def get(tx: Connection, review_id: uuid.UUID) -> tuple[RowMapping, list[RowMapping]]:
+def get(
+    tx: Connection,
+    review_id: uuid.UUID,
+    p: Principal,
+    *,
+    undecided_only: bool = False,
+    limit: int = ITEMS_PAGE,
+    after: tuple[str, str, str] | None = None,
+) -> tuple[RowMapping, list[RowMapping], int]:
+    """The review, up to ``limit + 1`` of the items the caller sees by scope, user and role (after ``after``), and
+    how many of all its items are undecided."""
     review = tx.execute(_REVIEW, {"id": review_id}).mappings().first()
     if review is None:
         raise Problem(404, "No such access review", str(review_id))
-    return review, list(tx.execute(_ITEMS, {"id": review_id}).mappings())
+    sql, params = "SELECT * FROM access_review_items WHERE review_id = :id", {"id": review_id, "n": limit + 1}
+    if (scopes := visible_scopes(p)) is not None:
+        sql, params["scopes"] = sql + " AND scope = ANY (:scopes)", scopes
+    if undecided_only:
+        sql += " AND decision IS NULL"
+    if after is not None:
+        sql += " AND (scope, user_id, role) > (:cs, :cu, :cr)"
+        params |= {"cs": after[0], "cu": after[1], "cr": after[2]}
+    items = list(tx.execute(text(sql + " ORDER BY scope, user_id, role LIMIT :n"), params).mappings())
+    return review, items, int(tx.execute(_UNDECIDED, {"id": review_id}).scalar_one())
 
 
 def reviews(tx: Connection) -> list[RowMapping]:

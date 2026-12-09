@@ -148,6 +148,13 @@ class JournalList(_Described):
     next_cursor: str | None  # pass it back as ``cursor`` for the next page; None on the last page
 
 
+class JournalCount(_Described):
+    """How many journals a list's filters select (Stage 12a): Home's tiles count without loading the journals."""
+
+    count: int
+    capped: bool  # True when there are at least ``count`` (COUNT_CAP), and more may follow
+
+
 class HistoryEntry(_Described):
     history_id: int
     journal_id: str | None
@@ -303,6 +310,7 @@ class Period(_Described):
 
 class PeriodList(_Described):
     items: list[Period]
+    next_cursor: str | None = None  # Stage 12a: send it back as ``cursor`` for the next page; None on the last
 
 
 class Notification(_Described):
@@ -320,6 +328,7 @@ class Notification(_Described):
 
 class NotificationList(_Described):
     items: list[Notification]
+    next_cursor: str | None = None  # Stage 12a: send it back as ``cursor`` for the next page; None on the last
 
 
 # ---------------------------------------------------------------------------------------------- the close (Stage 9b)
@@ -604,6 +613,7 @@ class SupportingRun(_Described):
 
 class SupportingRunList(_Described):
     items: list[SupportingRun]
+    next_cursor: str | None = None  # Stage 12a: send it back as ``cursor`` for the next page; None on the last
 
 
 class SupportingBalance(_Described):
@@ -867,6 +877,7 @@ class UserRoles(_Described):
 
 class UserList(_Described):
     items: list[UserRoles]
+    next_cursor: str | None = None  # Stage 12a: send it back as ``cursor`` for the next page; None on the last
 
 
 class Assignment(_Described):
@@ -884,6 +895,7 @@ class RevokedAssignment(Assignment):
 
 class AssignmentList(_Described):
     items: list[Assignment]
+    next_cursor: str | None = None  # Stage 12a: send it back as ``cursor`` for the next page; None on the last
 
 
 class AccessReviewSummary(_Described):  # Stage 11a
@@ -918,7 +930,8 @@ class AccessReviewItem(_Described):
 
 class AccessReview(AccessReviewSummary):
     undecided: int
-    items: list[AccessReviewItem]
+    items: list[AccessReviewItem]  # Stage 12a: a page of the items the caller sees, in scope, user and role order
+    next_cursor: str | None = None
 
 
 class AccessReviewList(_Described):
@@ -940,6 +953,7 @@ class Delegation(_Described):
 
 class DelegationList(_Described):
     items: list[Delegation]
+    next_cursor: str | None = None  # Stage 12a: send it back as ``cursor`` for the next page; None on the last
 
 
 class AuditEvent(_Described):
@@ -1006,6 +1020,7 @@ class JournalingRun(_Described):
 
 class JournalingRunList(_Described):
     items: list[JournalingRun]
+    next_cursor: str | None = None  # Stage 12a: send it back as ``cursor`` for the next page; None on the last
 
 
 class PostingRun(_Described):
@@ -1028,6 +1043,7 @@ class PostingRun(_Described):
 
 class PostingRunList(_Described):
     items: list[PostingRun]
+    next_cursor: str | None = None  # Stage 12a: send it back as ``cursor`` for the next page; None on the last
 
 
 # ---------------------------------------------------------------------------------------------- personal data (11d)
@@ -1074,6 +1090,7 @@ class PiiErasure(_Described):
 
 class PiiErasureList(_Described):
     items: list[PiiErasure]
+    next_cursor: str | None = None  # Stage 12a: send it back as ``cursor`` for the next page; None on the last
 
 
 JournalSetup.model_rebuild()

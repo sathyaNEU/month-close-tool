@@ -71,8 +71,17 @@ export const useSetup = (entityId: string | undefined) =>
     staleTime: 10 * 60_000,
   });
 
-export const usePeriods = () =>
-  useQuery({ queryKey: keys.periods, queryFn: ({ signal }) => api.periods(undefined, signal) });
+/** Stage 12a: an entity's periods when one is chosen, every readable entity's otherwise (their newest 500). */
+export const usePeriods = (entityId?: string, cursor?: string) =>
+  useQuery({
+    queryKey: [...keys.periods, entityId ?? "", cursor ?? ""],
+    queryFn: ({ signal }) => api.periods(entityId, cursor, signal),
+    placeholderData: (previous) => previous, // keep the last page on screen while the next one loads
+  });
+
+/** Stage 12a: how many journals a list's filters select; Home's tiles count without loading the journals. */
+export const useJournalCount = (query: Parameters<typeof api.journalCount>[0]) =>
+  useQuery({ queryKey: ["journal-count", query], queryFn: ({ signal }) => api.journalCount(query, signal) });
 
 export const useNotifications = () =>
   useQuery({ queryKey: keys.notifications, queryFn: ({ signal }) => api.notifications(signal) });
@@ -325,10 +334,11 @@ export function useReconciliationChanges(entityId: string, period: string) {
 }
 
 /** An entity's supporting-balances runs, refreshed while one is working (Stage 8c-2). */
-export const useSupportingRuns = (entityId: string | undefined) =>
+export const useSupportingRuns = (entityId: string | undefined, cursor?: string) =>
   useQuery({
-    queryKey: ["supporting-runs", entityId ?? ""] as const,
-    queryFn: ({ signal }) => api.supportingRuns(entityId ?? "", signal),
+    queryKey: ["supporting-runs", entityId ?? "", cursor ?? ""] as const,
+    queryFn: ({ signal }) => api.supportingRuns(entityId ?? "", cursor, signal),
+    placeholderData: (previous) => previous, // keep the last page on screen while the next one loads
     enabled: Boolean(entityId),
     refetchInterval: (query) => (query.state.data?.items.some((run) => run.status === "running") ? 3_000 : false),
   });
@@ -516,12 +526,19 @@ export function useConfigChanges(resource: string) {
 export const useRoles = () =>
   useQuery({ queryKey: ["roles"], queryFn: ({ signal }) => governanceApi.roles(signal), staleTime: 60 * 60_000 });
 
-export const useUsers = () => useQuery({ queryKey: ["users"], queryFn: ({ signal }) => governanceApi.users(signal) });
-
-export const useAssignments = (userId?: string) =>
+export const useUsers = (q?: string, cursor?: string) =>
   useQuery({
-    queryKey: ["assignments", userId ?? ""],
-    queryFn: ({ signal }) => governanceApi.assignments(userId, signal),
+    queryKey: ["users", q ?? "", cursor ?? ""],
+    queryFn: ({ signal }) => governanceApi.users({ q, cursor }, signal),
+    placeholderData: (previous) => previous, // keep the last page on screen while the next one loads
+  });
+
+/** Stage 12a: assignments a page at a time, found on the server by a part of a person's id or name, a role or a scope. */
+export const useAssignments = (query: { user_id?: string; q?: string; cursor?: string } = {}) =>
+  useQuery({
+    queryKey: ["assignments", query.user_id ?? "", query.q ?? "", query.cursor ?? ""],
+    queryFn: ({ signal }) => governanceApi.assignments(query, signal),
+    placeholderData: (previous) => previous, // keep the last page on screen while the next one loads
   });
 
 export function useAccessChanges() {
@@ -544,11 +561,12 @@ export function useAccessChanges() {
 export const useAccessReviews = () =>
   useQuery({ queryKey: ["access-reviews"], queryFn: ({ signal }) => governanceApi.accessReviews(signal) });
 
-export const useAccessReview = (reviewId: string | undefined) =>
+export const useAccessReview = (reviewId: string | undefined, query: { undecided?: boolean; cursor?: string } = {}) =>
   useQuery({
-    queryKey: ["access-review", reviewId ?? ""],
-    queryFn: ({ signal }) => governanceApi.accessReview(reviewId ?? "", signal),
+    queryKey: ["access-review", reviewId ?? "", query.undecided ?? false, query.cursor ?? ""],
+    queryFn: ({ signal }) => governanceApi.accessReview(reviewId ?? "", query, signal),
     enabled: reviewId !== undefined,
+    placeholderData: (previous) => previous, // keep the last page on screen while the next one loads
   });
 
 /** Stage 11a: open a review, decide its items, close it; each refreshes the reviews and who holds access. */
@@ -593,10 +611,10 @@ export function usePersonalData() {
   return { reveal, search };
 }
 
-export const useErasures = (enabled: boolean) =>
+export const useErasures = (enabled: boolean, cursor?: string) =>
   useQuery({
-    queryKey: ["erasures"],
-    queryFn: ({ signal }) => governanceApi.erasures(signal),
+    queryKey: ["erasures", cursor ?? ""],
+    queryFn: ({ signal }) => governanceApi.erasures(cursor, signal),
     enabled,
     refetchInterval: (query) => (query.state.data?.items.some((e) => e.status === "running") ? 3000 : false),
   });
@@ -619,8 +637,12 @@ export const usePeopleSearch = (q: string) =>
     placeholderData: (previous) => previous,
   });
 
-export const useDelegations = () =>
-  useQuery({ queryKey: ["delegations"], queryFn: ({ signal }) => governanceApi.delegations(signal) });
+export const useDelegations = (cursor?: string) =>
+  useQuery({
+    queryKey: ["delegations", cursor ?? ""],
+    queryFn: ({ signal }) => governanceApi.delegations(cursor, signal),
+    placeholderData: (previous) => previous, // keep the last page on screen while the next one loads
+  });
 
 export function useDelegationChanges() {
   const client = useQueryClient();
@@ -637,17 +659,17 @@ export function useDelegationChanges() {
   return { delegate, revoke };
 }
 
-export const useJournalingRuns = (entityId: string) =>
+export const useJournalingRuns = (entityId: string, cursor?: string) =>
   useQuery({
-    queryKey: ["journaling-runs", entityId],
-    queryFn: ({ signal }) => governanceApi.journalingRuns(entityId, signal),
+    queryKey: ["journaling-runs", entityId, cursor ?? ""],
+    queryFn: ({ signal }) => governanceApi.journalingRuns(entityId, cursor, signal),
     refetchInterval: (query) => (query.state.data?.items.some((r) => r.status === "running") ? 5_000 : false),
   });
 
-export const usePostingRuns = (entityId: string) =>
+export const usePostingRuns = (entityId: string, cursor?: string) =>
   useQuery({
-    queryKey: ["posting-runs", entityId],
-    queryFn: ({ signal }) => governanceApi.postingRuns(entityId, signal),
+    queryKey: ["posting-runs", entityId, cursor ?? ""],
+    queryFn: ({ signal }) => governanceApi.postingRuns(entityId, cursor, signal),
     refetchInterval: (query) => (query.state.data?.items.some((r) => r.status === "posting") ? 5_000 : false),
   });
 

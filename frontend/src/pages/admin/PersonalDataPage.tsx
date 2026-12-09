@@ -27,6 +27,7 @@ import { useErasureChanges, useErasures, usePersonalData } from "../../api/queri
 import type { PiiErasure, RevealedValue } from "../../api/types";
 import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
+import { Pager, usePager } from "../../components/Pager";
 import { formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 
@@ -253,7 +254,8 @@ function StatusTag({ erasure }: { erasure: PiiErasure }) {
 }
 
 function Erasures() {
-  const erasures = useErasures(true);
+  const pager = usePager({}); // Stage 12a: newest first, a page at a time
+  const erasures = useErasures(true, pager.cursor);
   const [erasing, setErasing] = useState(false);
   const items = erasures.data?.items ?? [];
   return (
@@ -311,6 +313,7 @@ function Erasures() {
           </Table>
         </TableContainer>
       )}
+      <Pager pager={pager} nextCursor={erasures.data?.next_cursor} busy={erasures.isPlaceholderData} />
       {erasing && (
         <Erase
           onDone={() => {

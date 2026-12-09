@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine, TextClause, text
 
-from close_app import pii
+from close_app import paging, pii
 from close_app.close import checklists, supporting
 from close_app.journals import posting, tasks
 from close_app.journals.delegations import _MINE
@@ -25,6 +25,7 @@ pytestmark = pytest.mark.pg
 
 U, E, B = "1001", "US01", str(uuid.uuid4())
 
+_NEWEST = " ORDER BY requested_at DESC, run_id LIMIT :n"
 QUERIES: list[tuple[str, TextClause | str, dict[str, Any]]] = [
     (
         "journals_by_entity_number",
@@ -45,7 +46,7 @@ QUERIES: list[tuple[str, TextClause | str, dict[str, Any]]] = [
     ("journal_approvals_pkey", tasks._APPROVED_BY, {"ids": [B], "subs": [1]}),
     ("journals_once_per_recurring_period", tasks._MISSING, {"ids": ["r1"], "periods": ["2026-09"], "entities": [E]}),
     ("attachments_by_journal", "SELECT attachment_id FROM attachments WHERE journal_id = :j", {"j": B}),
-    ("delegations_by_delegator", _MINE, {"u": U}),
+    ("delegations_by_delegator", _MINE, {"u": U, "ct": None, "ci": None, "n": 51}),
     ("delegations_by_delegate", _DELEGATORS, {"u": U, "e": E, "d": date(2026, 12, 9)}),
     (
         "notifications_inbox",
@@ -83,6 +84,35 @@ QUERIES: list[tuple[str, TextClause | str, dict[str, Any]]] = [
         {"a": "run:x", "i": 10},
     ),
     ("idempotency_keys_expiry", "SELECT key FROM idempotency_keys WHERE expires_at < now() LIMIT 10000", {}),
+    # Stage 12a's pages (migrations 0016 and 0018)
+    ("posting_runs_by_entity", paging._RECENT["posting_runs"] + _NEWEST, {"e": [E], "n": 51}),
+    ("journaling_runs_by_entity", paging._RECENT["journaling_runs"] + _NEWEST, {"e": [E], "n": 51}),
+    ("supporting_runs_by_entity", paging._RECENT["supporting_runs"] + _NEWEST, {"e": [E], "n": 51}),
+    ("pii_erasures_by_time", paging._RECENT["pii_erasures"] + _NEWEST, {"n": 51}),
+    (
+        "access_review_items_in_order",
+        "SELECT * FROM access_review_items WHERE review_id = :id AND scope = ANY (:s) "
+        "AND (scope, user_id, role) > (:cs, :cu, :cr) ORDER BY scope, user_id, role LIMIT 101",
+        {"id": B, "s": [E], "cs": E, "cu": U, "cr": "auditor"},
+    ),
+    (
+        "role_assignments_active",
+        "SELECT a.user_id FROM role_assignments a WHERE a.revoked_at IS NULL "
+        "AND (a.user_id, a.role, a.scope) > (:cu, :cr, :cs) ORDER BY a.user_id, a.role, a.scope LIMIT 101",
+        {"cu": U, "cr": "auditor", "cs": E},
+    ),
+    ("outbox_delivered", "SELECT id FROM outbox WHERE delivered_at < now() - interval '7 days' LIMIT 5000", {}),
+    (
+        "outbox_receipts_by_time",
+        "SELECT ctid FROM outbox_receipts WHERE applied_at < now() - interval '7 days' LIMIT 5000",
+        {},
+    ),
+    (
+        "notifications_purgeable",
+        "SELECT notification_id FROM notifications WHERE kind IN ('reminder', 'escalation', 'task_due', "
+        "'task_escalation') AND created_at < clock_timestamp() - interval '90 days' LIMIT 5000",
+        {},
+    ),
 ]
 
 

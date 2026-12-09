@@ -51,7 +51,7 @@ function lastChange(p: Period): { who: string | null; when: string | null } {
 
 export function PeriodsPage() {
   const workspace = useWorkspace();
-  const periods = usePeriods();
+  const periods = usePeriods(workspace.entity); // Stage 12a: the chosen entity's periods
   const { entity } = useWorkingContext(periods.data?.items ?? []);
   if (entity === undefined) {
     return <PageHeader title={t("periods.title")} subtitle={t("context.pickEntity")} />;

@@ -24,7 +24,7 @@ function today(): string {
 
 export function ChecklistPage() {
   const workspace = useWorkspace();
-  const periods = usePeriods();
+  const periods = usePeriods(workspace.entity); // Stage 12a: the chosen entity's periods
   const { entity, period } = useWorkingContext(periods.data?.items ?? []);
   const checklist = useChecklist(entity, period);
   const [openTask, setOpenTask] = useState<string | undefined>(undefined);

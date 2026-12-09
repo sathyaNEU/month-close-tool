@@ -23,7 +23,7 @@ from fastapi import APIRouter, Body, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
-from close_app import idempotency
+from close_app import idempotency, paging
 from close_app.api_models import (
     Balances,
     ErpExtract,
@@ -97,14 +97,19 @@ def start_journaling(
     name="list_journaling_runs",
     responses=described(JournalingRunList),
 )
-def list_journaling_runs(request: Request, p: Caller, entity_id: EntityFilter = None) -> dict[str, Any]:
+def list_journaling_runs(
+    request: Request,
+    p: Caller,
+    entity_id: EntityFilter = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """Journaling runs, newest first, a page at a time (Stage 12a)."""
     entities = readable_entities(p, Action.JOURNAL_READ, entity_id)
+    fp = paging.fingerprint(p.user_id, {"list": "journaling-runs", "entity_id": entity_id})
     with _ctx(request).engine.connect() as conn:
-        rows = conn.execute(
-            text("SELECT * FROM journaling_runs WHERE entity_id = ANY (:e) ORDER BY requested_at DESC LIMIT 200"),
-            {"e": entities},
-        ).mappings()
-        return {"items": [journaling.run_json(r) for r in rows]}
+        rows, next_cursor = paging.recent(conn, "journaling_runs", {"e": entities}, fp=fp, limit=limit, cursor=cursor)
+        return {"items": [journaling.run_json(r) for r in rows], "next_cursor": next_cursor}
 
 
 @router.get(

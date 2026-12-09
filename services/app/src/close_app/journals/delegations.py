@@ -33,7 +33,9 @@ _INSERT: Final = text(
 )
 _ONE_LOCKED: Final = text("SELECT * FROM delegations WHERE delegation_id = :id FOR UPDATE")
 _MINE: Final = text(
-    "SELECT * FROM delegations WHERE delegator = :u OR delegate = :u ORDER BY created_at DESC, delegation_id"
+    "SELECT * FROM delegations WHERE (delegator = :u OR delegate = :u) AND (CAST(:ct AS timestamptz) IS NULL "
+    "OR created_at < CAST(:ct AS timestamptz) OR (created_at = CAST(:ct AS timestamptz) AND delegation_id > "
+    "CAST(:ci AS uuid))) ORDER BY created_at DESC, delegation_id LIMIT :n"
 )
 _SEES: Final = text(
     "SELECT DISTINCT scope FROM role_assignments WHERE user_id = :u AND revoked_at IS NULL AND scope = ANY (:e)"
@@ -125,8 +127,13 @@ def revoke(tx: Connection, row: RowMapping, p: Principal, request_id: str | None
     return new
 
 
-def mine(conn: Connection, user_id: str) -> list[dict[str, Any]]:
-    return [as_json(r) for r in conn.execute(_MINE, {"u": user_id}).mappings()]
+def mine(
+    conn: Connection, user_id: str, *, limit: int = 1000, after: tuple[str, str] | None = None
+) -> list[dict[str, Any]]:
+    """The delegations someone gave or received, newest first: ``limit`` of them after ``after`` (created, id)."""
+    at, last = after if after is not None else (None, None)
+    rows = conn.execute(_MINE, {"u": user_id, "ct": at, "ci": last, "n": limit}).mappings()
+    return [as_json(r) for r in rows]
 
 
 def new_id() -> UUID:

@@ -23,6 +23,7 @@ import { useJournalingRuns, usePeriods, usePostingRuns, useStartRun } from "../.
 import type { JournalingRun, PostingRun } from "../../api/types";
 import { useWorkingContext, useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
+import { Pager, usePager } from "../../components/Pager";
 import { formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 
@@ -43,7 +44,8 @@ function RunTag({ status }: { status: string }) {
 }
 
 export function RunsPage() {
-  const periods = usePeriods();
+  const workspace = useWorkspace();
+  const periods = usePeriods(workspace.entity); // Stage 12a: the chosen entity's periods
   const { entity } = useWorkingContext(periods.data?.items ?? []);
   if (entity === undefined) return <PageHeader title={t("runs.title")} subtitle={t("context.pickEntity")} />;
   return (
@@ -69,7 +71,8 @@ export function RunsPage() {
 
 function Journaling({ entity }: { entity: string }) {
   const workspace = useWorkspace();
-  const runs = useJournalingRuns(entity);
+  const pager = usePager({ entity }); // Stage 12a: newest first, a page at a time
+  const runs = useJournalingRuns(entity, pager.cursor);
   const { journaling } = useStartRun(entity);
   const label = t("runs.tab.journaling");
   return (
@@ -131,13 +134,15 @@ function Journaling({ entity }: { entity: string }) {
           </Table>
         </div>
       )}
+      <Pager pager={pager} nextCursor={runs.data?.next_cursor} busy={runs.isPlaceholderData} />
     </>
   );
 }
 
 function Posting({ entity }: { entity: string }) {
   const workspace = useWorkspace();
-  const runs = usePostingRuns(entity);
+  const pager = usePager({ entity });
+  const runs = usePostingRuns(entity, pager.cursor);
   const { posting } = useStartRun(entity);
   const label = t("runs.tab.posting");
   return (
@@ -202,6 +207,7 @@ function Posting({ entity }: { entity: string }) {
           </Table>
         </div>
       )}
+      <Pager pager={pager} nextCursor={runs.data?.next_cursor} busy={runs.isPlaceholderData} />
     </>
   );
 }

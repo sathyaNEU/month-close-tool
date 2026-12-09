@@ -304,10 +304,21 @@ def start_supporting_run(
     name="list_supporting_runs",
     responses=described(SupportingRunList),
 )
-def list_supporting_runs(request: Request, p: Caller, entity_id: Entity) -> dict[str, Any]:
+def list_supporting_runs(
+    request: Request,
+    p: Caller,
+    entity_id: Entity,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """An entity's supporting-balances runs, newest first, a page at a time (Stage 12a)."""
     readable_entities(p, Action.JOURNAL_READ, entity_id)
+    fp = paging.fingerprint(p.user_id, {"list": "supporting-runs", "entity_id": entity_id})
     with _ctx(request).engine.connect() as conn:
-        return {"items": supporting.runs(conn, entity_id)}
+        rows, next_cursor = paging.recent(
+            conn, "supporting_runs", {"e": [entity_id]}, fp=fp, limit=limit, cursor=cursor
+        )
+        return {"items": [supporting.run_json(r) for r in rows], "next_cursor": next_cursor}
 
 
 @router.get(

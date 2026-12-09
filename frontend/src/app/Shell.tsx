@@ -175,7 +175,7 @@ function Frame() {
 /** The entity and period the pages work in, kept as a UI preference. */
 function ContextBar() {
   const workspace = useWorkspace();
-  const periods = usePeriods();
+  const periods = usePeriods(workspace.entity); // Stage 12a: the chosen entity's, not every entity's
   const visible = (periods.data?.items ?? []).filter(
     (p) => workspace.entity === undefined || p.entity_id === workspace.entity,
   );

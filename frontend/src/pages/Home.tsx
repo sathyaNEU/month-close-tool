@@ -15,7 +15,7 @@ import { Link, useNavigate } from "react-router";
 
 import { isApiError } from "../api/problem";
 import type { CloseTask } from "../api/types";
-import { useChecklist, useJournals, useNotifications, usePeriods } from "../api/queries";
+import { useChecklist, useJournalCount, useNotifications, usePeriods } from "../api/queries";
 import { currentPeriod, useWorkspace } from "../app/workspace";
 import { Loading, PageHeader, PeriodTag, ProblemNotice } from "../components/common";
 import { formatDate, formatDateTime, formatPeriod } from "../i18n/format";
@@ -52,10 +52,11 @@ export function Home() {
   );
 }
 
-function CountTile({ to, title, count, none, pending, error }: {
+function CountTile({ to, title, count, capped, none, pending, error }: {
   to: string;
   title: string;
   count: number | undefined;
+  capped: boolean | undefined;
   none: string;
   pending: boolean;
   error: unknown;
@@ -77,7 +78,7 @@ function CountTile({ to, title, count, none, pending, error }: {
       ) : count === 0 ? (
         <p className="muted">{none}</p>
       ) : (
-        <p className="count-tile__count">{count === 500 ? "500+" : count}</p>
+        <p className="count-tile__count">{capped ? t("home.more", { count: count ?? 0 }) : count}</p>
       )}
     </ClickableTile>
   );
@@ -85,12 +86,13 @@ function CountTile({ to, title, count, none, pending, error }: {
 
 function ApprovalsTile() {
   const { entity } = useWorkspace();
-  const awaiting = useJournals({ awaiting: "me", entity_id: entity, limit: 500 });
+  const awaiting = useJournalCount({ awaiting: "me", entity_id: entity }); // Stage 12a: counted, not loaded
   return (
     <CountTile
       to="/approvals"
       title={t("home.approvals")}
-      count={awaiting.data?.items.length}
+      count={awaiting.data?.count}
+      capped={awaiting.data?.capped}
       none={t("home.approvals.none")}
       pending={awaiting.isPending}
       error={awaiting.error}
@@ -100,12 +102,13 @@ function ApprovalsTile() {
 
 function DraftsTile() {
   const { entity } = useWorkspace();
-  const drafts = useJournals({ mine: true, status: "draft", entity_id: entity, limit: 500 });
+  const drafts = useJournalCount({ mine: true, status: "draft", entity_id: entity });
   return (
     <CountTile
       to="/journals?mine=true&status=draft"
       title={t("home.drafts")}
-      count={drafts.data?.items.length}
+      count={drafts.data?.count}
+      capped={drafts.data?.capped}
       none={t("home.drafts.none")}
       pending={drafts.isPending}
       error={drafts.error}
@@ -115,7 +118,7 @@ function DraftsTile() {
 
 function Periods() {
   const { entity } = useWorkspace();
-  const periods = usePeriods();
+  const periods = usePeriods(entity);
   const rows = (periods.data?.items ?? [])
     .filter((p) => entity === undefined || p.entity_id === entity)
     .filter((p) => p.status !== "locked")

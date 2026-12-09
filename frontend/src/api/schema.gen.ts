@@ -26,7 +26,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Access Review */
+        /**
+         * Get Access Review
+         * @description The review, with a page of the items the caller sees (Stage 12a): ``next_cursor``, sent back as ``cursor`` with
+         *     the same ``undecided``, gives the next one.
+         */
         get: operations["get_access_review_api_v1_access_reviews__review_id__get"];
         put?: never;
         post?: never;
@@ -1090,7 +1094,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Delegations */
+        /**
+         * List Delegations
+         * @description The caller's delegations, given or received, newest first, a page at a time (Stage 12a).
+         */
         get: operations["list_delegations_api_v1_delegations_get"];
         put?: never;
         /** Create Delegation */
@@ -2044,6 +2051,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/journal-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count Journals
+         * @description How many journals the list's filters select, counted up to COUNT_CAP (Stage 12a): Home's tiles count without
+         *     loading the journals.
+         */
+        get: operations["count_journals_api_v1_journal_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/journal-exceptions": {
         parameters: {
             query?: never;
@@ -2296,7 +2324,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Journaling Runs */
+        /**
+         * List Journaling Runs
+         * @description Journaling runs, newest first, a page at a time (Stage 12a).
+         */
         get: operations["list_journaling_runs_api_v1_journaling_runs_get"];
         put?: never;
         /** Start Journaling */
@@ -2681,7 +2712,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Notifications */
+        /**
+         * List Notifications
+         * @description The caller's notifications, unread first, newest first, a page at a time (Stage 12a).
+         */
         get: operations["list_notifications_api_v1_notifications_get"];
         put?: never;
         post?: never;
@@ -2735,7 +2769,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Periods */
+        /**
+         * List Periods
+         * @description Periods by entity, newest first, a page at a time (Stage 12a); an entity's are a few dozen.
+         */
         get: operations["list_periods_api_v1_periods_get"];
         put?: never;
         /** Open Period */
@@ -2838,7 +2875,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Erasures */
+        /**
+         * List Erasures
+         * @description Erasures, newest first, a page at a time (Stage 12a).
+         */
         get: operations["list_erasures_api_v1_personal_data_erasures_get"];
         put?: never;
         /** Erase Personal Data */
@@ -2907,7 +2947,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Posting Runs */
+        /**
+         * List Posting Runs
+         * @description Posting runs, newest first, a page at a time (Stage 12a).
+         */
         get: operations["list_posting_runs_api_v1_posting_runs_get"];
         put?: never;
         /** Start Posting */
@@ -3679,7 +3722,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Assignments */
+        /**
+         * List Assignments
+         * @description Active assignments by user, role and scope, a page at a time; ``q`` finds a part of a user's id or name, a
+         *     role or a scope (Stage 12a).
+         */
         get: operations["list_assignments_api_v1_role_assignments_get"];
         put?: never;
         /** Grant */
@@ -3823,7 +3870,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Supporting Runs */
+        /**
+         * List Supporting Runs
+         * @description An entity's supporting-balances runs, newest first, a page at a time (Stage 12a).
+         */
         get: operations["list_supporting_runs_api_v1_supporting_runs_get"];
         put?: never;
         /** Start Supporting Run */
@@ -3858,7 +3908,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Users */
+        /**
+         * Users
+         * @description People who hold a role, by user id, a page at a time; ``q`` finds a part of an id or a name (Stage 12a).
+         */
         get: operations["users_api_v1_users_get"];
         put?: never;
         post?: never;
@@ -3939,6 +3992,8 @@ export interface components {
             item_count: number;
             /** Items */
             items: components["schemas"]["AccessReviewItem"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
             /** Opened At */
             opened_at: string;
             /** Opened By */
@@ -4144,6 +4199,8 @@ export interface components {
         AssignmentList: {
             /** Items */
             items: components["schemas"]["Assignment"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
         };
         /** Attachment */
         Attachment: {
@@ -4773,6 +4830,8 @@ export interface components {
         DelegationList: {
             /** Items */
             items: components["schemas"]["Delegation"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
         };
         /** Dimension */
         Dimension: {
@@ -5371,6 +5430,16 @@ export interface components {
             /** Total Debit Minor */
             total_debit_minor: bigint;
         };
+        /**
+         * JournalCount
+         * @description How many journals a list's filters select (Stage 12a): Home's tiles count without loading the journals.
+         */
+        JournalCount: {
+            /** Capped */
+            capped: boolean;
+            /** Count */
+            count: number;
+        };
         /** JournalDraft */
         JournalDraft: {
             /**
@@ -5501,6 +5570,8 @@ export interface components {
         JournalingRunList: {
             /** Items */
             items: components["schemas"]["JournalingRun"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
         };
         /** JournalLine */
         JournalLine: {
@@ -5851,6 +5922,8 @@ export interface components {
         NotificationList: {
             /** Items */
             items: components["schemas"]["Notification"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
         };
         /** OpenBody */
         OpenBody: {
@@ -5922,6 +5995,8 @@ export interface components {
         PeriodList: {
             /** Items */
             items: components["schemas"]["Period"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
         };
         /** Person */
         Person: {
@@ -5970,6 +6045,8 @@ export interface components {
         PiiErasureList: {
             /** Items */
             items: components["schemas"]["PiiErasure"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
         };
         /**
          * PostingRun
@@ -6010,6 +6087,8 @@ export interface components {
         PostingRunList: {
             /** Items */
             items: components["schemas"]["PostingRun"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
         };
         /** PostingSums */
         PostingSums: {
@@ -6814,6 +6893,8 @@ export interface components {
         SupportingRunList: {
             /** Items */
             items: components["schemas"]["SupportingRun"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
         };
         /** TaskEvent */
         TaskEvent: {
@@ -6848,6 +6929,8 @@ export interface components {
         UserList: {
             /** Items */
             items: components["schemas"]["UserRoles"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
         };
         /** UserRoles */
         UserRoles: {
@@ -6970,7 +7053,12 @@ export interface operations {
     };
     get_access_review_api_v1_access_reviews__review_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+                /** @description Only the items still to decide. */
+                undecided?: boolean;
+            };
             header?: never;
             path: {
                 review_id: string;
@@ -9795,7 +9883,10 @@ export interface operations {
     };
     list_delegations_api_v1_delegations_get: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -9809,6 +9900,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DelegationList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -12232,6 +12332,43 @@ export interface operations {
             };
         };
     };
+    count_journals_api_v1_journal_counts_get: {
+        parameters: {
+            query?: {
+                /** @description Only journals waiting at a level the caller may approve now. */
+                awaiting?: "me" | null;
+                entity_id?: string | null;
+                /** @description Only journals the caller prepared. */
+                mine?: boolean;
+                period?: string | null;
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalCount"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     journal_exceptions_api_v1_journal_exceptions_get: {
         parameters: {
             query?: {
@@ -12815,7 +12952,9 @@ export interface operations {
     list_journaling_runs_api_v1_journaling_runs_get: {
         parameters: {
             query?: {
+                cursor?: string | null;
                 entity_id?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -13840,7 +13979,10 @@ export interface operations {
     };
     list_notifications_api_v1_notifications_get: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13854,6 +13996,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -13926,7 +14077,9 @@ export interface operations {
     list_periods_api_v1_periods_get: {
         parameters: {
             query?: {
+                cursor?: string | null;
                 entity_id?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -14179,7 +14332,10 @@ export interface operations {
     };
     list_erasures_api_v1_personal_data_erasures_get: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14193,6 +14349,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PiiErasureList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -14332,7 +14497,9 @@ export interface operations {
     list_posting_runs_api_v1_posting_runs_get: {
         parameters: {
             query?: {
+                cursor?: string | null;
                 entity_id?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -16274,6 +16441,10 @@ export interface operations {
     list_assignments_api_v1_role_assignments_get: {
         parameters: {
             query?: {
+                cursor?: string | null;
+                limit?: number;
+                /** @description Text to find. */
+                q?: string | null;
                 user_id?: string | null;
             };
             header?: never;
@@ -16561,7 +16732,9 @@ export interface operations {
     list_supporting_runs_api_v1_supporting_runs_get: {
         parameters: {
             query: {
+                cursor?: string | null;
                 entity_id: string;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -16659,7 +16832,12 @@ export interface operations {
     };
     users_api_v1_users_get: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+                /** @description Text to find. */
+                q?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -16673,6 +16851,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

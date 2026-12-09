@@ -23,7 +23,7 @@ from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, text
 
-from close_app import idempotency
+from close_app import idempotency, paging
 from close_app.api_models import LedgerLines, PostingRun, PostingRunList, PostingTieOut, described
 from close_app.authz import Action, access, holds
 from close_app.context import AppContext
@@ -123,14 +123,19 @@ def start_posting(
     name="list_posting_runs",
     responses=described(PostingRunList),
 )
-def list_posting_runs(request: Request, p: Caller, entity_id: EntityFilter = None) -> dict[str, Any]:
+def list_posting_runs(
+    request: Request,
+    p: Caller,
+    entity_id: EntityFilter = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """Posting runs, newest first, a page at a time (Stage 12a)."""
     entities = readable_entities(p, Action.JOURNAL_READ, entity_id)
+    fp = paging.fingerprint(p.user_id, {"list": "posting-runs", "entity_id": entity_id})
     with _ctx(request).engine.connect() as conn:
-        rows = conn.execute(
-            text("SELECT * FROM posting_runs WHERE entity_id = ANY (:e) ORDER BY requested_at DESC LIMIT 200"),
-            {"e": entities},
-        ).mappings()
-        return {"items": [posting.run_json(r) for r in rows]}
+        rows, next_cursor = paging.recent(conn, "posting_runs", {"e": entities}, fp=fp, limit=limit, cursor=cursor)
+        return {"items": [posting.run_json(r) for r in rows], "next_cursor": next_cursor}
 
 
 @router.get(

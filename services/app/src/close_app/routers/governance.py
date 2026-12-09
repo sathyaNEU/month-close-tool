@@ -24,7 +24,7 @@ from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
-from close_app import access_reviews, audit, idempotency
+from close_app import access_reviews, audit, idempotency, paging
 from close_app.api_models import (
     AccessReview,
     AccessReviewList,
@@ -60,10 +60,18 @@ _EVENTS_BACK = text(  # Stage 9c: newest first, the same filters
     "ORDER BY seq DESC LIMIT :limit"
 )
 VERIFY_SLICE: Final = 50_000  # events one verification request checks at most (Stage 9c)
-_ASSIGNMENTS = text(
-    "SELECT assignment_id, user_id, role, scope, granted_by, granted_at FROM role_assignments "
-    "WHERE revoked_at IS NULL AND (CAST(:u AS text) IS NULL OR user_id = :u) ORDER BY user_id, role, scope"
+_ASSIGNMENTS = (  # Stage 12a: paged and searched on the server
+    "SELECT a.assignment_id, a.user_id, a.role, a.scope, a.granted_by, a.granted_at FROM role_assignments a "
+    "LEFT JOIN people n ON n.user_id = a.user_id WHERE a.revoked_at IS NULL"
 )
+_FOUND = " AND (a.user_id ILIKE :q OR a.role ILIKE :q OR a.scope ILIKE :q OR n.display_name ILIKE :q)"
+_ROLES_OF = text(
+    "SELECT user_id, role, scope FROM role_assignments WHERE revoked_at IS NULL AND user_id = ANY (:ids) "
+    "ORDER BY user_id, role, scope"
+)
+Search = Annotated[str | None, Query(min_length=1, max_length=paging.MAX_SEARCH, description="Text to find.")]
+Limit = Annotated[int, Query(ge=1, le=500)]
+Cursor = Annotated[str | None, Query(max_length=paging.MAX_CURSOR)]
 
 
 class GrantBody(BaseModel):
@@ -173,14 +181,28 @@ def _require_global(p: Any, action: Action, target: str) -> None:
 
 
 @router.get("/users", openapi_extra=access(Action.ACCESS_READ), responses=described(UserList))
-def users(request: Request, p: Caller) -> dict[str, Any]:
+def users(request: Request, p: Caller, q: Search = None, limit: Limit = 100, cursor: Cursor = None) -> dict[str, Any]:
+    """People who hold a role, by user id, a page at a time; ``q`` finds a part of an id or a name (Stage 12a)."""
     _require_global(p, Action.ACCESS_READ, "users")
+    fp = paging.fingerprint(p.user_id, {"list": "users", "q": q})
+    at = paging.position(cursor, fp, u=str)
+    sql = (
+        "SELECT DISTINCT a.user_id FROM role_assignments a LEFT JOIN people n ON n.user_id = a.user_id "
+        "WHERE a.revoked_at IS NULL"
+    )
+    params: dict[str, Any] = {"n": limit + 1}
+    if q is not None:
+        sql, params["q"] = sql + " AND (a.user_id ILIKE :q OR n.display_name ILIKE :q)", paging.like(q)
+    if at is not None:
+        sql, params["cu"] = sql + " AND a.user_id > :cu", at["u"]
     with _ctx(request).engine.connect() as conn:
-        rows = conn.execute(_ASSIGNMENTS, {"u": None}).mappings().all()
-    by_user: dict[str, list[list[str]]] = {}
+        ids = [str(u) for (u,) in conn.execute(text(sql + " ORDER BY a.user_id LIMIT :n"), params)]
+        shown, next_cursor = paging.page(ids, limit, fp, lambda u: {"u": u})
+        rows = conn.execute(_ROLES_OF, {"ids": shown}).mappings().all()
+    by_user: dict[str, list[list[str]]] = {u: [] for u in shown}
     for r in rows:
-        by_user.setdefault(r["user_id"], []).append([r["role"], r["scope"]])
-    return {"items": [{"user_id": u, "roles": roles} for u, roles in sorted(by_user.items())]}
+        by_user[r["user_id"]].append([r["role"], r["scope"]])
+    return {"items": [{"user_id": u, "roles": roles} for u, roles in by_user.items()], "next_cursor": next_cursor}
 
 
 def _assignment_json(r: Any) -> dict[str, Any]:
@@ -196,12 +218,31 @@ def _assignment_json(r: Any) -> dict[str, Any]:
 
 @router.get("/role-assignments", openapi_extra=access(Action.ACCESS_READ), responses=described(AssignmentList))
 def list_assignments(
-    request: Request, p: Caller, user_id: Annotated[str | None, Query(max_length=255)] = None
+    request: Request,
+    p: Caller,
+    *,
+    user_id: Annotated[str | None, Query(max_length=255)] = None,
+    q: Search = None,
+    limit: Limit = 100,
+    cursor: Cursor = None,
 ) -> dict[str, Any]:
+    """Active assignments by user, role and scope, a page at a time; ``q`` finds a part of a user's id or name, a
+    role or a scope (Stage 12a)."""
     _require_global(p, Action.ACCESS_READ, "role-assignments")
+    fp = paging.fingerprint(p.user_id, {"list": "role-assignments", "user_id": user_id, "q": q})
+    at = paging.position(cursor, fp, u=str, r=str, s=str)
+    sql, params = _ASSIGNMENTS, dict[str, Any]({"n": limit + 1})
+    if user_id is not None:
+        sql, params["u"] = sql + " AND a.user_id = :u", user_id
+    if q is not None:
+        sql, params["q"] = sql + _FOUND, paging.like(q)
+    if at is not None:
+        sql += " AND (a.user_id, a.role, a.scope) > (:cu, :cr, :cs)"
+        params |= {"cu": at["u"], "cr": at["r"], "cs": at["s"]}
     with _ctx(request).engine.connect() as conn:
-        rows = conn.execute(_ASSIGNMENTS, {"u": user_id}).mappings().all()
-    return {"items": [_assignment_json(r) for r in rows]}
+        rows = conn.execute(text(sql + " ORDER BY a.user_id, a.role, a.scope LIMIT :n"), params).mappings().all()
+    shown, next_cursor = paging.page(rows, limit, fp, lambda r: {"u": r["user_id"], "r": r["role"], "s": r["scope"]})
+    return {"items": [_assignment_json(r) for r in shown], "next_cursor": next_cursor}
 
 
 def _entities(scope: str) -> tuple[str, ...]:
@@ -303,8 +344,7 @@ def open_access_review(
 ) -> Any:
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         review_id = access_reviews.open_review(tx, body.scopes, body.due_on, p=p, request_id=request_id_var.get())
-        review, items = access_reviews.get(tx, review_id)
-        return 201, access_reviews.review_json(review, items, p), f"access_review:{review_id}"
+        return 201, _review_page(tx, p, review_id), f"access_review:{review_id}"
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
 
@@ -328,12 +368,40 @@ def list_access_reviews(request: Request, p: Caller) -> dict[str, Any]:
     name="get_access_review",
     responses=described(AccessReview),
 )
-def get_access_review(request: Request, p: Caller, review_id: uuid.UUID) -> dict[str, Any]:
+def get_access_review(
+    request: Request,
+    p: Caller,
+    review_id: uuid.UUID,
+    *,
+    undecided: Annotated[bool, Query(description="Only the items still to decide.")] = False,
+    limit: Limit = access_reviews.ITEMS_PAGE,
+    cursor: Cursor = None,
+) -> dict[str, Any]:
+    """The review, with a page of the items the caller sees (Stage 12a): ``next_cursor``, sent back as ``cursor`` with
+    the same ``undecided``, gives the next one."""
     if not holds_anywhere(p.assignments, Action.ACCESS_READ):
         raise deny(p, Action.ACCESS_READ, f"access_review:{review_id}")
     with _ctx(request).engine.connect() as conn:
-        review, items = access_reviews.get(conn, review_id)
-    return access_reviews.review_json(review, items, p)
+        return _review_page(conn, p, review_id, undecided=undecided, limit=limit, cursor=cursor)
+
+
+def _review_page(
+    conn: Connection,
+    p: Any,
+    review_id: uuid.UUID,
+    *,
+    undecided: bool = False,
+    limit: int = access_reviews.ITEMS_PAGE,
+    cursor: str | None = None,
+) -> dict[str, Any]:
+    fp = paging.fingerprint(p.user_id, {"list": "access-review", "id": str(review_id), "undecided": undecided})
+    at = paging.position(cursor, fp, s=str, u=str, r=str)
+    after = None if at is None else (at["s"], at["u"], at["r"])
+    review, items, open_items = access_reviews.get(
+        conn, review_id, p, undecided_only=undecided, limit=limit, after=after
+    )
+    shown, next_cursor = paging.page(items, limit, fp, lambda i: {"s": i["scope"], "u": i["user_id"], "r": i["role"]})
+    return access_reviews.review_json(review, shown, p, open_items, next_cursor)
 
 
 @router.post(
@@ -355,8 +423,7 @@ def decide_access_review_item(
         access_reviews.decide(
             tx, review_id, assignment_id, body.decision, body.reason, p=p, request_id=request_id_var.get()
         )
-        review, items = access_reviews.get(tx, review_id)
-        return 200, access_reviews.review_json(review, items, p), f"access_review:{review_id}"
+        return 200, _review_page(tx, p, review_id), f"access_review:{review_id}"
 
     payload = {"review_id": str(review_id), "assignment_id": str(assignment_id), **body.model_dump(mode="json")}
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
@@ -376,7 +443,6 @@ def close_access_review(
 ) -> Any:
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         access_reviews.close_review(tx, review_id, p=p, request_id=request_id_var.get())
-        review, items = access_reviews.get(tx, review_id)
-        return 200, access_reviews.review_json(review, items, p), f"access_review:{review_id}"
+        return 200, _review_page(tx, p, review_id), f"access_review:{review_id}"
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, {"review_id": str(review_id)}, effect)

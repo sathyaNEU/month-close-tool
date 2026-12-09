@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, RowMapping, text
 from starlette.convertors import Convertor, register_url_convertor
 
-from close_app import idempotency
+from close_app import idempotency, paging
 from close_app.api_models import Period, PeriodList, described
 from close_app.authz import Action, access
 from close_app.context import AppContext
@@ -78,15 +78,24 @@ def _period(
 
 @router.get("/periods", openapi_extra=access(Action.JOURNAL_READ), name="list_periods", responses=described(PeriodList))
 def list_periods(
-    request: Request, p: Caller, entity_id: Annotated[str | None, Query(pattern=ENTITY)] = None
+    request: Request,
+    p: Caller,
+    entity_id: Annotated[str | None, Query(pattern=ENTITY)] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 500,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
 ) -> dict[str, Any]:
+    """Periods by entity, newest first, a page at a time (Stage 12a); an entity's are a few dozen."""
     entities = readable_entities(p, Action.JOURNAL_READ, entity_id)
+    fp = paging.fingerprint(p.user_id, {"list": "periods", "entity_id": entity_id})
+    at = paging.position(cursor, fp, e=str, p=str)
+    sql, params = "SELECT * FROM accounting_periods WHERE entity_id = ANY (:e)", {"e": entities, "n": limit + 1}
+    if at is not None:
+        sql += " AND (entity_id > :ce OR (entity_id = :ce AND period < :cp))"
+        params |= {"ce": at["e"], "cp": at["p"]}
     with _ctx(request).engine.connect() as conn:
-        rows = conn.execute(
-            text("SELECT * FROM accounting_periods WHERE entity_id = ANY (:e) ORDER BY entity_id, period DESC"),
-            {"e": entities},
-        ).mappings()
-        return {"items": [periods.as_json(r) for r in rows]}
+        rows = conn.execute(text(sql + " ORDER BY entity_id, period DESC LIMIT :n"), params).mappings().all()
+    shown, next_cursor = paging.page(rows, limit, fp, lambda r: {"e": r["entity_id"], "p": r["period"]})
+    return {"items": [periods.as_json(r) for r in shown], "next_cursor": next_cursor}
 
 
 @router.post(

@@ -90,4 +90,10 @@ export type ItemAdded = Schemas["ItemAdded"];
 // Stage 8c-2: supporting balances.
 export type SupportingRun = Schemas["SupportingRun"];
 export type SupportingRunList = Schemas["SupportingRunList"];
+export type JournalCount = Schemas["JournalCount"]; // Stage 12a: Home's tiles
+/** A page of a list (Stage 12a): send ``next_cursor`` back as ``cursor`` for the next one; null on the last. */
+export interface Page<T> {
+  items: T[];
+  next_cursor?: string | null;
+}
 export type SupportingRunDetail = Schemas["SupportingRunDetail"];

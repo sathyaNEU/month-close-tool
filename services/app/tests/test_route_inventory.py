@@ -100,3 +100,46 @@ def test_every_request_body_refuses_fields_it_does_not_know() -> None:
                 lax.append((method, path, name))
     assert checked >= 100  # the scan finds the bodies
     assert lax == []
+
+
+# Stage 12a: each list that is not paged, and why it stays small: bounded by its parent or by what an admin keeps.
+BOUNDED_LISTS = {
+    "/api/v1/roles": "the role catalog",
+    "/api/v1/access-reviews": "the newest 100 reviews; one opens a quarter or so",
+    "/api/v1/erp/trial-balances": "one entity's uploads for one period",
+    "/api/v1/journals/{journal_id}/attachments": "one journal's",
+    "/api/v1/journals/{journal_id}/history": "one journal's",
+    "/api/v1/people": "the ids asked for, or the first matches of a search",
+    "/api/v1/recurring-schedule": "one entity's recurring journals, as an administrator configured them",
+    "/api/v1/posting/tie-out": "one entity's posting totals, by period",
+    "/api/v1/gl/erp-tie-out": "one entity's accounts in one period",
+    "/api/v1/supporting/runs/{run_id}": "one run's balances",
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}": "one reconciliation's items",
+}
+CONFIG_LISTS = "an administrator's configurations, or one configuration's versions"
+
+
+def _lists(schema: dict[str, Any], components: dict[str, Any]) -> bool:
+    """Whether a response schema is a list: an object whose ``items`` is an array."""
+    if "$ref" in schema:
+        schema = components[str(schema["$ref"]).rsplit("/", 1)[1]]
+    return schema.get("properties", {}).get("items", {}).get("type") == "array"
+
+
+def test_every_list_is_paged_or_bounded_by_its_parent() -> None:
+    """Stage 12a: a list that grows with people or time takes a ``cursor`` and gives a ``next_cursor``; any other
+    list says here why it stays small."""
+    components = create_app().openapi()["components"]["schemas"]
+    unpaged = []
+    for method, path, op in operations():
+        schema = op.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema")
+        if method != "GET" or schema is None or not _lists(schema, components):
+            continue
+        params = {p["name"] for p in op.get("parameters", []) if p.get("in") == "query"}
+        model = components[str(schema["$ref"]).rsplit("/", 1)[1]] if "$ref" in schema else schema
+        fields = model.get("properties", {})
+        paged = ("cursor" in params and "next_cursor" in fields) or ("after" in params and "next_after" in fields)
+        if not paged and path not in BOUNDED_LISTS and model.get("title") != "ConfigVersionList":
+            unpaged.append(path)
+    assert unpaged == []
+    assert CONFIG_LISTS  # the configuration lists: bounded by what an administrator keeps

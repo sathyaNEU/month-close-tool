@@ -47,6 +47,7 @@ from close_app.api_models import (
     BatchList,
     History,
     Journal,
+    JournalCount,
     JournalImport,
     JournalImportRecord,
     JournalList,
@@ -201,40 +202,97 @@ def list_journals(
         p.user_id,
         filters | {"source": source, "import_id": str(import_id), "batch_id": str(batch_id), "unbatched": unbatched},
     )
-    sql = "SELECT j.* FROM journals j WHERE j.entity_id = ANY (:e)"
-    params: dict[str, Any] = {"e": entities, "limit": limit + 1}
-    if status is not None:
-        sql, params["s"] = sql + " AND j.status = :s", status
-    if period is not None:
-        sql, params["p"] = sql + " AND j.period = :p", period
-    if mine:
-        sql, params["me"] = sql + " AND j.created_by = :me", p.user_id
-    if source is not None:
-        sql, params["src"] = sql + " AND j.source = :src", source
-    if import_id is not None:
-        sql, params["imp"] = sql + " AND j.import_id = :imp", import_id
-    if batch_id is not None:
-        sql, params["bat"] = sql + " AND j.batch_id = :bat", batch_id
-    if unbatched:
-        sql += " AND j.batch_id IS NULL"
+    where, params = _selected(
+        p, entities, status=status, period=period, mine=mine, source=source, import_id=import_id, batch_id=batch_id,
+        unbatched=unbatched,
+    )  # fmt: skip
+    params["limit"] = limit + 1
     if cursor is not None:
         at = paging.decode(cursor, fp)
         if not (isinstance(at.get("e"), str) and isinstance(at.get("n"), int)):
             raise paging.invalid("it can't be read")  # pragma: no cover - only an edited cursor gets here
-        sql += " AND j.entity_id >= :ce AND (j.entity_id > :ce OR j.number < :cn)"  # a range the index can start at
+        where += " AND j.entity_id >= :ce AND (j.entity_id > :ce OR j.number < :cn)"  # a range the index can start at
         params |= {"ce": at["e"], "cn": at["n"]}
     with _ctx(request).engine.connect() as conn:
         if awaiting == "me":
             if (authority := _awaiting(conn, p, entities)) is None:
                 return {"items": [], "next_cursor": None}
-            sql, params = sql + _AWAITING, params | authority
-        rows = conn.execute(text(sql + " ORDER BY j.entity_id, j.number DESC LIMIT :limit"), params).mappings().all()
+            where, params = where + _AWAITING, params | authority
+        rows = conn.execute(text(_PAGE.format(where=where)), params).mappings().all()
         page = rows[:limit]
         items = [store.as_json(conn, r, detail=False) for r in page]
     next_cursor = None
     if len(rows) > limit:  # so the page is full
         next_cursor = paging.encode({"e": page[-1]["entity_id"], "n": page[-1]["number"]}, fp)
     return {"items": items, "next_cursor": next_cursor}
+
+
+def _selected(
+    p: Principal,
+    entities: list[str],
+    *,
+    status: str | None,
+    period: str | None,
+    mine: bool,
+    source: str | None = None,
+    import_id: UUID | None = None,
+    batch_id: UUID | None = None,
+    unbatched: bool = False,
+) -> tuple[str, dict[str, Any]]:
+    """The journal list's filters as a WHERE clause over ``journals j``, and its parameters."""
+    where, params = "j.entity_id = ANY (:e)", dict[str, Any]({"e": entities})
+    if status is not None:
+        where, params["s"] = where + " AND j.status = :s", status
+    if period is not None:
+        where, params["p"] = where + " AND j.period = :p", period
+    if mine:
+        where, params["me"] = where + " AND j.created_by = :me", p.user_id
+    if source is not None:
+        where, params["src"] = where + " AND j.source = :src", source
+    if import_id is not None:
+        where, params["imp"] = where + " AND j.import_id = :imp", import_id
+    if batch_id is not None:
+        where, params["bat"] = where + " AND j.batch_id = :bat", batch_id
+    if unbatched:
+        where += " AND j.batch_id IS NULL"
+    return where, params
+
+
+COUNT_CAP: Final = 10_000
+# The WHERE clause is built from these fixed fragments only (_selected, the cursor's, _AWAITING); values are bound.
+_PAGE: Final = "SELECT j.* FROM journals j WHERE {where} ORDER BY j.entity_id, j.number DESC LIMIT :limit"
+_COUNT: Final = "SELECT count(*) FROM (SELECT 1 FROM journals j WHERE {where} LIMIT :cap) AS selected"
+
+
+@router.get(
+    "/journal-counts",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="count_journals",
+    responses=described(JournalCount),
+)
+def count_journals(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: EntityFilter = None,
+    status: Annotated[str | None, Query(pattern=r"^[a-z_]{1,20}$")] = None,
+    period: Annotated[str | None, Query(pattern=r"^\d{4}-\d{2}$")] = None,
+    mine: Annotated[bool, Query(description="Only journals the caller prepared.")] = False,
+    awaiting: Annotated[
+        Literal["me"] | None, Query(description="Only journals waiting at a level the caller may approve now.")
+    ] = None,
+) -> dict[str, Any]:
+    """How many journals the list's filters select, counted up to COUNT_CAP (Stage 12a): Home's tiles count without
+    loading the journals."""
+    entities = readable_entities(p, Action.JOURNAL_READ, entity_id)
+    where, params = _selected(p, entities, status=status, period=period, mine=mine)
+    with _ctx(request).engine.connect() as conn:
+        if awaiting == "me":
+            if (authority := _awaiting(conn, p, entities)) is None:
+                return {"count": 0, "capped": False}
+            where, params = where + _AWAITING, params | authority
+        found = int(conn.execute(text(_COUNT.format(where=where)), params | {"cap": COUNT_CAP}).scalar_one())
+    return {"count": found, "capped": found >= COUNT_CAP}
 
 
 _AWAITING: Final = (

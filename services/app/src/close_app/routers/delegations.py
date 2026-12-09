@@ -10,14 +10,14 @@ POST /notifications/{id}:read              mark one read
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
-from close_app import audit, idempotency
+from close_app import audit, idempotency, paging
 from close_app.api_models import Delegation, DelegationList, NotificationList, described
 from close_app.authz import GLOBAL, Action, access, holds
 from close_app.context import AppContext
@@ -46,9 +46,19 @@ def _ctx(request: Request) -> AppContext:
 @router.get(
     "/delegations", openapi_extra=access("authenticated"), name="list_delegations", responses=described(DelegationList)
 )
-def list_delegations(request: Request, p: Caller) -> dict[str, Any]:
+def list_delegations(
+    request: Request,
+    p: Caller,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """The caller's delegations, given or received, newest first, a page at a time (Stage 12a)."""
+    fp = paging.fingerprint(p.user_id, {"list": "delegations"})
+    at = paging.position(cursor, fp, t=str, i=str)
     with _ctx(request).engine.connect() as conn:
-        return {"items": delegations.mine(conn, p.user_id)}
+        rows = delegations.mine(conn, p.user_id, limit=limit + 1, after=None if at is None else (at["t"], at["i"]))
+    shown, next_cursor = paging.page(rows, limit, fp, lambda r: {"t": r["created_at"], "i": r["delegation_id"]})
+    return {"items": shown, "next_cursor": next_cursor}
 
 
 @router.post(
@@ -116,16 +126,35 @@ def _note(row: Any) -> dict[str, Any]:
     name="list_notifications",
     responses=described(NotificationList),
 )
-def list_notifications(request: Request, p: Caller) -> dict[str, Any]:
+def list_notifications(
+    request: Request,
+    p: Caller,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """The caller's notifications, unread first, newest first, a page at a time (Stage 12a)."""
+    fp = paging.fingerprint(p.user_id, {"list": "notifications"})
+    at = paging.position(cursor, fp, r=bool, t=str, i=str)
+    sql, params = "SELECT * FROM notifications WHERE user_id = :u", {"u": p.user_id, "n": limit + 1}
+    if at is not None:
+        sql += _AFTER_NOTE
+        params |= {"cr": at["r"], "ct": at["t"], "ci": at["i"]}
     with _ctx(request).engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT * FROM notifications WHERE user_id = :u "
-                "ORDER BY read_at IS NOT NULL, created_at DESC, notification_id LIMIT 200"
-            ),
-            {"u": p.user_id},
-        ).mappings()
-        return {"items": [_note(r) for r in rows]}
+        rows = conn.execute(text(sql + _INBOX_ORDER), params).mappings().all()
+    shown, next_cursor = paging.page(
+        rows,
+        limit,
+        fp,
+        lambda r: {"r": r["read_at"] is not None, "t": r["created_at"].isoformat(), "i": str(r["notification_id"])},
+    )
+    return {"items": [_note(r) for r in shown], "next_cursor": next_cursor}
+
+
+_INBOX_ORDER: Final = " ORDER BY read_at IS NOT NULL, created_at DESC, notification_id LIMIT :n"
+_AFTER_NOTE: Final = (  # after the page's last row, in the inbox's order (the notifications_inbox index's)
+    " AND ((read_at IS NOT NULL) > :cr OR ((read_at IS NOT NULL) = :cr AND (created_at < CAST(:ct AS timestamptz) "
+    "OR (created_at = CAST(:ct AS timestamptz) AND notification_id > CAST(:ci AS uuid)))))"
+)
 
 
 @router.post(

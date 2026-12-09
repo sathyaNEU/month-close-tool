@@ -40,7 +40,7 @@ const PAGE = 50;
 
 export function ReconciliationsPage() {
   const workspace = useWorkspace();
-  const periods = usePeriods();
+  const periods = usePeriods(workspace.entity); // Stage 12a: the chosen entity's periods
   const { entity, period } = useWorkingContext(periods.data?.items ?? []);
   const [status, setStatus] = useState("");
   const [risk, setRisk] = useState("");

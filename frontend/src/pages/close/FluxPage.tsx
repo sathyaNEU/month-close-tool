@@ -26,7 +26,7 @@ import { t } from "../../i18n/i18n";
 
 export function FluxPage() {
   const workspace = useWorkspace();
-  const periods = usePeriods();
+  const periods = usePeriods(workspace.entity); // Stage 12a: the chosen entity's periods
   const { entity, period } = useWorkingContext(periods.data?.items ?? []);
   const flux = useFlux(entity, period);
   const setup = useSetup(entity);
