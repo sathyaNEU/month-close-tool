@@ -22,7 +22,7 @@ import {
   SkipToContent,
   Theme,
 } from "@carbon/react";
-import { Box, Calendar, Catalog, Home, TaskApproved, UserAvatar } from "@carbon/icons-react";
+import { Box, Calendar, Catalog, Home, Repeat, TaskApproved, UserAvatar } from "@carbon/icons-react";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 
@@ -115,6 +115,11 @@ function Frame() {
                   {reads && (
                     <NavItem to="/batches" icon={Box}>
                       {t("nav.batches")}
+                    </NavItem>
+                  )}
+                  {reads && (
+                    <NavItem to="/recurring" icon={Repeat}>
+                      {t("nav.recurring")}
                     </NavItem>
                   )}
                   {reads && (

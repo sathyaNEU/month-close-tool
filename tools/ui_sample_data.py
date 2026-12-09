@@ -3,8 +3,9 @@
     uv run python tools/ui_sample_data.py [--base http://127.0.0.1:8088]
 
 Through devproxy, as the dev users: activates the SAMPLE chart, entities, approval matrix, three journal templates,
-close checklist and flux rules if they aren't active, opens 2026-09, 2026-11 and 2026-12 for US01, generates
-September's close checklist (Stage 9b), and adds journals in every state the UI shows:
+close checklist and flux rules if they aren't active, and a recurring journal from November (Stage 9b); opens
+2026-09, 2026-11 and 2026-12 for US01, generates September's close checklist (Stage 9b), and adds journals in every
+state the UI shows:
 drafts, one sent back with a reason, journals waiting at level 1 (dave's inbox) and level 2 (erin's), approved
 ones and a cancelled one. alice prepares, dave approves level 1, erin level 2.
 
@@ -77,6 +78,25 @@ def _configs(author: User, approver: User) -> None:
         print(f"activated {resource} {v['config_id']}")
 
 
+RECURRING = "sample_reserve_top_up"  # Stage 9b: US01's monthly reserve top-up, from November, not auto-approved
+
+
+def _recurring(author: User, approver: User) -> None:
+    """A recurring journal for the UI to show, from November (the browser tests use no other period's journals
+    then), made as a draft for alice to submit, not approved without review."""
+    if any(
+        i["status"] == "active" and i["config_id"] == RECURRING
+        for i in author.get("/api/v1/recurring-journals")["items"]
+    ):
+        return
+    body = _sample(f"recurring-journals-{RECURRING}")
+    body["spec"] = body["spec"] | {"first_period": "2026-11", "auto_approve": False}
+    v = author.post("/api/v1/recurring-journals", body)
+    for verb, who in (("submit", author), ("approve", approver), ("activate", approver)):
+        v = who.post(f"/api/v1/recurring-journals/{v['config_id']}/versions/{v['version']}:{verb}", etag=v["etag"])
+    print(f"activated recurring-journals {v['config_id']}")
+
+
 def _periods(controller: User) -> None:
     for period in (CHECKLIST_PERIOD, *PERIODS):
         r = controller.http.get(f"/api/v1/periods/US01/{period}")
@@ -114,6 +134,7 @@ def main() -> int:
     args = parser.parse_args()
     alice, dave, erin = (User(args.base, n) for n in ("alice", "dave", "erin"))
     _configs(alice, dave)
+    _recurring(alice, dave)
     _periods(dave)
     _checklist(dave)
     latest = alice.get(f"/api/v1/journals?entity_id=US01&period={PERIODS[-1]}")["items"]

@@ -49,3 +49,6 @@ export type ErpTieOut = Schemas["ErpTieOut"];
 export type ErpTieOutLine = Schemas["ErpTieOutLine"];
 export type PostingTieOut = Schemas["PostingTieOut"];
 export type PostingTieOutLine = Schemas["PostingTieOutLine"];
+// Stage 9b: recurring journals.
+export type RecurringSchedule = Schemas["RecurringSchedule"];
+export type RecurringItem = Schemas["RecurringItem"];

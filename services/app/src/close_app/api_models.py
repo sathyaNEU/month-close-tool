@@ -503,6 +503,41 @@ class LedgerLines(_Described):
     version: int
 
 
+# ---------------------------------------------------------------------------------------------- recurring journals (9b)
+
+
+class RecurringMade(_Described):
+    period: str
+    journal_id: str
+    number: int
+    status: JournalStatus
+
+
+class RecurringItem(_Described):
+    """An active recurring journal: its schedule, one journal's amount, and what it made."""
+
+    recurring_id: str
+    description: str
+    template_id: str
+    frequency: Literal["monthly", "quarterly"]
+    day: int
+    first_period: str
+    last_period: str | None
+    preparer: str
+    auto_approve: bool
+    currency: str  # the journal's currency: the entity's functional currency when the definition names none
+    amount_minor: int  # one journal's debits (as much as its credits)
+    line_count: int
+    next_due: str | None  # the next period due and not made whose day is still to come
+    missed: list[str]  # periods due by now with no journal: skipped, and its preparer was told why
+    journals: list[RecurringMade]  # the latest twelve
+
+
+class RecurringSchedule(_Described):
+    entity_id: str
+    items: list[RecurringItem]
+
+
 # ---------------------------------------------------------------------------------------------- tie-outs (Stage 9b)
 
 

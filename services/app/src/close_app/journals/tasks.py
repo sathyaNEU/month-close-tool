@@ -97,7 +97,8 @@ def _months(first: str, last: str) -> list[str]:
     return out
 
 
-def _due(recurring: RecurringJournal, at: datetime) -> list[str]:
+def due_periods(recurring: RecurringJournal, at: datetime) -> list[str]:
+    """The periods whose journal is due by ``at``: due by the schedule, and on or after its day."""
     last = store.period_of(at.date())
     if recurring.last_period is not None:
         last = min(last, recurring.last_period)
@@ -193,7 +194,7 @@ def run_recurring(engine: Engine, *, as_of: datetime | None = None, rates: RateL
         recurring = workflow_configs.context(tx, ("active",)).recurring
     created = 0
     for _, r in sorted(recurring.items()):
-        for period in _due(r, at):
+        for period in due_periods(r, at):
             created += _one_recurring(engine, r, period, rates)
     return created
 

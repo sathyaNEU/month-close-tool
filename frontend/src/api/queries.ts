@@ -376,3 +376,9 @@ export const usePostingTieOut = (entityId: string) =>
     queryKey: ["posting-tie-out", entityId],
     queryFn: ({ signal }) => api.postingTieOut(entityId, signal),
   });
+
+export const useRecurringSchedule = (entityId: string) =>
+  useQuery({
+    queryKey: ["recurring-schedule", entityId],
+    queryFn: ({ signal }) => api.recurringSchedule(entityId, signal),
+  });

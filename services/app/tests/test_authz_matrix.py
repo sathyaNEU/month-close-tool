@@ -162,11 +162,13 @@ QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need 
     "/api/v1/gl/erp-tie-out": "entity_id=US01&period=2026-09",
     "/api/v1/erp/trial-balances": "entity_id=US01&period=2026-09",
     "/api/v1/journal-setup": "entity_id=US01",  # Stage 9a
+    "/api/v1/recurring-schedule": "entity_id=US01",  # Stage 9b
     "/api/v1/people": "ids=1001",
 }
 JOURNAL_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", J, in_us01(READERS), None),
     ("GET", "/api/v1/journal-setup", in_us01(READERS), None),  # Stage 9a: what an editor needs
+    ("GET", "/api/v1/recurring-schedule", in_us01(READERS), None),  # Stage 9b: the recurring journals' schedule
     ("POST", J, in_us01(PREPARERS), "journal"),
     ("GET", JID, in_us01(READERS), None),
     ("PUT", JID, in_us01(PREPARERS), "journal"),

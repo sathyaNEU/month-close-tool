@@ -40,7 +40,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, RowMapping, text
 
-from close_app import idempotency, paging
+from close_app import idempotency, paging, workflow_configs
 from close_app.api_models import (
     AttachmentList,
     Batch,
@@ -51,6 +51,7 @@ from close_app.api_models import (
     JournalImportRecord,
     JournalList,
     JournalSetup,
+    RecurringSchedule,
     described,
 )
 from close_app.authz import APPROVE_LEVEL, Action, access, holds
@@ -58,9 +59,10 @@ from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, deny, not_found, require
 from close_app.identity import Principal
-from close_app.journals import attachments, batches, evidence, imports, store, workflow, xlsx
+from close_app.journals import attachments, batches, evidence, imports, store, tasks, workflow, xlsx
 from close_app.journals.setup import active
 from close_app.logs import request_id_var
+from close_contracts.config.journal_workflow import RecurringJournal
 from close_contracts.config.journaling import ENTITY
 from close_contracts.fx import Rate, RateKey
 from close_contracts.journals import JournalDraft
@@ -293,6 +295,76 @@ def journal_setup(request: Request, p: Caller, entity_id: Annotated[str, Query(p
         "dimensions": setup.dimensions.model_dump(mode="json") if setup.dimensions is not None else None,
         "currency_exponents": dict(CURRENCY_EXPONENTS),
     }
+
+
+_MADE: Final = text(
+    "SELECT recurring_id, recurring_period, journal_id, number, status FROM journals "
+    "WHERE entity_id = :e AND recurring_id = ANY (CAST(:ids AS text[])) ORDER BY recurring_id, recurring_period DESC"
+)
+RECENT: Final = 12  # the journals a recurring journal shows, the latest first
+_SCHEDULED: Final = frozenset(
+    {"recurring_id", "description", "template_id", "frequency", "day", "first_period", "last_period", "preparer"}
+    | {"auto_approve"}
+)
+
+
+def _next_due(recurring: RecurringJournal, made: set[str], today: date) -> str | None:
+    """The first period, from this month on, whose journal is due by the schedule, isn't made, and whose day is
+    still to come (a day already past is listed as missed). None after the last period, or beyond three years."""
+    year, month = today.year, today.month
+    for _ in range(36):
+        period = f"{year:04d}-{month:02d}"
+        if recurring.last_period is not None and period > recurring.last_period:
+            return None
+        if recurring.due(period) and period not in made and date(year, month, recurring.day) > today:
+            return period
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return None
+
+
+@router.get(
+    "/recurring-schedule",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="recurring_schedule",
+    responses=described(RecurringSchedule),
+)
+def recurring_schedule(request: Request, p: Caller, entity_id: Annotated[str, Query(pattern=ENTITY)]) -> dict[str, Any]:
+    """The entity's active recurring journals (Stage 9b): each one's schedule and amount, its next due period, the
+    periods already due with no journal (skipped: its preparer was told why), and its latest journals."""
+    require(p, Action.JOURNAL_READ, [entity_id], target=f"entity:{entity_id}")
+    with _ctx(request).engine.connect() as conn:
+        at = workflow.now(conn)
+        functional = active(conn).entity(entity_id).functional_currency
+        found = [r for _, r in sorted(workflow_configs.context(conn, ("active",)).recurring.items())]
+        mine = [r for r in found if r.entity_id == entity_id]
+        rows = conn.execute(_MADE, {"e": entity_id, "ids": [r.recurring_id for r in mine]}).mappings().all()
+    made: dict[str, list[RowMapping]] = {}
+    for row in rows:
+        made.setdefault(str(row["recurring_id"]), []).append(row)
+    items = []
+    for r in mine:
+        journals = made.get(r.recurring_id, [])
+        periods = {str(j["recurring_period"]) for j in journals}
+        items.append(
+            r.model_dump(mode="json", include=set(_SCHEDULED))
+            | {
+                "currency": r.currency or functional,
+                "amount_minor": sum(ln.amount_minor for ln in r.lines if ln.side == "DR"),
+                "line_count": len(r.lines),
+                "next_due": _next_due(r, periods, at.date()),
+                "missed": [q for q in tasks.due_periods(r, at) if q not in periods],
+                "journals": [
+                    {
+                        "period": str(j["recurring_period"]),
+                        "journal_id": str(j["journal_id"]),
+                        "number": int(j["number"]),
+                        "status": str(j["status"]),
+                    }
+                    for j in journals[:RECENT]
+                ],
+            }
+        )
+    return {"entity_id": entity_id, "items": items}
 
 
 @router.post(

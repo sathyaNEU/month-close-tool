@@ -542,3 +542,47 @@
     @include type-style("productive-heading-02");
   }
 }
+
+// Stage 9b: recurring journals.
+.recurring-list {
+  display: grid;
+  gap: $spacing-05;
+  max-width: 60rem;
+  list-style: none;
+}
+
+.recurring {
+  > * + * {
+    margin-top: $spacing-04;
+  }
+
+  &__title {
+    @include type-style("productive-heading-03");
+  }
+
+  &__made {
+    @include type-style("productive-heading-02");
+  }
+
+  &__journals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-03 $spacing-06;
+    list-style: none;
+
+    li {
+      display: flex;
+      gap: $spacing-03;
+      align-items: center;
+    }
+
+    a {
+      display: inline-block;
+      padding-block: $spacing-02;
+    }
+  }
+
+  &__period {
+    color: $text-secondary;
+  }
+}

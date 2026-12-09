@@ -24,6 +24,7 @@ import type {
   Period,
   Person,
   PostingTieOut,
+  RecurringSchedule,
   RollForward,
   WhoAmI,
 } from "./types";
@@ -123,6 +124,8 @@ export const api = {
     data(request<{ items: ErpExtract[] }>("/api/v1/erp/trial-balances", { query: { entity_id: entityId, period }, signal })),
   postingTieOut: (entityId: string, signal?: AbortSignal) =>
     data(request<PostingTieOut>("/api/v1/posting/tie-out", { query: { entity_id: entityId }, signal })),
+  recurringSchedule: (entityId: string, signal?: AbortSignal) =>
+    data(request<RecurringSchedule>("/api/v1/recurring-schedule", { query: { entity_id: entityId }, signal })),
   journalImport: (id: string, signal?: AbortSignal) =>
     data(request<JournalImportRecord>(`/api/v1/journal-imports/${id}`, { signal })),
 

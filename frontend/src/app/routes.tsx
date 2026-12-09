@@ -42,6 +42,10 @@ export const routes: RouteObject[] = [
             lazy: async () => ({ Component: (await import("../pages/journals/JournalEditor")).EditJournal }),
           },
           {
+            path: "recurring",
+            lazy: async () => ({ Component: (await import("../pages/journals/RecurringPage")).RecurringPage }),
+          },
+          {
             path: "batches",
             lazy: async () => ({ Component: (await import("../pages/batches/BatchesPage")).BatchesPage }),
           },

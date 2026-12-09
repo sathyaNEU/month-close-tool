@@ -4746,6 +4746,175 @@
         "title": "ReassignBody",
         "type": "object"
       },
+      "RecurringItem": {
+        "additionalProperties": false,
+        "description": "An active recurring journal: its schedule, one journal's amount, and what it made.",
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "auto_approve": {
+            "title": "Auto Approve",
+            "type": "boolean"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "day": {
+            "title": "Day",
+            "type": "integer"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "first_period": {
+            "title": "First Period",
+            "type": "string"
+          },
+          "frequency": {
+            "enum": [
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Frequency",
+            "type": "string"
+          },
+          "journals": {
+            "items": {
+              "$ref": "#/components/schemas/RecurringMade"
+            },
+            "title": "Journals",
+            "type": "array"
+          },
+          "last_period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Period"
+          },
+          "line_count": {
+            "title": "Line Count",
+            "type": "integer"
+          },
+          "missed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missed",
+            "type": "array"
+          },
+          "next_due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due"
+          },
+          "preparer": {
+            "title": "Preparer",
+            "type": "string"
+          },
+          "recurring_id": {
+            "title": "Recurring Id",
+            "type": "string"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recurring_id",
+          "description",
+          "template_id",
+          "frequency",
+          "day",
+          "first_period",
+          "last_period",
+          "preparer",
+          "auto_approve",
+          "currency",
+          "amount_minor",
+          "line_count",
+          "next_due",
+          "missed",
+          "journals"
+        ],
+        "title": "RecurringItem",
+        "type": "object"
+      },
+      "RecurringMade": {
+        "additionalProperties": false,
+        "properties": {
+          "journal_id": {
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "pending_approval",
+              "approved",
+              "posting",
+              "posted",
+              "erp_confirmed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "journal_id",
+          "number",
+          "status"
+        ],
+        "title": "RecurringMade",
+        "type": "object"
+      },
+      "RecurringSchedule": {
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecurringItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entity_id",
+          "items"
+        ],
+        "title": "RecurringSchedule",
+        "type": "object"
+      },
       "Role": {
         "enum": [
           "platform_admin",
@@ -21278,6 +21447,50 @@
         },
         "summary": "Submit Recurring Journal",
         "x-close-access": "config.author"
+      }
+    },
+    "/api/v1/recurring-schedule": {
+      "get": {
+        "description": "The entity's active recurring journals (Stage 9b): each one's schedule and amount, its next due period, the\nperiods already due with no journal (skipped: its preparer was told why), and its latest journals.",
+        "operationId": "recurring_schedule_api_v1_recurring_schedule_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{2,16}$",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecurringSchedule",
+                  "title": "Response Recurring Schedule Api V1 Recurring Schedule Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recurring Schedule",
+        "x-close-access": "journal.read"
       }
     },
     "/api/v1/role-assignments": {
