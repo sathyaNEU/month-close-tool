@@ -3261,24 +3261,29 @@ _10C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
 ]
 
 
+def _10c_steps(stage: str) -> list[tuple[str, list[str], int]]:
+    """Every 10b step and the read path's workspace check, with the JUnit reports under ``stage``: a later gate that
+    runs them reads its own."""
+    workspace = [
+        "env", "CLOSE_WORKSPACE_CHECK=1", *RUN, "pytest", "libs/platform/tests/test_workspace_read_path.py", "-q",
+        "-p", "no:cacheprovider", f"--junitxml={_junit_path('workspace', stage)}",
+    ]  # fmt: skip
+    return [
+        *_9a_steps(stage),
+        (_DEV_ENGINE, [*RUN, "python", "tools/databricks_dev.py", "verify-engine"], 0),
+        (_DEV_READ_PATH, workspace, 0),
+    ]
+
+
 def _gate_10c() -> Gate:
     regression = [
         (name if name.startswith("Regression (") else f"Regression (10b): {name}", check)
         for name, check in GATES["10b"].criteria
     ]
-    workspace = [
-        "env", "CLOSE_WORKSPACE_CHECK=1", *RUN, "pytest", "libs/platform/tests/test_workspace_read_path.py", "-q",
-        "-p", "no:cacheprovider", f"--junitxml={_junit_path('workspace', '10c')}",
-    ]  # fmt: skip
-    steps = [
-        *_9a_steps("10c"),
-        (_DEV_ENGINE, [*RUN, "python", "tools/databricks_dev.py", "verify-engine"], 0),
-        (_DEV_READ_PATH, workspace, 0),
-    ]
     return Gate(
         number="10c",
         title="Stage 10c: the read path on a SQL warehouse (the dev workspace)",
-        steps=steps,
+        steps=_10c_steps("10c"),
         criteria=[*_10C_CRITERIA, *regression],
     )
 
@@ -3351,7 +3356,7 @@ def _gate_10d() -> Gate:
     return Gate(
         number="10d",
         title="Stage 10d: one installer for any workspace (a clean install on the dev workspace)",
-        steps=[*GATES["10c"].steps, (_DEV_INSTALL, install, 0)],
+        steps=[*_10c_steps("10d"), (_DEV_INSTALL, install, 0)],  # its JUnit reports under its own name
         criteria=[*_10D_CRITERIA, *regression],
     )
 

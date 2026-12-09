@@ -44,6 +44,7 @@ The gate's report, [stage-10d-report.md](stage-10d-report.md), is the record onc
 5. **A deleted Lakebase project keeps its name until it is purged,** which would stop the next install of the same name. `remove` purges it.
 6. **The jobs' principal is the account's.** Deleting it through the workspace's API takes it out of the workspace; the identity stays until an account admin deletes it, and a later install reuses it. `remove` says so, and the clean-install check accepts it.
 7. **The SDK's duration type.** The project's suspend timeout is a protobuf `Duration`, not a string.
+8. **Gate 10d read no test reports.** It reused gate 10c's steps, which write their JUnit reports under 10c's name, while a gate's criteria read their own. Every criterion judged by a test report would have failed, here and in the shared run. The shared run caught it in its first 21 minutes and was started again. Gate 10d now builds 10c's steps under its own name, and a tools test holds every gate's steps to the reports its criteria read.
 
 ## Needs your decision
 

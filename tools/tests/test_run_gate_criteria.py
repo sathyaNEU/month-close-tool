@@ -40,3 +40,15 @@ def test_no_criterion_names_its_tests_by_a_file_path() -> None:
     ]
     assert len(patterns) > 100  # the scan finds the criteria's patterns
     assert [p for p in patterns if ".py" in p or "/" in p] == []
+
+
+def test_every_gates_steps_write_their_junit_reports_where_its_criteria_read_them() -> None:
+    """A criterion reads ``.local/gate/stage-<the running gate>/junit-*.xml``. Gate 10d first reused 10c's steps, which
+    write under ``stage-10c``, so none of its criteria would have found a report; the shared run caught it."""
+    import re
+
+    from tools.run_gate import GATES
+
+    for number, gate in GATES.items():
+        stages = {m for _, argv, _ in gate.steps for a in argv for m in re.findall(r"/stage-([0-9a-z]+)/junit-", a)}
+        assert stages <= {number}, (number, sorted(stages))
