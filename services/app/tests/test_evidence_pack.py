@@ -62,6 +62,10 @@ def test_the_pack_holds_the_period_of_its_entity_and_its_manifest_checks_every_f
     events = rows(r.content, "audit_events.csv")
     assert events
     assert all("US01" in e["entity_ids"] for e in events)
+    changes = {(c["kind"], c["config_id"]): c for c in rows(r.content, "config_changes.csv")}
+    chart = changes[("chart_of_accounts", "sample_chart")]  # activated today, inside the pack's window
+    assert (chart["activated_by"], chart["status"]) == ("seed-approver", "active")
+    assert "spec" not in chart  # the change log names a specification by its SHA-256
     access = rows(r.content, "access.csv")
     assert {(a["user_id"], a["scope"]) for a in access} >= {(PREPARER, "US01"), (CONTROLLER, "US01")}
     assert all(a["scope"] in {"US01", "GLOBAL"} for a in access)  # nobody's access to EU01

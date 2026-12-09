@@ -11,6 +11,9 @@
   day to the pack's generation, with its grant and revoke times.
 - **The audit events** naming the entity, from the period's first day to the pack's generation (the close of a
   period happens after it ends), with their sequence numbers and hashes.
+- **The change log:** every configuration version activated or retired in that window, global or the entity's, with
+  its author, submitter, approver and activator (the specifications themselves by their SHA-256).
+- **Access reviews** that covered the entity or global roles in that window, with every decision on their items.
 
 Generating a pack is itself audited (``evidence.pack``), with the ZIP's SHA-256, in a transaction of its own after
 the read: the pack's manifest shows the chain's head as it read it, before its own event.
@@ -83,6 +86,25 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
         "access.csv",
         "SELECT * FROM role_assignments WHERE scope IN (:e, 'GLOBAL') AND granted_at <= :until "
         "AND (revoked_at IS NULL OR revoked_at >= :since) ORDER BY scope, user_id, role, granted_at",
+    ),
+    (  # the change log: configuration versions activated or retired in the window, globally or for the entity
+        "config_changes.csv",
+        "SELECT kind, config_id, version, status, effective_from, effective_to, content_hash, entity_ids, authors, "
+        "created_by, created_at, submitted_by, submitted_at, approved_by, approved_at, activated_by, activated_at, "
+        "retired_by, retired_at FROM config_versions WHERE (cardinality(entity_ids) = 0 OR :e = ANY (entity_ids)) "
+        "AND ((activated_at >= :since AND activated_at <= :until) OR (retired_at >= :since AND retired_at <= :until)) "
+        "ORDER BY coalesce(activated_at, retired_at), kind, config_id, version",
+    ),
+    (  # the access reviews open at any time in the window that covered the entity or global roles
+        "access_reviews.csv",
+        "SELECT * FROM access_reviews WHERE (:e = ANY (scopes) OR 'GLOBAL' = ANY (scopes)) AND opened_at <= :until "
+        "AND (closed_at IS NULL OR closed_at >= :since) ORDER BY opened_at",
+    ),
+    (
+        "access_review_items.csv",
+        "SELECT i.* FROM access_review_items i JOIN access_reviews r USING (review_id) "
+        "WHERE i.scope IN (:e, 'GLOBAL') AND r.opened_at <= :until AND (r.closed_at IS NULL OR r.closed_at >= :since) "
+        "ORDER BY r.opened_at, i.scope, i.user_id, i.role",
     ),
     (
         "audit_events.csv",
