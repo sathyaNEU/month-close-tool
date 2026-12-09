@@ -3314,7 +3314,9 @@ def _clean_install(r: dict[str, StepResult]) -> tuple[bool, str]:
         "jobs as its service principal": "run as close-test-jobs: True" in out,
         "10a's checks": passed("CLOSE_DEV_VERIFY "),
         "the engine's checks": passed("CLOSE_DEV_ENGINE "),
-        "the read path's checks": any(re.fullmatch(r"5 passed in .*", ln.strip()) for ln in lines),
+        "the read path's checks": any(
+            (m := re.fullmatch(r"(\d+) passed in .*", ln.strip())) and int(m[1]) >= 5 for ln in lines
+        ),
         "removed, nothing left": "removed the app close-test" in out and "still there:" not in out,
     }
     detail = ", ".join(f"{k} {'yes' if v else 'NO'}" for k, v in marks.items())
@@ -3362,6 +3364,164 @@ def _gate_10d() -> Gate:
 
 
 GATES["10d"] = _gate_10d()
+
+
+# ---------------------------------------------------------------- Stage 11a: evidence an auditor can take away
+_WRITER_CHECK = re.compile(r"^CLOSE_WRITER_CHECK (\{.*\})$")
+
+
+def _adr_11a(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0024-compliance-evidence.md"
+    text = adr.read_text(encoding="utf-8") if adr.exists() else ""
+    found = "Status: proposed with Stage 11a" in text and all(
+        part in text for part in ("The evidence pack", "Access reviews", "The change log", "The writer check")
+    )
+    return found, "ADR-0024 records the pack, access reviews, the change log and the writer check" if found else (
+        "ADR-0024 is missing, or lacks one of 11a's decisions"
+    )
+
+
+def _install_writer_check(r: dict[str, StepResult]) -> tuple[bool, str]:
+    """The clean install's writer check, from the counts its workspace check prints (no identity is printed)."""
+    lines = r[_DEV_INSTALL].output.splitlines()
+    found = [json.loads(m[1]) for ln in lines if (m := _WRITER_CHECK.match(ln.strip()))]
+    if not found:
+        return False, "no CLOSE_WRITER_CHECK line from the install's checks"
+    last = found[-1]
+    ok = bool(last["passed"]) and last["tables"] == 14 and last["commits"] > 0
+    ok = ok and not last["exceptions"] and not last["incomplete"]
+    return ok, (
+        f"close-test: {last['tables']} tables, {last['commits']} commits ({last['maintenance']} maintenance), "
+        f"{len(last['exceptions'])} exceptions, {len(last['incomplete'])} incomplete; operations "
+        f"{', '.join(last['operations'])}"
+    )
+
+
+def _browser_tests(*titles: str, project: str = "chromium") -> tuple[bool, str]:
+    """Each of ``titles`` ran in ``project`` and passed first time."""
+    try:
+        data = json.loads(_UI_RESULTS.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return False, f"no Playwright results: {exc}"
+    outcomes: dict[str, str] = {}
+
+    def walk(suite: dict[str, Any]) -> None:
+        for child in suite.get("suites", []):
+            walk(child)
+        for spec in suite.get("specs", []):
+            for test in spec.get("tests", []):
+                if test.get("projectName") == project:
+                    outcomes[str(spec.get("title"))] = str(test.get("status"))
+
+    for suite in data.get("suites", []):
+        walk(suite)
+    missing = [t for t in titles if outcomes.get(t) != "expected"]
+    return not missing, f"{len(titles) - len(missing)}/{len(titles)} passed in {project}" + (
+        f"; not passed: {', '.join(missing)}" if missing else ""
+    )
+
+
+_11A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The evidence pack: one ZIP per entity and period, every file it lists in it with that SHA-256, exactly the "
+        "period's journals, approvals, lines and audit events of its entity and nothing of another, the change log "
+        "and who held access; the same bytes for the same record; its generation audited with its SHA-256; for "
+        "controllers and auditors only",
+        lambda _: _combine(
+            _tests(
+                "app",
+                "test_the_pack_holds_the_period_of_its_entity_and_its_manifest_checks_every_file",
+                "test_only_those_who_may_export_evidence_get_a_pack_and_a_pack_is_the_same_bytes_for_the_same_record",
+                at_least=2,
+            ),
+            _tests("app", "test_authorization_matrix", "test_the_matrix_covers_every_operation", at_least=2),
+        ),
+    ),
+    (
+        "Access reviews: an item for every assignment active in scope, one review open at a time, opened by a platform "
+        "admin; each decided in its scope and never by its own user (the table refuses it too), a revocation with a "
+        "reason; closing waits for every decision and revokes exactly the marked ones, each step audited and "
+        "replayed without a second effect; migration 0013 up, down and up",
+        lambda _: _tests(
+            "app",
+            "test_a_review_lists_every_assignment_in_scope_and_only_an_admin_opens_one_at_a_time",
+            "test_reviewers_decide_their_scope_never_their_own_access_and_a_revocation_needs_a_reason",
+            "test_closing_revokes_exactly_what_was_marked_and_waits_for_every_decision",
+            "test_every_post_replays_byte_identically_without_a_second_effect",
+            "test_up_down_up_is_clean_and_keeps_the_privilege_rules",
+            at_least=5,
+        ),
+    ),
+    (
+        "The writer check finds a commit by anyone but the jobs' identity, and passes a period with none: the verdicts "
+        "and coverage (a history that doesn't reach the window fails), a real local Delta table with a commit made "
+        "outside the engine, the warehouse's statement and the job that committed, the close checklist's "
+        "ledger_writers check and the pack's ledger_writers.csv",
+        lambda _: _combine(
+            _tests("platform", "test_query_writers::", at_least=10),
+            _tests("platform", "test_writers_spark::", at_least=1),
+            _tests(
+                "platform",
+                "test_the_writer_checks_history_is_describe_history_with_the_job_that_committed",
+                "test_a_struct_is_read_only_where_a_caller_names_it_and_only_as_a_json_object",
+                at_least=2,
+            ),
+            _tests("app", "test_ledger_writers::", at_least=4),
+        ),
+    ),
+    (
+        "The engine's tables keep 400 days of history, and every commit the engine makes on them names its run, the "
+        "migrations' own included",
+        lambda _: _tests(
+            "spark",
+            "test_the_engines_tables_keep_their_history_for_400_days",
+            "test_every_commit_the_migrations_make_on_the_engines_tables_names_their_run",
+            at_least=2,
+        ),
+    ),
+    (
+        "On the stack: the close's writer check passes, every commit to the engine's 14 tables naming an engine run, "
+        "read from their Delta history through Spark Connect",
+        lambda _: _tests("e2e", "test_a_period_is_soft_closed_reviewed_and_closed_on_the_stack"),
+    ),
+    (
+        "On the dev workspace: the writer check passes on close-dev's tables against the deploying user, and on a "
+        "clean install's against its jobs' service principal",
+        lambda r: _combine(
+            _tests("workspace", "test_only_the_jobs_identity_wrote_the_engines_tables"), _install_writer_check(r)
+        ),
+    ),
+    (
+        "The UI: the period's evidence pack downloads from the periods page, and an access review is opened, decided "
+        "and seen on the governance pages, in Chromium with axe; every browser test passing",
+        lambda r: _combine(
+            _browser_tests(
+                "the controller downloads a period's evidence pack, one ZIP",
+                "an administrator opens an access review, and US01's controller keeps a colleague's role, never their "
+                "own",
+            ),
+            _browsers(r, {"chromium": 36, "firefox": 12, "webkit": 12}),
+        ),
+    ),
+    ("ADR-0024 records 11a's decisions", _adr_11a),
+]
+
+
+def _gate_11a() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (10d): {name}", check)
+        for name, check in GATES["10d"].criteria
+    ]
+    install = ["bash", "tools/clean_install_check.sh", "test"]
+    return Gate(
+        number="11a",
+        title="Stage 11a: evidence an auditor can take away (the pack, access reviews, the writer check)",
+        steps=[*_10c_steps("11a"), (_DEV_INSTALL, install, 0)],
+        criteria=[*_11A_CRITERIA, *regression],
+    )
+
+
+GATES["11a"] = _gate_11a()
 
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:

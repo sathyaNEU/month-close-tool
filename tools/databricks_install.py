@@ -414,8 +414,8 @@ def verify(w: Any, names: Names) -> int:
         dev.verify(names.app),
         dev.verify_engine(names.app, names.catalog),
         subprocess.run(
-            [sys.executable, "-m", "pytest", "libs/platform/tests/test_workspace_read_path.py", "-q",
-             "-p", "no:cacheprovider"],
+            [sys.executable, "-m", "pytest", "libs/platform/tests/test_workspace_read_path.py", "-q", "-rP",
+             "-p", "no:cacheprovider"],  # -rP: the writer check's counts, for the gate
             cwd=REPO,
             env={**os.environ, "CLOSE_WORKSPACE_CHECK": "1", "CLOSE_CATALOG": names.catalog,
                  "CLOSE_APP_NAME": names.app,

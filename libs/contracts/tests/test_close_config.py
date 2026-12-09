@@ -92,7 +92,8 @@ def test_tasks_come_after_their_dependencies() -> None:
     assert topological(SAMPLE_CHECKLIST.tasks)[-1] == "controller_sign_off"
     us = [t.task_id for t in SAMPLE_CHECKLIST.tasks_for("US01")]
     eu = [t.task_id for t in SAMPLE_CHECKLIST.tasks_for("EU01")]
-    assert (len(us), eu) == (9, ["journals_settled", "suspense_clear", "gl_balanced", "erp_ties", "flux_reviewed"])
+    every_entity = ["journals_settled", "suspense_clear", "gl_balanced", "erp_ties", "flux_reviewed", "ledger_writers"]
+    assert (len(us), eu) == (10, every_entity)  # 11a: the writer check, on every entity's close
 
 
 # ---------------------------------------------------------------------------------------------- due dates
