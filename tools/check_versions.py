@@ -7,6 +7,7 @@ project environment. Exits non-zero on any mismatch.
 from __future__ import annotations
 
 import importlib.metadata as md
+import json
 import os
 import re
 import shutil
@@ -74,7 +75,7 @@ def image_references() -> list[tuple[str, str]]:
         text = compose.read_text(encoding="utf-8")
         refs += [(compose.name, m.group(1)) for m in re.finditer(r"^\s*image:\s*(\S+)", text, re.MULTILINE)]
     makefile = REPO.joinpath("Makefile").read_text(encoding="utf-8")
-    refs += [("Makefile", m.group(1)) for m in re.finditer(r"^[A-Z_]+_IMAGE\s*:=\s*(\S+)", makefile, re.MULTILINE)]
+    refs += [("Makefile", m.group(1)) for m in re.finditer(r"^[A-Z_]+_IMAGE\s*[:?]=\s*(\S+)", makefile, re.MULTILINE)]
     for dockerfile in sorted(REPO.joinpath("deploy", "docker").glob("*/Dockerfile")):
         text = dockerfile.read_text(encoding="utf-8")
         where = str(dockerfile.relative_to(REPO))
@@ -90,6 +91,8 @@ def collect(lock: dict[str, dict[str, object]]) -> list[Row]:
     java_home = _java_home()
     java_out = _run([str(java_home / "bin" / "java"), "-version"]) if java_home else ""
     rows.append(_exact("java (JAVA_HOME)", str(tc["java_major"]), _grab(r'version "(\d+)', java_out)))
+    node = _grab(r"^v(\d+)\.", _run(["node", "--version"]))  # Stage 9a: builds and tests the UI
+    rows.append(_exact("node", str(tc["node_major"]), node))
     docker = _grab(r"^(\d+\.\d+\.\d+)$", _run(["docker", "version", "--format", "{{.Server.Version}}"]))
     rows.append(_at_least("docker server", str(tc["docker_server_min"]), docker))
     rows.append(
@@ -108,6 +111,10 @@ def collect(lock: dict[str, dict[str, object]]) -> list[Row]:
         rows.append(_exact(f"py:{pkg}", str(want), got))
     hadoop_aws = str(lock["jars"]["hadoop_aws"]).rsplit(":", 1)[1]
     rows.append(_exact("hadoop-aws == bundled hadoop", hadoop_aws, _bundled_hadoop()))
+    ui = json.loads(REPO.joinpath("frontend", "package.json").read_text(encoding="utf-8"))
+    playwright = str(ui["devDependencies"]["@playwright/test"])
+    image = str(lock["images"]["playwright"])
+    rows.append(_exact("playwright image = @playwright/test", playwright, _grab(r":v(\d+\.\d+\.\d+)-", image)))
     pinned = {str(v) for v in lock["images"].values()}
     for where, ref in sorted(set(image_references())):
         rows.append((f"image in {where}", "pinned", ref, ref in pinned))

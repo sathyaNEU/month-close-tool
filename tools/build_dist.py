@@ -13,6 +13,9 @@
 
     uv run python tools/build_dist.py app|app-databricks|spark|all
 
+Both app artifacts carry the built UI (Stage 9a): ``frontend/dist`` (``make ui``) is copied into ``close_app/ui_dist``
+before the app's wheel is built, and the wheel is checked to hold it, so a Databricks App needs no Node.js.
+
 Wheels are built with a fixed SOURCE_DATE_EPOCH so unchanged code gives byte-identical files (and
 cached image layers). The app requirements are checked to contain no Spark, data or test packages.
 """
@@ -106,6 +109,34 @@ def merge(*exports: str) -> str:
     return "\n".join(merged[name] for name in sorted(merged)) + "\n"
 
 
+UI_BUILD = REPO / "frontend" / "dist"
+UI_PACKAGED = REPO / "services" / "app" / "src" / "close_app" / "ui_dist"
+
+
+def stage_ui() -> None:
+    """Copy the built UI into the app package, without Vite's own records (.vite), for the wheel to carry."""
+    if not (UI_BUILD / "index.html").is_file():
+        raise SystemExit("frontend/dist has no index.html: build the UI first (make ui)")
+    shutil.rmtree(UI_PACKAGED, ignore_errors=True)
+    shutil.copytree(UI_BUILD, UI_PACKAGED, ignore=shutil.ignore_patterns(".vite"))
+
+
+def check_ui(wheels: Path) -> None:
+    """The app's wheel holds the UI it was built with: every file, byte for byte."""
+    import zipfile
+
+    [wheel] = wheels.glob("close_app-*.whl")
+    with zipfile.ZipFile(wheel) as zf:
+        packed = {
+            n.removeprefix("close_app/ui_dist/"): zf.read(n)
+            for n in zf.namelist()
+            if n.startswith("close_app/ui_dist/")
+        }
+    built = {str(f.relative_to(UI_PACKAGED)): f.read_bytes() for f in UI_PACKAGED.rglob("*") if f.is_file()}
+    if "index.html" not in packed or packed != built:
+        raise SystemExit(f"{wheel.name} doesn't hold the built UI ({len(packed)} of {len(built)} files)")
+
+
 def _manifest(root: Path) -> None:
     files = sorted(p for p in root.rglob("*") if p.is_file() and p.name != "MANIFEST.json")
     manifest = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
@@ -121,7 +152,9 @@ def _fresh(path: Path) -> Path:
 
 def build_app() -> Path:
     out = _fresh(DIST / "app")
+    stage_ui()
     _wheels(out / "wheels", "close-contracts", "close-platform", "close-app")
+    check_ui(out / "wheels")
     reqs = _app_requirements()
     out.joinpath("requirements.txt").write_text(merge(reqs))
     shutil.copy2(REPO / "services" / "app" / "app.yaml", out / "app.yaml")
@@ -166,7 +199,9 @@ def databricks_pyproject(requirements: str, wheels: list[Path]) -> str:
 
 def build_app_databricks() -> Path:
     out = _fresh(DIST / "app-databricks")
+    stage_ui()
     _wheels(out / "wheels", "close-contracts", "close-platform", "close-app")
+    check_ui(out / "wheels")
     pyproject = databricks_pyproject(_app_requirements(), sorted((out / "wheels").glob("*.whl")))
     out.joinpath("pyproject.toml").write_text(pyproject)
     out.joinpath(".python-version").write_text("3.12\n")

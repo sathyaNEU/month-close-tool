@@ -33,12 +33,19 @@ KEEP_AWAKE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -
 GITLEAKS_IMAGE := ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 TRIVY_IMAGE ?= aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
 ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+# Stage 9a: the UI. Node runs only to build and test it. npm never runs packages' install scripts (Carbon's include
+# IBM's telemetry), and the browser suite runs in the official Playwright image, on the stack's network, so Chromium,
+# Firefox and WebKit are the same on every machine.
+UI := cd frontend && IBM_TELEMETRY_DISABLED=true
+PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+UI_STACK_URL ?= http://devproxy:8088
+UI_E2E_ARGS ?=
 
 .PHONY: gate-8b gate-8a gate-7c gate-7b gate-7a gate-6-ref gate-4 gate-3-ref gate-2b gate-2a datagen-determinism datagen-stack test-reference help bootstrap secrets check-versions lint format typecheck vectors test-unit test-spark \
         wheel-smoke compose-up compose-down up-pg test-platform test-app test-emulator test-parity security ci \
         app-dist spark-dist images up down down-v smoke test-e2e lint-workflows scan read-benchmark uc-spike gate-0 \
         gate-1a \
-        gate-1b clean
+        gate-1b clean ui-deps ui ui-check ui-test ui-audit ui-e2e
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -114,7 +121,32 @@ test-parity: compose-up ## S2: Delta feature allowlist on the S3-compatible stor
 	  $(RUN) pytest engine/tests/parity -q -m parity -p no:cacheprovider || exit 1; \
 	done
 
-app-dist: ## Build dist/app: the Databricks App deploy artifact (the close-app image installs only this)
+ui-deps: ## Install the UI's packages exactly as locked (frontend/package-lock.json), without install scripts
+	$(UI) npm ci --ignore-scripts --no-audit --no-fund
+
+ui: ui-deps ## Build the UI into frontend/dist and check its size budget (app-dist packages it into the app's wheel)
+	$(UI) npm run build
+	$(UI) npm run budget
+
+ui-check: ui-deps ## The UI's static checks: the OpenAPI snapshot and its types are current, tsc, ESLint
+	$(RUN) python tools/gen_openapi.py --check
+	$(UI) npm run api:types -- --check
+	$(UI) npm run typecheck
+	$(UI) npm run lint
+
+ui-test: ui-deps ## The UI's unit and component tests (Vitest)
+	$(UI) npm test
+
+ui-audit: ui-deps ## npm audit of the UI's locked packages: nothing high or critical
+	$(UI) npm audit --audit-level=high
+
+ui-e2e: ## The browser suite: Playwright and axe in Chromium, Firefox and WebKit, against the stack (make up first)
+	$(RUN) python tools/ui_sample_data.py
+	docker run --rm --init --ipc=host --network close_backend --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
+	  -e CLOSE_UI_URL=$(UI_STACK_URL) -e CI=1 -v "$(CURDIR)/frontend:/work" -w /work $(PLAYWRIGHT_IMAGE) \
+	  npx --no-install playwright test $(UI_E2E_ARGS)
+
+app-dist: ui ## Build dist/app: the Databricks App deploy artifact, with the UI (the close-app image installs only this)
 	$(RUN) python tools/build_dist.py app
 
 spark-dist: ## Build dist/spark: engine + jobs emulator runtime (the close-spark image installs only this)

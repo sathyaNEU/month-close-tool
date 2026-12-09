@@ -180,9 +180,9 @@ function UserMenu() {
       >
         <UserAvatar size={20} />
       </HeaderGlobalAction>
-      <HeaderPanel expanded={open} aria-label={t("user.menu")} className="user-panel">
+      <HeaderPanel expanded={open} className="user-panel">
         {open && (
-          <div className="user-panel__body">
+          <section className="user-panel__body" aria-label={t("user.menu")}>
             <p className="user-panel__name">{t("user.signedInAs", { name: me.display_name })}</p>
             <p className="user-panel__email">{me.email}</p>
             <RadioButtonGroup
@@ -198,7 +198,7 @@ function UserMenu() {
               <RadioButton id="theme-dark" labelText={t("user.theme.dark")} value="dark" />
               <RadioButton id="theme-system" labelText={t("user.theme.system")} value="system" />
             </RadioButtonGroup>
-          </div>
+          </section>
         )}
       </HeaderPanel>
     </>

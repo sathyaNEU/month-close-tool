@@ -1,0 +1,97 @@
+// What the browser tests share: signing in as a dev user, the API for setting things up, axe, and the content
+// security policy's violations.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test";
+
+export type DevUser = "alice" | "bob" | "carol" | "dave" | "erin";
+
+/** Sign the page in as a dev user (devproxy's stand-in for the Apps proxy). */
+export async function signIn(page: Page, user: DevUser): Promise<void> {
+  await page.goto(`/__dev/login/${user}`);
+}
+
+/** The API as a dev user, for setting up what a test needs. */
+export async function apiAs(request: APIRequestContext, user: DevUser): Promise<APIRequestContext> {
+  const response = await request.get(`/__dev/login/${user}`);
+  expect(response.ok()).toBe(true);
+  return request;
+}
+
+let counter = 0;
+export function unique(text: string): string {
+  counter += 1;
+  return `${text} ${Date.now().toString(36)}${counter}`;
+}
+
+interface Created {
+  journal_id: string;
+  etag: string;
+  number: number;
+}
+
+/** A journal made through the API (as alice), returned as the API answers it. */
+export async function journal(
+  request: APIRequestContext,
+  description: string,
+  amountMinor: number,
+  options: { submit?: boolean; date?: string } = {},
+): Promise<Created> {
+  await apiAs(request, "alice");
+  const created = await request.post("/api/v1/journals", {
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    data: {
+      entity_id: "US01",
+      template_id: "sample_standard_journal",
+      accounting_date: options.date ?? "2026-12-15",
+      description,
+      lines: [
+        { account: "6050", side: "DR", amount_minor: amountMinor },
+        { account: "2430", side: "CR", amount_minor: amountMinor },
+      ],
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  let body = (await created.json()) as Created;
+  if (options.submit === true) {
+    const submitted = await request.post(`/api/v1/journals/${body.journal_id}:submit`, {
+      headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": body.etag },
+    });
+    expect(submitted.status(), await submitted.text()).toBe(200);
+    body = (await submitted.json()) as Created;
+  }
+  return body;
+}
+
+/** No serious or critical WCAG 2.2 AA finding on the page as it is now. axe runs in Chromium, on every page a test
+ * visits there: Firefox's content process (Playwright 1.65.2's build, in Docker) segfaults under axe now and then,
+ * and axe's rules read the page's structure, so Firefox and WebKit run the same flows without it. */
+export async function expectAccessible(page: Page): Promise<void> {
+  if (page.context().browser()?.browserType().name() !== "chromium") return;
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  const blocking = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+  expect(
+    blocking.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join("; ")})`),
+  ).toEqual([]);
+}
+
+/** Every page records what the content security policy refused, from the browsers' own console messages; a test
+ * fails on any. (Not through an init script: WebKit reports Playwright's own init-script injection as a violation.) */
+const REFUSED = /Content[- ]Security[- ]Policy|Refused to (apply|load|execute|connect|frame|create)/i;
+
+export const test = base.extend<{ cspViolations: string[] }>({
+  cspViolations: [
+    async ({ page }, use) => {
+      const refused: string[] = [];
+      page.on("console", (message) => {
+        if (REFUSED.test(message.text())) refused.push(message.text());
+      });
+      await use(refused);
+      expect(refused).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+export { expect };

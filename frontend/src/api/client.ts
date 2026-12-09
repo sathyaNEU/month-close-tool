@@ -7,6 +7,7 @@
 //   So is a request that got no answer, when repeating it is safe: a GET, or a POST with its key.
 // - Every request ends after 30 seconds, or when the caller gives up.
 
+import { newId } from "./ids";
 import { parseJson, stringifyJson } from "./json";
 import { ApiError, NETWORK, type Problem } from "./problem";
 
@@ -68,7 +69,7 @@ function problemFrom(response: Response, text: string): Problem {
 /** Send one request to the API and read its answer. */
 export async function request<T>(path: string, call: Call = {}): Promise<Answer<T>> {
   const method = call.method ?? "GET";
-  const key = method === "POST" ? (call.idempotencyKey ?? crypto.randomUUID()) : undefined;
+  const key = method === "POST" ? (call.idempotencyKey ?? newId()) : undefined;
   const headers: Record<string, string> = { Accept: "application/json, application/problem+json" };
   if (call.body !== undefined) headers["Content-Type"] = "application/json";
   if (call.ifMatch !== undefined) headers["If-Match"] = call.ifMatch;

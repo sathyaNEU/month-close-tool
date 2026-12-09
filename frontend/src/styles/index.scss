@@ -282,6 +282,25 @@
   }
 }
 
+.table-scroll {
+  overflow-x: auto;
+
+  .cds--data-table-content {
+    overflow: visible; // this region scrolls, and keyboard users can reach it
+  }
+
+  &:focus {
+    outline: 2px solid $focus;
+    outline-offset: -2px;
+  }
+}
+
+.totals-bar__figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-07;
+}
+
 .totals-bar {
   display: flex;
   flex-wrap: wrap;

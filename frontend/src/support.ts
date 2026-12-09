@@ -26,7 +26,7 @@ const CHECKS: [string, () => boolean][] = [
   ["JSON.rawJSON", writesExactly],
   ["exact decimal formatting", formatsDecimals],
   ["AbortSignal.any", () => typeof AbortSignal.any === "function"],
-  ["crypto.randomUUID", () => typeof crypto.randomUUID === "function"],
+  ["crypto.getRandomValues", () => typeof crypto.getRandomValues === "function"],
 ];
 
 /** The features this browser lacks; empty when it can run the UI. */

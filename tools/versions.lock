@@ -9,6 +9,9 @@ java_major = 21
 # suite on it; the gates were calibrated on 29.4.
 docker_server_min = "28.0.0"
 python = "3.12"
+# Stage 9a: Node builds and tests the UI, and the deployed app doesn't run it. 26 is the active LTS line (since
+# 2026-10-28, supported until 2029-04-30).
+node_major = 26
 
 # The Databricks Runtime we mirror locally (DBR 18 LTS, supported until Jun 2029).
 [databricks_runtime]
@@ -49,3 +52,5 @@ gitleaks = "ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb1
 actionlint = "rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
 trivy = "aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969"
 unitycatalog = "unitycatalog/unitycatalog:v0.6.0@sha256:606349a178d99c3b42d9c9c8cfea72f04efb3cfc350ee89eec45368b96e50086"
+# Stage 9a: the browser suite's Chromium, Firefox and WebKit, at the version of @playwright/test in frontend/.
+playwright = "mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5"

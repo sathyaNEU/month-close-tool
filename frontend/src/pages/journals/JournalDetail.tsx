@@ -87,6 +87,7 @@ function Loaded({ journal }: { journal: Journal }) {
             <h2 id="journal-lines" className="section-title">
               {t("journal.lines")}
             </h2>
+            <div className="table-scroll" role="region" aria-labelledby="journal-lines" tabIndex={0}>
             <Table size="sm" aria-labelledby="journal-lines">
               <TableHead>
                 <TableRow>
@@ -132,6 +133,7 @@ function Loaded({ journal }: { journal: Journal }) {
                 </TableRow>
               </TableBody>
             </Table>
+            </div>
           </section>
           <Attachments journal={journal} />
         </Column>

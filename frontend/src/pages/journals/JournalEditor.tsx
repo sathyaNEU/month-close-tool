@@ -1,6 +1,7 @@
 // A journal's editor (Stage 9a): the template decides its header fields, the accounts it may use and the columns of
 // its lines. Debits and credits are typed in their own columns; the totals show whether it balances.
 
+import { newId } from "../../api/ids";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -28,7 +29,7 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "react-router";
 
 import { api } from "../../api/endpoints";
-import { isApiError } from "../../api/problem";
+import { isApiError, type Issue } from "../../api/problem";
 import { useJournal, useSaveDraft, useSetup } from "../../api/queries";
 import type { Account, Column, Journal, JournalSetup } from "../../api/types";
 import { useWorkspace } from "../../app/workspace";
@@ -53,6 +54,11 @@ import {
 import { journalNumber } from "./shared";
 
 const MATCHES = 100; // accounts listed at once; typing narrows the rest
+
+/** A server issue in people's words where the code is known (its own message counts in minor units). */
+function worded(issue: Issue): Issue {
+  return issue.code === "unbalanced" ? { ...issue, message: t("editor.issue.unbalanced") } : issue;
+}
 
 function today(): string {
   const now = new Date();
@@ -107,8 +113,8 @@ function Editor({ setup, initial, entities, existing }: {
   const [form, setForm] = useState(initial);
   const [shown, setShown] = useState<FieldErrors>({});
   const [other, setOther] = useState<string[]>([]);
-  const [dirty, setDirty] = useState(false);
-  const createKey = useRef(crypto.randomUUID()); // kept until a create succeeds, so a retry never makes two
+  const dirty = useRef(false); // read by the guard below as it is now, not as the last render saw it
+  const createKey = useRef(newId()); // kept until a create succeeds, so a retry never makes two
   const save = useSaveDraft();
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
@@ -122,10 +128,12 @@ function Editor({ setup, initial, entities, existing }: {
   const sums = totals(form.lines, exponent);
   const balanced = sums.debits === sums.credits && sums.debits > 0n;
 
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) => dirty.current && currentLocation.pathname !== nextLocation.pathname,
+  );
 
   const update = (change: (f: FormState) => FormState) => {
-    setDirty(true);
+    dirty.current = true;
     setForm(change);
   };
   const setLine = (index: number, change: (l: LineState) => LineState) => {
@@ -143,12 +151,12 @@ function Editor({ setup, initial, entities, existing }: {
       const saved = await save.mutateAsync(
         existing === undefined ? { draft, key: createKey.current } : { draft, id: existing.journal_id, etag: existing.etag },
       );
-      createKey.current = crypto.randomUUID();
-      setDirty(false);
+      createKey.current = newId();
+      dirty.current = false;
       if (andSubmit) {
         setSubmitting(true);
         try {
-          await api.move(saved.journal_id, "submit", saved.etag, crypto.randomUUID());
+          await api.move(saved.journal_id, "submit", saved.etag, newId());
         } catch (error) {
           setSubmitError(error);
         } finally {
@@ -158,7 +166,7 @@ function Editor({ setup, initial, entities, existing }: {
       void navigate(`/journals/${saved.journal_id}`, { replace: existing === undefined });
     } catch (error) {
       if (isApiError(error) && error.status === 422) {
-        const mapped = issuesToErrors(error.problem.issues, form);
+        const mapped = issuesToErrors(error.problem.issues?.map(worded), form);
         setShown(mapped.fields);
         setOther(mapped.other);
       }
@@ -336,16 +344,16 @@ function Editor({ setup, initial, entities, existing }: {
           >
             {t("editor.addLine")}
           </Button>
-          <dl className="totals-bar" aria-live="polite">
-            <Total label={t("editor.totalDebits")}>{formatAmount(sums.debits, exponent)}</Total>
-            <Total label={t("editor.totalCredits")}>{formatAmount(sums.credits, exponent)}</Total>
-            <Total label={t("editor.difference")}>{formatAmount(sums.debits - sums.credits, exponent)}</Total>
-            <div className="totals-bar__status">
-              <Tag type={balanced ? "green" : "red"} size="sm">
-                {balanced ? t("editor.balanced") : t("editor.unbalanced")}
-              </Tag>
-            </div>
-          </dl>
+          <div className="totals-bar" aria-live="polite">
+            <dl className="totals-bar__figures">
+              <Total label={t("editor.totalDebits")}>{formatAmount(sums.debits, exponent)}</Total>
+              <Total label={t("editor.totalCredits")}>{formatAmount(sums.credits, exponent)}</Total>
+              <Total label={t("editor.difference")}>{formatAmount(sums.debits - sums.credits, exponent)}</Total>
+            </dl>
+            <Tag type={balanced ? "green" : "red"} size="sm">
+              {balanced ? t("editor.balanced") : t("editor.unbalanced")}
+            </Tag>
+          </div>
           {template?.attachment_required_from_minor !== undefined &&
             template.attachment_required_from_minor !== null &&
             sums.debits >= template.attachment_required_from_minor && (

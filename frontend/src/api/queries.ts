@@ -3,6 +3,7 @@
 // The client already retries what is safe to retry, so queries don't retry again. After a change, the journal's
 // cache entry takes the answer and the lists that show it refresh.
 
+import { newId } from "./ids";
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type JournalQuery, type Verb } from "./endpoints";
@@ -121,7 +122,7 @@ export function useMove(journal: Journal) {
   const changed = useJournalChanged();
   return useMutation({
     mutationFn: ({ verb, reason }: { verb: Verb; reason?: string }) =>
-      api.move(journal.journal_id, verb, journal.etag, crypto.randomUUID(), reason),
+      api.move(journal.journal_id, verb, journal.etag, newId(), reason),
     onSuccess: changed,
   });
 }
@@ -129,7 +130,7 @@ export function useMove(journal: Journal) {
 export function useReverse(journal: Journal) {
   const changed = useJournalChanged();
   return useMutation({
-    mutationFn: () => api.reverse(journal.journal_id, crypto.randomUUID()),
+    mutationFn: () => api.reverse(journal.journal_id, newId()),
     onSuccess: changed,
   });
 }
@@ -152,11 +153,11 @@ export function useAttachmentChanges(journalId: string) {
   };
   const attach = useMutation({
     mutationFn: (file: { file_name: string; content_type: string; content_base64: string }) =>
-      api.attach(journalId, file, crypto.randomUUID()),
+      api.attach(journalId, file, newId()),
     onSuccess: refresh,
   });
   const remove = useMutation({
-    mutationFn: (attachmentId: string) => api.removeAttachment(journalId, attachmentId, crypto.randomUUID()),
+    mutationFn: (attachmentId: string) => api.removeAttachment(journalId, attachmentId, newId()),
     onSuccess: refresh,
   });
   return { attach, remove };

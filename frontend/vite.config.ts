@@ -23,6 +23,7 @@ export default defineConfig({
     outDir: "dist",
     assetsDir: "assets",
     sourcemap: false,
+    manifest: true, // scripts/check-budget.mjs reads it
     reportCompressedSize: false,
   },
   test: {

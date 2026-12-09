@@ -214,5 +214,6 @@ export const en = {
   "editor.required": "Required",
   "editor.tooShort": "At least {min} characters",
   "editor.needsLines": "A journal needs at least two lines",
+  "editor.issue.unbalanced": "Debits and credits don't balance. Make their totals equal.",
   "editor.attachmentNeeded": "Journals from {amount} need a supporting document, added after saving.",
 } as const;

@@ -57,7 +57,7 @@ export function JournalList() {
           )
         }
       />
-      <TableContainer>
+      <TableContainer aria-busy={journals.isFetching}>
         <TableToolbar aria-label={t("journals.title")}>
           <TableToolbarContent className="journal-filters">
             <Select
