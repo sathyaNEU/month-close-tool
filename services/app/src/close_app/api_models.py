@@ -243,6 +243,187 @@ class NotificationList(_Described):
     items: list[Notification]
 
 
+# ---------------------------------------------------------------------------------------------- the close (Stage 9b)
+
+
+class CloseTask(_Described):
+    task_id: str
+    position: int
+    name: str
+    instructions: str
+    due_day: int
+    due_on: str
+    depends_on: list[str]
+    preparer: str | None
+    reviewer: str | None
+    check_name: str | None
+    status: Literal["open", "prepared", "done"]
+    prepared_by: str | None
+    prepared_at: str | None
+    note: str | None
+    reviewed_by: str | None
+    reviewed_at: str | None
+    checked_at: str | None
+    evidence: dict[str, Any] | None
+    row_version: int
+    kind: Literal["automatic", "manual"]
+
+
+class CheckedTask(CloseTask):
+    """An automatic task after its check: whether the check passed (its evidence says why)."""
+
+    passed: bool
+
+
+class TaskEvent(_Described):
+    action: Literal["generate", "prepare", "check", "review", "reject", "reopen", "reassign"]
+    actor: str
+    at: str
+    note: str | None
+    detail: dict[str, Any] | None
+
+
+class CloseTaskDetail(CloseTask):
+    history: list[TaskEvent]
+
+
+class Checklist(_Described):
+    entity_id: str
+    period: str
+    checklist_id: str
+    checklist_version: int
+    calendar_code: str | None
+    calendar_version: int | None
+    escalate_after_days: int | None
+    generated_by: str
+    generated_at: str
+    tasks: list[CloseTask]
+    done: int
+    complete: bool
+
+
+class FluxExplanation(_Described):
+    explanation_id: str
+    explanation: str
+    explained_by: str
+    explained_at: str
+    current: bool  # whether it still explains the amounts the server computes now
+
+
+class FluxLine(_Described):
+    account: str
+    account_type: str | None
+    measure: Literal["closing", "activity"]
+    current_minor: int
+    comparison_minor: int
+    change_minor: int
+    percent: str | None  # the change against the comparison, two decimals; None when the comparison is zero
+    needs_explanation: bool
+    explanation: FluxExplanation | None
+
+
+class FluxReview(_Described):
+    review_id: str
+    reviewed_by: str
+    reviewed_at: str
+    flux_hash: str
+    current: bool  # whether it signed off the lines as they are now
+
+
+class FluxRules(_Described):
+    rules_id: str
+    version: int
+
+
+class Flux(_Described):
+    entity_id: str
+    period: str
+    comparison_period: str
+    currency: str
+    rules: FluxRules
+    lines: list[FluxLine]
+    needing_explanation: int
+    explained: int
+    unexplained: list[str]
+    explainers: list[str]
+    flux_hash: str
+    review: FluxReview | None
+
+
+# ---------------------------------------------------------------------------------------------- the ledger (Stage 9b)
+
+
+class AccountBalance(_Described):
+    account: str
+    opening_minor: int
+    debits_minor: int
+    credits_minor: int
+    closing_minor: int
+    lines: int
+
+
+class Balances(_Described):
+    entity_id: str
+    period: str
+    accounts: list[AccountBalance]
+    debits_minor: int
+    credits_minor: int
+    balanced: bool
+
+
+class RollForwardAccount(_Described):
+    account: str
+    opening_minor: int
+    debits_minor: int
+    credits_minor: int
+    closing_minor: int
+
+
+class RollForwardPeriod(_Described):
+    period: str
+    accounts: list[RollForwardAccount]
+
+
+class RollForwardBreak(_Described):
+    account: str
+    period: str
+    closing_minor: int
+    next_opening_minor: int
+
+
+class RollForward(_Described):
+    entity_id: str
+    periods: list[RollForwardPeriod]
+    ties: bool
+    breaks: list[RollForwardBreak]
+
+
+class LedgerLine(_Described):
+    journal_id: str
+    number: int
+    line_no: int
+    period: str
+    account: str
+    side: Literal["DR", "CR"]
+    amount_minor: int
+    currency: str
+    debit_minor: int | None
+    credit_minor: int | None
+    line_description: str | None
+    journal_description: str | None
+    source: str
+    entity_id: str
+    functional_amount_minor: int | None
+    functional_currency: str | None
+    line_kind: str | None
+
+
+class LedgerLines(_Described):
+    lines: list[LedgerLine]
+    next_cursor: str | None
+    version: int
+
+
 JournalSetup.model_rebuild()
 
 

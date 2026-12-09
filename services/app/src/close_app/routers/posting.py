@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, text
 
 from close_app import idempotency
+from close_app.api_models import LedgerLines, described
 from close_app.authz import Action, access, holds
 from close_app.context import AppContext
 from close_app.errors import Problem
@@ -222,7 +223,9 @@ def trial_balance(
     }
 
 
-@router.get("/gl/lines", openapi_extra=access(Action.JOURNAL_READ), name="ledger_lines")
+@router.get(
+    "/gl/lines", openapi_extra=access(Action.JOURNAL_READ), name="ledger_lines", responses=described(LedgerLines)
+)
 def ledger_lines(
     request: Request,
     p: Caller,

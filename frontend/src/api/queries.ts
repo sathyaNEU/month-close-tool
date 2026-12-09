@@ -6,7 +6,7 @@
 import { newId } from "./ids";
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type JournalQuery, type Verb } from "./endpoints";
+import { api, type JournalQuery, type PeriodVerb, type TaskVerb, type Verb } from "./endpoints";
 import type { Journal, JournalDraft, Person } from "./types";
 
 export const queryClient = new QueryClient({
@@ -162,3 +162,114 @@ export function useAttachmentChanges(journalId: string) {
   });
   return { attach, remove };
 }
+
+// ---------------------------------------------------------------------------------------------- the close (9b)
+
+export const closeKeys = {
+  period: (entityId: string, period: string) => ["period", entityId, period] as const,
+  task: (entityId: string, period: string, taskId: string) => ["task", entityId, period, taskId] as const,
+  flux: (entityId: string, period: string) => ["flux", entityId, period] as const,
+  balances: (entityId: string, period: string) => ["balances", entityId, period] as const,
+  rollForward: (entityId: string, from: string, to: string) => ["roll-forward", entityId, from, to] as const,
+  lines: (entityId: string, period: string, account: string, cursor: string) =>
+    ["ledger-lines", entityId, period, account, cursor] as const,
+};
+
+export const usePeriod = (entityId: string | undefined, period: string | undefined) =>
+  useQuery({
+    queryKey: closeKeys.period(entityId ?? "", period ?? ""),
+    queryFn: ({ signal }) => api.period(entityId ?? "", period ?? "", signal),
+    enabled: Boolean(entityId) && Boolean(period),
+  });
+
+export function usePeriodMoves(entityId: string, period: string) {
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: keys.periods });
+    void client.invalidateQueries({ queryKey: closeKeys.period(entityId, period) });
+    void client.invalidateQueries({ queryKey: keys.checklist(entityId, period) });
+  };
+  const move = useMutation({
+    mutationFn: ({ verb, etag, reason }: { verb: PeriodVerb; etag: string; reason?: string }) =>
+      api.movePeriod(entityId, period, verb, etag, newId(), reason),
+    onSuccess: refresh,
+  });
+  const open = useMutation({
+    mutationFn: (next: string) => api.openPeriod(entityId, next, newId()),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.periods });
+    },
+  });
+  return { move, open };
+}
+
+export function useChecklistChanges(entityId: string, period: string) {
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: keys.checklist(entityId, period) });
+    void client.invalidateQueries({ queryKey: ["task", entityId, period] });
+  };
+  const generate = useMutation({
+    mutationFn: () => api.generateChecklist(entityId, period, newId()),
+    onSuccess: refresh,
+  });
+  const move = useMutation({
+    mutationFn: ({ taskId, verb, body }: { taskId: string; verb: TaskVerb; body?: object }) =>
+      api.moveTask(entityId, period, taskId, verb, newId(), body),
+    onSuccess: refresh,
+  });
+  return { generate, move };
+}
+
+export const useTask = (entityId: string, period: string, taskId: string | undefined) =>
+  useQuery({
+    queryKey: closeKeys.task(entityId, period, taskId ?? ""),
+    queryFn: ({ signal }) => api.task(entityId, period, taskId ?? "", signal),
+    enabled: Boolean(taskId),
+  });
+
+export const useFlux = (entityId: string | undefined, period: string | undefined) =>
+  useQuery({
+    queryKey: closeKeys.flux(entityId ?? "", period ?? ""),
+    queryFn: ({ signal }) => api.flux(entityId ?? "", period ?? "", signal),
+    enabled: Boolean(entityId) && Boolean(period),
+  });
+
+export function useFluxChanges(entityId: string, period: string) {
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: closeKeys.flux(entityId, period) });
+  };
+  const explain = useMutation({
+    mutationFn: ({ account, explanation }: { account: string; explanation: string }) =>
+      api.explainFlux(entityId, period, account, explanation, newId()),
+    onSuccess: refresh,
+  });
+  const review = useMutation({ mutationFn: () => api.reviewFlux(entityId, period, newId()), onSuccess: refresh });
+  return { explain, review };
+}
+
+export const useBalances = (entityId: string | undefined, period: string | undefined) =>
+  useQuery({
+    queryKey: closeKeys.balances(entityId ?? "", period ?? ""),
+    queryFn: ({ signal }) => api.balances(entityId ?? "", period ?? "", signal),
+    enabled: Boolean(entityId) && Boolean(period),
+  });
+
+export const useRollForward = (entityId: string | undefined, from: string | undefined, to: string | undefined) =>
+  useQuery({
+    queryKey: closeKeys.rollForward(entityId ?? "", from ?? "", to ?? ""),
+    queryFn: ({ signal }) => api.rollForward(entityId ?? "", from ?? "", to ?? "", signal),
+    enabled: Boolean(entityId) && Boolean(from) && Boolean(to),
+  });
+
+export const useLedgerLines = (entityId: string, period: string, account: string, cursor: string) =>
+  useQuery({
+    queryKey: closeKeys.lines(entityId, period, account, cursor),
+    queryFn: ({ signal }) =>
+      api.ledgerLines(
+        { entity_id: entityId, period, account, ...(cursor === "" ? {} : { cursor }) },
+        signal,
+      ),
+    placeholderData: (previous) => previous,
+  });

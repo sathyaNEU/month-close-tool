@@ -96,6 +96,45 @@
         "title": "Account",
         "type": "object"
       },
+      "AccountBalance": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "closing_minor": {
+            "title": "Closing Minor",
+            "type": "integer"
+          },
+          "credits_minor": {
+            "title": "Credits Minor",
+            "type": "integer"
+          },
+          "debits_minor": {
+            "title": "Debits Minor",
+            "type": "integer"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "opening_minor": {
+            "title": "Opening Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account",
+          "opening_minor",
+          "debits_minor",
+          "credits_minor",
+          "closing_minor",
+          "lines"
+        ],
+        "title": "AccountBalance",
+        "type": "object"
+      },
       "AccountRange": {
         "additionalProperties": false,
         "description": "Codes from ``first`` to ``last`` inclusive, compared as text (give codes of equal length).",
@@ -327,6 +366,48 @@
         "title": "AttachmentList",
         "type": "object"
       },
+      "Balances": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountBalance"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "balanced": {
+            "title": "Balanced",
+            "type": "boolean"
+          },
+          "credits_minor": {
+            "title": "Credits Minor",
+            "type": "integer"
+          },
+          "debits_minor": {
+            "title": "Debits Minor",
+            "type": "integer"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "accounts",
+          "debits_minor",
+          "credits_minor",
+          "balanced"
+        ],
+        "title": "Balances",
+        "type": "object"
+      },
       "BatchBody": {
         "additionalProperties": false,
         "properties": {
@@ -384,6 +465,686 @@
           "fx_rounding_account"
         ],
         "title": "ChartOfAccounts",
+        "type": "object"
+      },
+      "CheckedTask": {
+        "additionalProperties": false,
+        "description": "An automatic task after its check: whether the check passed (its evidence says why).",
+        "properties": {
+          "check_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Name"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "due_day": {
+            "title": "Due Day",
+            "type": "integer"
+          },
+          "due_on": {
+            "title": "Due On",
+            "type": "string"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "automatic",
+              "manual"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "prepared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared By"
+          },
+          "preparer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preparer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "done"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "position",
+          "name",
+          "instructions",
+          "due_day",
+          "due_on",
+          "depends_on",
+          "preparer",
+          "reviewer",
+          "check_name",
+          "status",
+          "prepared_by",
+          "prepared_at",
+          "note",
+          "reviewed_by",
+          "reviewed_at",
+          "checked_at",
+          "evidence",
+          "row_version",
+          "kind",
+          "passed"
+        ],
+        "title": "CheckedTask",
+        "type": "object"
+      },
+      "Checklist": {
+        "additionalProperties": false,
+        "properties": {
+          "calendar_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Code"
+          },
+          "calendar_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Version"
+          },
+          "checklist_id": {
+            "title": "Checklist Id",
+            "type": "string"
+          },
+          "checklist_version": {
+            "title": "Checklist Version",
+            "type": "integer"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "escalate_after_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Escalate After Days"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "generated_by": {
+            "title": "Generated By",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/CloseTask"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "checklist_id",
+          "checklist_version",
+          "calendar_code",
+          "calendar_version",
+          "escalate_after_days",
+          "generated_by",
+          "generated_at",
+          "tasks",
+          "done",
+          "complete"
+        ],
+        "title": "Checklist",
+        "type": "object"
+      },
+      "CloseTask": {
+        "additionalProperties": false,
+        "properties": {
+          "check_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Name"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "due_day": {
+            "title": "Due Day",
+            "type": "integer"
+          },
+          "due_on": {
+            "title": "Due On",
+            "type": "string"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "automatic",
+              "manual"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "prepared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared By"
+          },
+          "preparer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preparer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "done"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "position",
+          "name",
+          "instructions",
+          "due_day",
+          "due_on",
+          "depends_on",
+          "preparer",
+          "reviewer",
+          "check_name",
+          "status",
+          "prepared_by",
+          "prepared_at",
+          "note",
+          "reviewed_by",
+          "reviewed_at",
+          "checked_at",
+          "evidence",
+          "row_version",
+          "kind"
+        ],
+        "title": "CloseTask",
+        "type": "object"
+      },
+      "CloseTaskDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "check_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Name"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "due_day": {
+            "title": "Due Day",
+            "type": "integer"
+          },
+          "due_on": {
+            "title": "Due On",
+            "type": "string"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/TaskEvent"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "automatic",
+              "manual"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "prepared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared By"
+          },
+          "preparer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preparer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "done"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "position",
+          "name",
+          "instructions",
+          "due_day",
+          "due_on",
+          "depends_on",
+          "preparer",
+          "reviewer",
+          "check_name",
+          "status",
+          "prepared_by",
+          "prepared_at",
+          "note",
+          "reviewed_by",
+          "reviewed_at",
+          "checked_at",
+          "evidence",
+          "row_version",
+          "kind",
+          "history"
+        ],
+        "title": "CloseTaskDetail",
         "type": "object"
       },
       "Column": {
@@ -706,6 +1467,254 @@
           "explanation"
         ],
         "title": "ExplainBody",
+        "type": "object"
+      },
+      "Flux": {
+        "additionalProperties": false,
+        "properties": {
+          "comparison_period": {
+            "title": "Comparison Period",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "explained": {
+            "title": "Explained",
+            "type": "integer"
+          },
+          "explainers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Explainers",
+            "type": "array"
+          },
+          "flux_hash": {
+            "title": "Flux Hash",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/FluxLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "needing_explanation": {
+            "title": "Needing Explanation",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FluxReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rules": {
+            "$ref": "#/components/schemas/FluxRules"
+          },
+          "unexplained": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unexplained",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "comparison_period",
+          "currency",
+          "rules",
+          "lines",
+          "needing_explanation",
+          "explained",
+          "unexplained",
+          "explainers",
+          "flux_hash",
+          "review"
+        ],
+        "title": "Flux",
+        "type": "object"
+      },
+      "FluxExplanation": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "explained_at": {
+            "title": "Explained At",
+            "type": "string"
+          },
+          "explained_by": {
+            "title": "Explained By",
+            "type": "string"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "explanation_id": {
+            "title": "Explanation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "explanation_id",
+          "explanation",
+          "explained_by",
+          "explained_at",
+          "current"
+        ],
+        "title": "FluxExplanation",
+        "type": "object"
+      },
+      "FluxLine": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "account_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Type"
+          },
+          "change_minor": {
+            "title": "Change Minor",
+            "type": "integer"
+          },
+          "comparison_minor": {
+            "title": "Comparison Minor",
+            "type": "integer"
+          },
+          "current_minor": {
+            "title": "Current Minor",
+            "type": "integer"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FluxExplanation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "measure": {
+            "enum": [
+              "closing",
+              "activity"
+            ],
+            "title": "Measure",
+            "type": "string"
+          },
+          "needs_explanation": {
+            "title": "Needs Explanation",
+            "type": "boolean"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
+          }
+        },
+        "required": [
+          "account",
+          "account_type",
+          "measure",
+          "current_minor",
+          "comparison_minor",
+          "change_minor",
+          "percent",
+          "needs_explanation",
+          "explanation"
+        ],
+        "title": "FluxLine",
+        "type": "object"
+      },
+      "FluxReview": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "flux_hash": {
+            "title": "Flux Hash",
+            "type": "string"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "reviewed_at": {
+            "title": "Reviewed At",
+            "type": "string"
+          },
+          "reviewed_by": {
+            "title": "Reviewed By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_id",
+          "reviewed_by",
+          "reviewed_at",
+          "flux_hash",
+          "current"
+        ],
+        "title": "FluxReview",
+        "type": "object"
+      },
+      "FluxRules": {
+        "additionalProperties": false,
+        "properties": {
+          "rules_id": {
+            "title": "Rules Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rules_id",
+          "version"
+        ],
+        "title": "FluxRules",
         "type": "object"
       },
       "GrantBody": {
@@ -2269,6 +3278,187 @@
         "title": "JournalTemplate",
         "type": "object"
       },
+      "LedgerLine": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "credit_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Minor"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "debit_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debit Minor"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "functional_amount_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Functional Amount Minor"
+          },
+          "functional_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Functional Currency"
+          },
+          "journal_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Description"
+          },
+          "journal_id": {
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "line_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Description"
+          },
+          "line_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Kind"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "DR",
+              "CR"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "journal_id",
+          "number",
+          "line_no",
+          "period",
+          "account",
+          "side",
+          "amount_minor",
+          "currency",
+          "debit_minor",
+          "credit_minor",
+          "line_description",
+          "journal_description",
+          "source",
+          "entity_id",
+          "functional_amount_minor",
+          "functional_currency",
+          "line_kind"
+        ],
+        "title": "LedgerLine",
+        "type": "object"
+      },
+      "LedgerLines": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lines",
+          "next_cursor",
+          "version"
+        ],
+        "title": "LedgerLines",
+        "type": "object"
+      },
       "MemberBody": {
         "additionalProperties": false,
         "properties": {
@@ -2761,6 +3951,126 @@
         "title": "Role",
         "type": "string"
       },
+      "RollForward": {
+        "additionalProperties": false,
+        "properties": {
+          "breaks": {
+            "items": {
+              "$ref": "#/components/schemas/RollForwardBreak"
+            },
+            "title": "Breaks",
+            "type": "array"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/RollForwardPeriod"
+            },
+            "title": "Periods",
+            "type": "array"
+          },
+          "ties": {
+            "title": "Ties",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entity_id",
+          "periods",
+          "ties",
+          "breaks"
+        ],
+        "title": "RollForward",
+        "type": "object"
+      },
+      "RollForwardAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "closing_minor": {
+            "title": "Closing Minor",
+            "type": "integer"
+          },
+          "credits_minor": {
+            "title": "Credits Minor",
+            "type": "integer"
+          },
+          "debits_minor": {
+            "title": "Debits Minor",
+            "type": "integer"
+          },
+          "opening_minor": {
+            "title": "Opening Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account",
+          "opening_minor",
+          "debits_minor",
+          "credits_minor",
+          "closing_minor"
+        ],
+        "title": "RollForwardAccount",
+        "type": "object"
+      },
+      "RollForwardBreak": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "closing_minor": {
+            "title": "Closing Minor",
+            "type": "integer"
+          },
+          "next_opening_minor": {
+            "title": "Next Opening Minor",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "period",
+          "closing_minor",
+          "next_opening_minor"
+        ],
+        "title": "RollForwardBreak",
+        "type": "object"
+      },
+      "RollForwardPeriod": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/RollForwardAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "accounts"
+        ],
+        "title": "RollForwardPeriod",
+        "type": "object"
+      },
       "RunBody": {
         "additionalProperties": false,
         "properties": {
@@ -2839,6 +4149,63 @@
           }
         },
         "title": "StepBody",
+        "type": "object"
+      },
+      "TaskEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "generate",
+              "prepare",
+              "check",
+              "review",
+              "reject",
+              "reopen",
+              "reassign"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "action",
+          "actor",
+          "at",
+          "note",
+          "detail"
+        ],
+        "title": "TaskEvent",
         "type": "object"
       },
       "TemplateVersion": {
@@ -7091,6 +8458,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Checklist",
                   "title": "Response Get Close Checklist Api V1 Close Checklists Get",
                   "type": "object"
                 }
@@ -7147,6 +8515,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Checklist",
                   "title": "Response Generate Close Checklist Api V1 Close Checklists Post"
                 }
               }
@@ -7205,6 +8574,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CloseTaskDetail",
                   "title": "Response Get Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Get",
                   "type": "object"
                 }
@@ -7280,6 +8650,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CheckedTask",
                   "title": "Response Check Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Check Post"
                 }
               }
@@ -7371,6 +8742,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CloseTask",
                   "title": "Response Prepare Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Prepare Post"
                 }
               }
@@ -7455,6 +8827,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CloseTask",
                   "title": "Response Reassign Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Reassign Post"
                 }
               }
@@ -7539,6 +8912,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CloseTask",
                   "title": "Response Reopen Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Reopen Post"
                 }
               }
@@ -7613,6 +8987,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CloseTask",
                   "title": "Response Review Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Review Post"
                 }
               }
@@ -7697,6 +9072,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/CloseTask",
                   "title": "Response Send Back Close Task Api V1 Close Tasks  Entity Id   Period   Task Id  Send Back Post"
                 }
               }
@@ -11161,6 +12537,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Flux",
                   "title": "Response Get Flux Api V1 Flux Get",
                   "type": "object"
                 }
@@ -12188,6 +13565,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Balances",
                   "title": "Response Gl Balances Api V1 Gl Balances Get",
                   "type": "object"
                 }
@@ -12345,6 +13723,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/LedgerLines",
                   "title": "Response Ledger Lines Api V1 Gl Lines Get",
                   "type": "object"
                 }
@@ -12479,6 +13858,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/RollForward",
                   "title": "Response Gl Roll Forward Api V1 Gl Roll Forward Get",
                   "type": "object"
                 }
@@ -16650,6 +18030,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Period",
                   "title": "Response Open Period Api V1 Periods Post"
                 }
               }
@@ -16698,7 +18079,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Period"
+                }
               }
             },
             "description": "Successful Response"
@@ -16795,6 +18178,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Period",
                   "title": "Response Close Period Api V1 Periods  Entity Id   Period  Close Post"
                 }
               }
@@ -16893,6 +18277,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Period",
                   "title": "Response Lock Period Api V1 Periods  Entity Id   Period  Lock Post"
                 }
               }
@@ -16991,6 +18376,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Period",
                   "title": "Response Reopen Period Api V1 Periods  Entity Id   Period  Reopen Post"
                 }
               }
@@ -17089,6 +18475,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Period",
                   "title": "Response Soft Close Period Api V1 Periods  Entity Id   Period  Soft Close Post"
                 }
               }

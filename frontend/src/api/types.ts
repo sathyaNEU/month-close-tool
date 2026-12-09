@@ -21,3 +21,15 @@ export type Account = Schemas["Account"];
 export type Dimension = Schemas["Dimension"];
 export type Period = Schemas["Period"];
 export type Notification = Schemas["Notification"];
+// Stage 9b: the close and the ledger.
+export type Checklist = Schemas["Checklist"];
+export type CloseTask = Schemas["CloseTask"];
+export type CloseTaskDetail = Schemas["CloseTaskDetail"];
+export type TaskEvent = Schemas["TaskEvent"];
+export type Flux = Schemas["Flux"];
+export type FluxLine = Schemas["FluxLine"];
+export type Balances = Schemas["Balances"];
+export type AccountBalance = Schemas["AccountBalance"];
+export type RollForward = Schemas["RollForward"];
+export type LedgerLines = Schemas["LedgerLines"];
+export type LedgerLine = Schemas["LedgerLine"];

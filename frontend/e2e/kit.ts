@@ -62,14 +62,16 @@ export async function journal(
   return body;
 }
 
-/** No serious or critical WCAG 2.2 AA finding on the page as it is now. axe runs in Chromium, on every page a test
+/** No serious or critical WCAG 2.2 AA finding on the page as it is now (in an open dialog, if there is one). axe runs in Chromium, on every page a test
  * visits there: Firefox's content process (Playwright 1.65.2's build, in Docker) segfaults under axe now and then,
  * and axe's rules read the page's structure, so Firefox and WebKit run the same flows without it. */
 export async function expectAccessible(page: Page): Promise<void> {
   if (page.context().browser()?.browserType().name() !== "chromium") return;
-  const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
+  await page.mouse.move(0, 0); // the same state every time: a hover depends on where the last click left the mouse
+  const builder = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]);
+  // With a dialog open, the page behind it is dimmed and out of reach: only the dialog is checked.
+  if ((await page.locator(".cds--modal.is-visible").count()) > 0) builder.include(".cds--modal.is-visible");
+  const results = await builder.analyze();
   const blocking = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(
     blocking.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join("; ")})`),

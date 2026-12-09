@@ -344,3 +344,104 @@
 .user-panel__email {
   color: $text-secondary;
 }
+
+// Stage 9b: the close.
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-02;
+}
+
+.prewrap {
+  white-space: pre-wrap;
+}
+
+.ledger-intro {
+  margin-bottom: $spacing-05;
+}
+
+.flux-explanation {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-02;
+  align-items: flex-start;
+  max-width: 28rem;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: $spacing-05;
+  margin-top: $spacing-06;
+
+  &__column {
+    padding: $spacing-05;
+    background: $layer-01;
+  }
+
+  &__title {
+    @include type-style("productive-heading-02");
+
+    margin-bottom: $spacing-05;
+  }
+
+  &__cards {
+    list-style: none;
+
+    > li + li {
+      margin-top: $spacing-03;
+    }
+  }
+}
+
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-02;
+  width: 100%;
+  padding: $spacing-04;
+  text-align: left;
+  color: $text-primary;
+  background: $layer-02;
+  border: 1px solid $border-subtle;
+  cursor: pointer;
+
+  &:hover {
+    background: $layer-hover-02;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: -2px;
+  }
+
+  &__name {
+    @include type-style("productive-heading-01");
+  }
+
+  &__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-02;
+  }
+
+  &__meta {
+    @include type-style("label-01");
+
+    color: $text-secondary;
+  }
+}
+
+.task-panel > * + * {
+  margin-top: $spacing-05;
+}
+
+.helper-block {
+  margin-bottom: $spacing-05;
+}
+
+// A hovered table row is $layer-hover, where Carbon's link blue is 4.1:1, under WCAG AA's 4.5:1 (axe found it). Its
+// hover blue is 6.8:1 there.
+.cds--data-table tbody tr:hover a {
+  color: $link-primary-hover;
+}

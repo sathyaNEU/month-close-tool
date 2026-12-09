@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel
 from sqlalchemy import Engine, text
 
 from close_app.context import AppContext
@@ -123,3 +124,10 @@ def journal_samples() -> list[tuple[str, dict[str, Any]]]:
         data = json.loads(path.read_text(encoding="utf-8"))
         out.append((str(data["resource"]), dict(data["body"])))
     return out
+
+
+def described(model: type[BaseModel], body: Any) -> Any:
+    """``body``, after checking it against its description in close_app.api_models (Stage 9a), unknown fields
+    refused: a route's answer can't drift from what the UI's generated types say."""
+    model.model_validate(body)
+    return body

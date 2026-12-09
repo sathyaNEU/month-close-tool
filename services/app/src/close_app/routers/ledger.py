@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
 from close_app import idempotency
+from close_app.api_models import Balances, RollForward, described
 from close_app.authz import Action, access
 from close_app.context import AppContext
 from close_app.errors import Problem
@@ -99,13 +100,20 @@ def get_journaling_run(request: Request, p: Caller, run_id: UUID) -> dict[str, A
 # ---------------------------------------------------------------------------------------------- balances
 
 
-@router.get("/gl/balances", openapi_extra=access(Action.JOURNAL_READ), name="gl_balances")
+@router.get(
+    "/gl/balances", openapi_extra=access(Action.JOURNAL_READ), name="gl_balances", responses=described(Balances)
+)
 def gl_balances(request: Request, p: Caller, entity_id: Entity, period: Period) -> dict[str, Any]:
     readable_entities(p, Action.JOURNAL_READ, entity_id)
     return gl.balances(_ctx(request), p, entity_id, period)
 
 
-@router.get("/gl/roll-forward", openapi_extra=access(Action.JOURNAL_READ), name="gl_roll_forward")
+@router.get(
+    "/gl/roll-forward",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="gl_roll_forward",
+    responses=described(RollForward),
+)
 def gl_roll_forward(
     request: Request,
     p: Caller,

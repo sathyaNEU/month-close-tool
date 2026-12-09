@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from apptestkit import assign
+from apptestkit import assign, described
 from fastapi.testclient import TestClient
 from journalkit import (
     APPROVER_1,
@@ -35,6 +35,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import ProgrammingError
 from test_journal_batches import acted, add, new_batch
 
+from close_app import api_models
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.identity import Principal
@@ -157,7 +158,9 @@ def test_a_run_posts_the_approved_journals_and_the_ledger_ties_out(
         "2410": (0, 13_045),
         "5020": (13_045, 0),
     }
-    lines = client.get("/api/v1/gl/lines?entity_id=US01&account=5020", headers=h(AUDITOR)).json()["lines"]
+    lines = described(
+        api_models.LedgerLines, client.get("/api/v1/gl/lines?entity_id=US01&account=5020", headers=h(AUDITOR)).json()
+    )["lines"]
     assert {ln["journal_id"] for ln in lines} == {first["journal_id"], second["journal_id"]}
     tie = client.get("/api/v1/posting/tie-out?entity_id=US01", headers=h(AUDITOR)).json()
     assert tie["ties"]

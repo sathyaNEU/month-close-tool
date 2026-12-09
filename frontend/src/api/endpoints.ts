@@ -2,14 +2,21 @@
 import { request, type Answer } from "./client";
 import type {
   Attachment,
+  Balances,
+  Checklist,
+  CloseTask,
+  CloseTaskDetail,
+  Flux,
   HistoryEntry,
   Journal,
   JournalDraft,
   JournalList,
   JournalSetup,
+  LedgerLines,
   Notification,
   Period,
   Person,
+  RollForward,
   WhoAmI,
 } from "./types";
 
@@ -50,6 +57,53 @@ export const api = {
     data(request<JournalSetup>("/api/v1/journal-setup", { query: { entity_id: entityId }, signal })),
   checklist: (entityId: string, period: string, signal?: AbortSignal) =>
     data(request<Checklist>("/api/v1/close/checklists", { query: { entity_id: entityId, period }, signal })),
+  period: (entityId: string, period: string, signal?: AbortSignal) =>
+    request<Period>(`/api/v1/periods/${entityId}/${period}`, { signal }),
+  movePeriod: (entityId: string, period: string, verb: PeriodVerb, etag: string, key: string, reason?: string) =>
+    data(
+      request<Period>(`/api/v1/periods/${entityId}/${period}:${verb}`, {
+        method: "POST",
+        ifMatch: etag,
+        idempotencyKey: key,
+        ...(reason === undefined ? {} : { body: { reason } }),
+      }),
+    ),
+  openPeriod: (entityId: string, period: string, key: string) =>
+    data(request<Period>("/api/v1/periods", { method: "POST", body: { entity_id: entityId, period }, idempotencyKey: key })),
+  generateChecklist: (entityId: string, period: string, key: string) =>
+    data(
+      request<Checklist>("/api/v1/close/checklists", {
+        method: "POST",
+        body: { entity_id: entityId, period },
+        idempotencyKey: key,
+      }),
+    ),
+  task: (entityId: string, period: string, taskId: string, signal?: AbortSignal) =>
+    data(request<CloseTaskDetail>(`/api/v1/close/tasks/${entityId}/${period}/${taskId}`, { signal })),
+  moveTask: (entityId: string, period: string, taskId: string, verb: TaskVerb, key: string, body?: object) =>
+    data(
+      request<CloseTask>(`/api/v1/close/tasks/${entityId}/${period}/${taskId}:${verb}`, {
+        method: "POST",
+        idempotencyKey: key,
+        ...(body === undefined ? {} : { body }),
+      }),
+    ),
+  flux: (entityId: string, period: string, signal?: AbortSignal) =>
+    data(request<Flux>("/api/v1/flux", { query: { entity_id: entityId, period }, signal })),
+  explainFlux: (entityId: string, period: string, account: string, explanation: string, key: string) =>
+    request<unknown>("/api/v1/flux/explanations", {
+      method: "POST",
+      body: { entity_id: entityId, period, account, explanation },
+      idempotencyKey: key,
+    }),
+  reviewFlux: (entityId: string, period: string, key: string) =>
+    request<unknown>("/api/v1/flux/reviews", { method: "POST", body: { entity_id: entityId, period }, idempotencyKey: key }),
+  balances: (entityId: string, period: string, signal?: AbortSignal) =>
+    data(request<Balances>("/api/v1/gl/balances", { query: { entity_id: entityId, period }, signal })),
+  rollForward: (entityId: string, from: string, to: string, signal?: AbortSignal) =>
+    data(request<RollForward>("/api/v1/gl/roll-forward", { query: { entity_id: entityId, from, to }, signal })),
+  ledgerLines: (query: { entity_id: string; period?: string; account?: string; cursor?: string }, signal?: AbortSignal) =>
+    data(request<LedgerLines>("/api/v1/gl/lines", { query: { ...query, page_size: 100 }, signal })),
 
   createJournal: (draft: JournalDraft, idempotencyKey: string) =>
     data(request<Journal>(J, { method: "POST", body: draft, idempotencyKey })),
@@ -75,18 +129,5 @@ export const api = {
 export const attachmentUrl = (journalId: string, attachmentId: string): string =>
   `${J}/${journalId}/attachments/${attachmentId}`;
 
-/** A period's close checklist, as much of it as the home page reads (Stage 8b's route answers more). */
-export interface Checklist {
-  entity_id: string;
-  period: string;
-  tasks: ChecklistTask[];
-}
-
-export interface ChecklistTask {
-  task_id: string;
-  name: string;
-  status: string;
-  preparer: string | null;
-  reviewer: string | null;
-  due_on: string | null;
-}
+export type PeriodVerb = "soft-close" | "close" | "lock" | "reopen";
+export type TaskVerb = "prepare" | "check" | "review" | "send-back" | "reopen" | "reassign";

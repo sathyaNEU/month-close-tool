@@ -37,6 +37,20 @@ export const routes: RouteObject[] = [
             path: "approvals",
             lazy: async () => ({ Component: (await import("../pages/approvals/Approvals")).Approvals }),
           },
+          {
+            path: "periods",
+            lazy: async () => ({ Component: (await import("../pages/close/PeriodsPage")).PeriodsPage }),
+          },
+          {
+            path: "close",
+            lazy: async () => ({ Component: (await import("../pages/close/ChecklistPage")).ChecklistPage }),
+          },
+          { path: "flux", lazy: async () => ({ Component: (await import("../pages/close/FluxPage")).FluxPage }) },
+          { path: "ledger", lazy: async () => ({ Component: (await import("../pages/ledger/LedgerPage")).LedgerPage }) },
+          {
+            path: "ledger/lines",
+            lazy: async () => ({ Component: (await import("../pages/ledger/LedgerLinesPage")).LedgerLinesPage }),
+          },
           { path: "*", lazy: async () => ({ Component: (await import("../pages/NotFound")).NotFound }) },
         ],
       },

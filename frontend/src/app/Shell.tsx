@@ -17,10 +17,12 @@ import {
   SideNav,
   SideNavItems,
   SideNavLink,
+  SideNavMenu,
+  SideNavMenuItem,
   SkipToContent,
   Theme,
 } from "@carbon/react";
-import { Catalog, Home, TaskApproved, UserAvatar } from "@carbon/icons-react";
+import { Calendar, Catalog, Home, TaskApproved, UserAvatar } from "@carbon/icons-react";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 
@@ -67,6 +69,16 @@ function NavItem({ to, icon, children, end = false }: {
   );
 }
 
+function NavMenuItem({ to, children }: { to: string; children: ReactNode }) {
+  const { pathname } = useLocation();
+  const active = pathname === to || pathname.startsWith(`${to}/`);
+  return (
+    <SideNavMenuItem as={Link} to={to} isActive={active} aria-current={active ? "page" : undefined}>
+      {children}
+    </SideNavMenuItem>
+  );
+}
+
 function Frame() {
   const workspace = useWorkspace();
   const reads = workspace.can("journal.read");
@@ -104,6 +116,14 @@ function Frame() {
                       {t("nav.approvals")}
                     </NavItem>
                   )}
+                  {reads && (
+                    <SideNavMenu renderIcon={Calendar} title={t("nav.close")} defaultExpanded>
+                      <NavMenuItem to="/periods">{t("nav.periods")}</NavMenuItem>
+                      <NavMenuItem to="/close">{t("nav.checklist")}</NavMenuItem>
+                      <NavMenuItem to="/flux">{t("nav.flux")}</NavMenuItem>
+                      <NavMenuItem to="/ledger">{t("nav.ledger")}</NavMenuItem>
+                    </SideNavMenu>
+                  )}
                 </SideNavItems>
               </SideNav>
             </Header>
@@ -128,7 +148,7 @@ function ContextBar() {
   const options = [...new Set(visible.map((p) => p.period))].sort().reverse();
   if (workspace.entities.length === 0) return null;
   return (
-    <section className="context-bar" aria-label={t("context.entity")}>
+    <section className="context-bar" aria-label={t("context.label")}>
       <Select
         id="context-entity"
         labelText={t("context.entity")}

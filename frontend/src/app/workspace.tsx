@@ -71,3 +71,16 @@ export function WorkspaceProvider({ me, children }: { me: WhoAmI; children: Reac
 
   return <Context.Provider value={workspace}>{children}</Context.Provider>;
 }
+
+/** The entity and period a per-entity page works in: the chosen ones, or the only entity and its current period. */
+export function useWorkingContext(periods: Period[]): { entity: string | undefined; period: string | undefined } {
+  const workspace = useWorkspace();
+  const readable = workspace.entitiesWhere("journal.read");
+  const entity =
+    workspace.entity !== undefined && readable.includes(workspace.entity)
+      ? workspace.entity
+      : readable.length === 1
+        ? readable[0]
+        : undefined;
+  return { entity, period: workspace.period ?? currentPeriod(periods, entity) };
+}

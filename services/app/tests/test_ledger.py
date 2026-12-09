@@ -16,7 +16,7 @@ import uuid
 from typing import Any
 
 import pytest
-from apptestkit import assign
+from apptestkit import assign, described
 from fastapi.testclient import TestClient
 from journalkit import AUDITOR, CONTROLLER, PERIOD, PREPARER, activate, approved, create, h, open_period, set_up
 from pgtestkit import engine_for
@@ -24,6 +24,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import ProgrammingError
 from test_journal_posting import start_run as start_posting
 
+from close_app import api_models
 from close_app.context import AppContext
 from close_app.ledger import balances, erp, journaling
 from close_contracts.canonical_json import content_sha256
@@ -323,7 +324,9 @@ def ledger(lake: ReferenceBackend) -> ReferenceBackend:
 def test_balances_roll_forward_and_trial_balance_read_both_sources(
     client: TestClient, ledger: ReferenceBackend, ready: None
 ) -> None:
-    out = client.get("/api/v1/gl/balances?entity_id=US01&period=2026-08", headers=h(AUDITOR)).json()
+    out = described(
+        api_models.Balances, client.get("/api/v1/gl/balances?entity_id=US01&period=2026-08", headers=h(AUDITOR)).json()
+    )
     assert {
         a["account"]: (a["opening_minor"], a["debits_minor"], a["credits_minor"], a["closing_minor"])
         for a in out["accounts"]
@@ -334,7 +337,10 @@ def test_balances_roll_forward_and_trial_balance_read_both_sources(
         "2410": (0, 0, 200, -200),
     }
     assert out["balanced"]
-    rf = client.get("/api/v1/gl/roll-forward?entity_id=US01&from=2026-07&to=2026-09", headers=h(AUDITOR)).json()
+    rf = described(
+        api_models.RollForward,
+        client.get("/api/v1/gl/roll-forward?entity_id=US01&from=2026-07&to=2026-09", headers=h(AUDITOR)).json(),
+    )
     assert (rf["ties"], [p["period"] for p in rf["periods"]]) == (True, ["2026-07", "2026-08", "2026-09"])
     september = {a["account"]: a["opening_minor"] for a in rf["periods"][2]["accounts"]}
     assert september == {"1110": 1_500, "4010": -1_500, "5020": 200, "2410": -200}
@@ -349,7 +355,10 @@ def test_the_roll_forward_reports_a_break_and_a_rollup_without_functional_amount
     rows = ledger.snapshots["ledger.gl_rollup_lines"][-1]
     odd = rollup("2026-08-adj", "1110", "DR", 7)  # sorts between August and September, so a period query misses it
     ledger.load("ledger.gl_rollup_lines", [*rows, odd, rollup("2026-08-adj", "4010", "CR", 7)])
-    rf = client.get("/api/v1/gl/roll-forward?entity_id=US01&from=2026-07&to=2026-09", headers=h(AUDITOR)).json()
+    rf = described(
+        api_models.RollForward,
+        client.get("/api/v1/gl/roll-forward?entity_id=US01&from=2026-07&to=2026-09", headers=h(AUDITOR)).json(),
+    )
     assert not rf["ties"]
     assert {(b["account"], b["period"]) for b in rf["breaks"]} == {("1110", "2026-08"), ("4010", "2026-08")}
     nulls = rollup("2026-08", "1190", "DR", 1, functional_debit_minor=None, functional_credit_minor=None)
