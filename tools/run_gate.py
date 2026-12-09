@@ -2735,8 +2735,8 @@ _9B_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]
         "history, the flux review, balances, the roll-forward and the ledger's lines",
         lambda _: _tests(
             "app",
-            "test_close.py::",
-            "test_flux.py::",
+            ".test_close::",  # JUnit names a test package.module::name: a file path matches nothing (gate 9b)
+            ".test_flux::",
             "test_balances_roll_forward_and_trial_balance_read_both_sources",
             "test_a_run_posts_the_approved_journals_and_the_ledger_ties_out",
             at_least=20,
