@@ -44,7 +44,7 @@ jobs:
   tests:
     name: unit, Spark, wheels, parity, platform, app, emulator
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90  # eight suites in a row: 53 and 57 minutes at Stage 11, over 60 by Stage 13
     permissions:
       contents: read
     steps:
