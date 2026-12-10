@@ -2764,6 +2764,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/matching/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Matching Catalog
+         * @description What a data source can read and map to, the rule language's functions, and the choices of every part of a match
+         *     set: what the builders offer, for anyone who reads configuration.
+         */
+        get: operations["matching_catalog_api_v1_matching_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/matching/runs": {
         parameters: {
             query?: never;
@@ -4577,6 +4598,58 @@ export interface components {
             /** Submitted By */
             submitted_by: string | null;
         };
+        /** CatalogColumn */
+        CatalogColumn: {
+            /** Name */
+            name: string;
+            /** Nullable */
+            nullable: boolean;
+            /** Type */
+            type: string;
+        };
+        /** CatalogField */
+        CatalogField: {
+            /** Name */
+            name: string;
+            /** Required */
+            required: boolean;
+            /** Type */
+            type: string;
+        };
+        /** CatalogFunction */
+        CatalogFunction: {
+            /** Name */
+            name: string;
+            /** Signatures */
+            signatures: components["schemas"]["CatalogSignature"][];
+        };
+        /** CatalogRuleKind */
+        CatalogRuleKind: {
+            /** Kind */
+            kind: string;
+            /** Stand In */
+            stand_in: boolean;
+        };
+        /** CatalogSignature */
+        CatalogSignature: {
+            /** Literal */
+            literal: number[];
+            /** Params */
+            params: string[];
+            /** Returns */
+            returns: string;
+            /** Variadic */
+            variadic: boolean;
+        };
+        /** CatalogTable */
+        CatalogTable: {
+            /** Columns */
+            columns: components["schemas"]["CatalogColumn"][];
+            /** Identity Hint */
+            identity_hint: string[];
+            /** Table */
+            table: string;
+        };
         /**
          * ChainVerification
          * @description One slice of the audit chain's verification: from ``after`` (with ``prev``, the hash there) up to ``checked_to``.
@@ -6096,6 +6169,51 @@ export interface components {
              * Format: uuid
              */
             journal_id: string;
+        };
+        /**
+         * MatchingCatalog
+         * @description What the matching builders offer (Stage 15c), from the contracts: what a data source can read and map to, the
+         *     rule language's functions, and the choices of every part of a match set.
+         */
+        MatchingCatalog: {
+            /** Ambiguity */
+            ambiguity: string[];
+            /** Amount Modes */
+            amount_modes: string[];
+            /** Calendar Pattern */
+            calendar_pattern: string;
+            /** Conditions */
+            conditions: string[];
+            /** Currency Modes */
+            currency_modes: string[];
+            /** Date Formats */
+            date_formats: string[];
+            /** Date Units */
+            date_units: string[];
+            /** Functions */
+            functions: components["schemas"]["CatalogFunction"][];
+            /** Item Fields */
+            item_fields: components["schemas"]["CatalogField"][];
+            /** Landing Tables */
+            landing_tables: components["schemas"]["CatalogTable"][];
+            /** Outcomes */
+            outcomes: string[];
+            /** Roles */
+            roles: string[];
+            /** Rule Kinds */
+            rule_kinds: components["schemas"]["CatalogRuleKind"][];
+            /** Schedule Modes */
+            schedule_modes: string[];
+            /** Sign Conventions */
+            sign_conventions: string[];
+            /** Sign Modes */
+            sign_modes: string[];
+            /** Text Algorithms */
+            text_algorithms: string[];
+            /** Text Ops */
+            text_ops: string[];
+            /** Timestamp Formats */
+            timestamp_formats: string[];
         };
         /**
          * MatchingRun
@@ -14466,6 +14584,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    matching_catalog_api_v1_matching_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingCatalog"];
                 };
             };
         };

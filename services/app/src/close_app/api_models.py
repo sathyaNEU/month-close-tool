@@ -1113,6 +1113,66 @@ class MatchingRunList(_Described):
     next_cursor: str | None = None  # send it back as ``cursor`` for the next page; None on the last
 
 
+class CatalogColumn(_Described):
+    name: str
+    type: str  # the rule language's type: string, bigint, decimal, date, timestamp, boolean
+    nullable: bool
+
+
+class CatalogTable(_Described):
+    table: str  # a landing table's key, for example landing.orders
+    columns: list[CatalogColumn]
+    identity_hint: list[str]  # the columns that identify a row in the platform's own data source for it, if any
+
+
+class CatalogField(_Described):
+    name: str  # a canonical item field a data source maps to
+    type: str
+    required: bool
+
+
+class CatalogSignature(_Described):
+    params: list[str]
+    returns: str
+    variadic: bool  # the last parameter repeats
+    literal: list[int]  # the argument positions that must be literals
+
+
+class CatalogFunction(_Described):
+    name: str
+    signatures: list[CatalogSignature]
+
+
+class CatalogRuleKind(_Described):
+    kind: str
+    stand_in: bool  # whether the matching stand-in runs it (the Spark matcher will run them all)
+
+
+class MatchingCatalog(_Described):
+    """What the matching builders offer (Stage 15c), from the contracts: what a data source can read and map to, the
+    rule language's functions, and the choices of every part of a match set."""
+
+    landing_tables: list[CatalogTable]
+    item_fields: list[CatalogField]
+    functions: list[CatalogFunction]
+    roles: list[str]
+    rule_kinds: list[CatalogRuleKind]
+    outcomes: list[str]
+    ambiguity: list[str]
+    conditions: list[str]
+    text_ops: list[str]
+    text_algorithms: list[str]
+    date_units: list[str]
+    amount_modes: list[str]
+    sign_modes: list[str]
+    currency_modes: list[str]
+    schedule_modes: list[str]
+    sign_conventions: list[str]
+    date_formats: list[str]
+    timestamp_formats: list[str]
+    calendar_pattern: str
+
+
 class PostingRun(_Described):
     """A posting run (Stage 7b): an entity's approved journals written to the Delta ledger, whole batches only."""
 

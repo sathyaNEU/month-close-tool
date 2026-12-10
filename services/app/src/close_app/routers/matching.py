@@ -3,6 +3,7 @@
     POST /matching/runs                             run a match set for an entity with the stand-in job
     GET  /matching/runs?entity_id=&match_set_id=    matching runs in the caller's entities, newest first, by page
     GET  /matching/runs/{run_id}                    one run and its outcome
+    GET  /matching/catalog                          what the builders offer (Stage 15c)
 
 Starting a run needs ``matching.run`` in the entity (a match preparer or a controller); it is idempotent and audited.
 Reading runs needs ``matching.read``, and a list covers only the caller's entities.
@@ -18,13 +19,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
 from close_app import idempotency, paging
-from close_app.api_models import MatchingRun, MatchingRunList, described
+from close_app.api_models import MatchingCatalog, MatchingRun, MatchingRunList, described
 from close_app.authz import Action, access
 from close_app.context import AppContext
 from close_app.errors import Problem
-from close_app.guard import Caller, not_found, require
+from close_app.guard import Caller, not_found, require, require_anywhere
 from close_app.logs import request_id_var
 from close_app.matching import runs
+from close_app.matching.catalog import catalog
 from close_app.routers.journals import readable_entities
 from close_contracts.config.envelope import SLUG
 from close_contracts.config.journaling import ENTITY
@@ -112,3 +114,16 @@ def get_matching_run(request: Request, p: Caller, run_id: UUID) -> dict[str, Any
         raise not_found(f"matching run {run_id}")
     require(p, Action.MATCHING_READ, [row["entity_id"]], target=f"matching_run:{run_id}")
     return runs.run_json(row)
+
+
+@router.get(
+    "/matching/catalog",
+    openapi_extra=access(Action.CONFIG_READ),
+    name="matching_catalog",
+    responses=described(MatchingCatalog),
+)
+def matching_catalog(p: Caller) -> dict[str, Any]:
+    """What a data source can read and map to, the rule language's functions, and the choices of every part of a match
+    set: what the builders offer, for anyone who reads configuration."""
+    require_anywhere(p, Action.CONFIG_READ, target="matching:catalog")
+    return catalog()

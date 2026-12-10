@@ -40,6 +40,10 @@ class RuleKind(StrEnum):
     CHAIN = "chain"
 
 
+# Stage 15a: the rule kinds the matching stand-in (the reference matcher) runs; the Spark matcher will run them all.
+STAND_IN_RULE_KINDS: Final = frozenset({RuleKind.ONE_TO_ONE, RuleKind.ONE_TO_MANY, RuleKind.MANY_TO_ONE})
+
+
 class Outcome(StrEnum):
     AUTO = "auto"
     SUGGESTED = "suggested"

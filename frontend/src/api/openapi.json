@@ -1542,6 +1542,160 @@
         "title": "BatchSummary",
         "type": "object"
       },
+      "CatalogColumn": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nullable": {
+            "title": "Nullable",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "nullable"
+        ],
+        "title": "CatalogColumn",
+        "type": "object"
+      },
+      "CatalogField": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "required"
+        ],
+        "title": "CatalogField",
+        "type": "object"
+      },
+      "CatalogFunction": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "signatures": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogSignature"
+            },
+            "title": "Signatures",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "signatures"
+        ],
+        "title": "CatalogFunction",
+        "type": "object"
+      },
+      "CatalogRuleKind": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "stand_in": {
+            "title": "Stand In",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "stand_in"
+        ],
+        "title": "CatalogRuleKind",
+        "type": "object"
+      },
+      "CatalogSignature": {
+        "additionalProperties": false,
+        "properties": {
+          "literal": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Literal",
+            "type": "array"
+          },
+          "params": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Params",
+            "type": "array"
+          },
+          "returns": {
+            "title": "Returns",
+            "type": "string"
+          },
+          "variadic": {
+            "title": "Variadic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "params",
+          "returns",
+          "variadic",
+          "literal"
+        ],
+        "title": "CatalogSignature",
+        "type": "object"
+      },
+      "CatalogTable": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "identity_hint": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Identity Hint",
+            "type": "array"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table",
+          "columns",
+          "identity_hint"
+        ],
+        "title": "CatalogTable",
+        "type": "object"
+      },
       "ChainVerification": {
         "additionalProperties": false,
         "description": "One slice of the audit chain's verification: from ``after`` (with ``prev``, the hash there) up to ``checked_to``.\n``done`` once the head is reached; ``ok`` false at the first event that breaks the chain, with where and why.",
@@ -6515,6 +6669,165 @@
           "journal_id"
         ],
         "title": "LinkBody",
+        "type": "object"
+      },
+      "MatchingCatalog": {
+        "additionalProperties": false,
+        "description": "What the matching builders offer (Stage 15c), from the contracts: what a data source can read and map to, the\nrule language's functions, and the choices of every part of a match set.",
+        "properties": {
+          "ambiguity": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ambiguity",
+            "type": "array"
+          },
+          "amount_modes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Amount Modes",
+            "type": "array"
+          },
+          "calendar_pattern": {
+            "title": "Calendar Pattern",
+            "type": "string"
+          },
+          "conditions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "currency_modes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Currency Modes",
+            "type": "array"
+          },
+          "date_formats": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Date Formats",
+            "type": "array"
+          },
+          "date_units": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Date Units",
+            "type": "array"
+          },
+          "functions": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogFunction"
+            },
+            "title": "Functions",
+            "type": "array"
+          },
+          "item_fields": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogField"
+            },
+            "title": "Item Fields",
+            "type": "array"
+          },
+          "landing_tables": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogTable"
+            },
+            "title": "Landing Tables",
+            "type": "array"
+          },
+          "outcomes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "rule_kinds": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogRuleKind"
+            },
+            "title": "Rule Kinds",
+            "type": "array"
+          },
+          "schedule_modes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Schedule Modes",
+            "type": "array"
+          },
+          "sign_conventions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sign Conventions",
+            "type": "array"
+          },
+          "sign_modes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sign Modes",
+            "type": "array"
+          },
+          "text_algorithms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Text Algorithms",
+            "type": "array"
+          },
+          "text_ops": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Text Ops",
+            "type": "array"
+          },
+          "timestamp_formats": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Timestamp Formats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "landing_tables",
+          "item_fields",
+          "functions",
+          "roles",
+          "rule_kinds",
+          "outcomes",
+          "ambiguity",
+          "conditions",
+          "text_ops",
+          "text_algorithms",
+          "date_units",
+          "amount_modes",
+          "sign_modes",
+          "currency_modes",
+          "schedule_modes",
+          "sign_conventions",
+          "date_formats",
+          "timestamp_formats",
+          "calendar_pattern"
+        ],
+        "title": "MatchingCatalog",
         "type": "object"
       },
       "MatchingRun": {
@@ -25374,6 +25687,28 @@
         },
         "summary": "Submit Match Set",
         "x-close-access": "config.author"
+      }
+    },
+    "/api/v1/matching/catalog": {
+      "get": {
+        "description": "What a data source can read and map to, the rule language's functions, and the choices of every part of a match\nset: what the builders offer, for anyone who reads configuration.",
+        "operationId": "matching_catalog_api_v1_matching_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingCatalog",
+                  "title": "Response Matching Catalog Api V1 Matching Catalog Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Matching Catalog",
+        "x-close-access": "config.read"
       }
     },
     "/api/v1/matching/runs": {

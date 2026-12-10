@@ -290,3 +290,30 @@ def test_the_jobs_parameters_render_through_the_bundle_and_are_checked_again(ctx
     for bad in ({"match_set_id": "x; DROP"}, {"entity_id": "us01"}, {"snapshot_hash": "z" * 64}):
         with pytest.raises(ValueError, match="invalid matching parameters"):
             build(run_with(**bad), attempt)
+
+
+def test_the_catalog_offers_what_the_contracts_allow(client: TestClient, ready: None) -> None:
+    """Stage 15c: the builders' choices come from the contracts: the landing tables and their columns, the canonical
+    fields, the rule language's functions, and which rule kinds the stand-in runs."""
+    found = client.get("/api/v1/matching/catalog", headers=h(MATCHER))
+    assert found.status_code == 200
+    catalog = described(api_models.MatchingCatalog, found.json())
+    tables = {t["table"]: t for t in catalog["landing_tables"]}
+    lines = tables["landing.bank_statement_lines"]
+    assert {"statement_id", "line_id", "amount_text", "credit_debit"} <= {c["name"] for c in lines["columns"]}
+    assert lines["identity_hint"] == ["statement_id", "line_id"]
+    fields = {f["name"]: f for f in catalog["item_fields"]}
+    assert {n for n, f in fields.items() if f["required"]} == {
+        "entity_id",
+        "currency",
+        "amount_minor",
+        "transaction_date",
+    }
+    assert fields["amount_minor"]["type"] == "bigint"
+    functions = {f["name"]: f for f in catalog["functions"]}
+    assert {"coalesce", "upper", "to_minor_units", "regex_extract"} <= set(functions)
+    assert {k["kind"]: k["stand_in"] for k in catalog["rule_kinds"]} == {
+        "1:1": True, "1:M": True, "M:1": True, "M:M": False, "self_net": False, "chain": False,
+    }  # fmt: skip
+    assert catalog["conditions"] == ["key_equals", "text", "date_window", "amount", "sign", "currency", "expression"]
+    assert "fuzzy" in catalog["text_ops"]

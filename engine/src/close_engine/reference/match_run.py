@@ -38,7 +38,7 @@ from typing import Any, Final
 
 from close_contracts.binding import bind
 from close_contracts.config.data_source import DataSource
-from close_contracts.config.match_set import MatchSet, RuleKind
+from close_contracts.config.match_set import STAND_IN_RULE_KINDS, MatchSet
 from close_contracts.dsl import DslEvalError
 from close_contracts.dsl.typecheck import DslTypeError
 from close_contracts.table_schemas import ITEM_FIELD_NAMES
@@ -49,7 +49,7 @@ from close_engine.reference.runner import digest
 
 HELD: Final = frozenset({"matched"})  # an item in a live group keeps it; suggestions are worked out again
 LIVE: Final = frozenset({"active", "pending", "confirmed"})  # groups items point at
-SUPPORTED: Final = frozenset({RuleKind.ONE_TO_ONE, RuleKind.ONE_TO_MANY, RuleKind.MANY_TO_ONE})
+SUPPORTED: Final = STAND_IN_RULE_KINDS
 NO_CURRENCY: Final = "XXX"  # ISO 4217's code for no currency: a group across currencies
 REASON: Final = {"matched": "auto_rule", "suggested": "suggested", "in_transit": "in_transit"}
 OPENED: Final = {None: "first_seen", "in_transit": "transit_lapsed", "suggested": "suggestion_withdrawn"}

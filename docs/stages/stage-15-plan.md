@@ -16,6 +16,20 @@ The parts follow the parity analysis's matching table ([docs/plan/blackline-pari
 - **15d, the matching workspace:** both sides in grids, with live sums of what is selected and saved views. Matching and unmatching by hand, and suggestions worked in bulk. The match set library, with each set's counts and runs. In the browser suite with axe.
 - **15e, data in and results out:** a data source from an uploaded file (on screen, or a file sent through the API) or from a table already in Databricks, as you decided on 2026-12-10; an uploaded file lands in a table Closewise owns, with its import record and rejects. A data source mapped to a reconciliation account, its open items carried as supporting items, and in-transit items carried into the period. A reconciliation item or a journal made from selected items.
 
+**The order, from 2026-12-10:** a, then c, then b, d and e. The builders come before the results: they are what you asked to see (where match sets and their pass rules are), and they need nothing from 15b. Each part extends the model where it first uses an extension: reason codes and manual-match criteria with 15b's commands, the workspace's columns with 15d, enrichment rules with 15e's data in.
+
+## 15c decisions
+
+1. **A Matching module** in the navigation, between Account Reconciliations and Journal Entry: the match set library (each set with its entities, sources, rules, its active version and its latest run), the data sources, and the runs. A match set's page shows its active version as a reader sees it (sources and scopes, the pass rules in order with their conditions in words, timing rules, owners, schedule) and its recent runs, with **Run now** for a match preparer or controller of the entity.
+2. **The builders** edit a draft of the existing model on screen, with the maker-checker moves the configuration API already has (submit, approve, activate, reject, retire), each by the people allowed to:
+   - a data source: its landing table, chosen from the tables the platform knows, with their columns; the identity key's columns; each canonical field's mapping; the filter; the sign convention; incremental reads;
+   - a match set: name, kind, entities, owners, schedule, each role's data source and scope, the pass rules (added, removed, reordered; each rule's kind, sides, outcome, ambiguity and conditions, each condition with an editor of its own kind) and the timing rules.
+   - The specification as JSON stays one tab away, for what the forms don't cover.
+3. **Expressions in words.** The rule language is stored as JSON. The builders show and take it as text, a small function-call syntax (`coalesce(b.reference_2, b.reference)`, `upper(a.description)`, `'C'`, `2`, `date '2026-07-01'`), which the UI parses into the JSON and prints from it, round trip exact. A field picker offers the role's canonical fields (or the landing table's columns, in a data source), so the common case needs no typing.
+4. **One catalog for the editors:** `GET /api/v1/matching/catalog` gives the landing tables with their columns and types, the canonical item fields with theirs, the rule language's functions with their signatures, the condition kinds, and the business calendars, all from the contracts, so the UI never hard-codes them. It needs `config.read`.
+5. **The server stays the judge.** A draft is saved as it is; the configuration API's validation (binding a data source, `match_set_issues` for a match set) answers with each problem's path, and the builder shows it beside its field.
+6. **In the browser suite with axe:** a data source and a match set built on screen by an author, approved and activated by an approver, and run by a match preparer, its run's totals shown.
+
 ## What 15a starts from
 
 - **The reference matcher** (`close_engine.reference`) normalizes landing rows through a match set's bound data sources and runs its rules as a waterfall: automatic matches, suggestions, flags. `run()` returns each group (rule, match type, status, ambiguity, items) and each item's status. It is pure Python.
