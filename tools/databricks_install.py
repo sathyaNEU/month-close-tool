@@ -96,6 +96,12 @@ MAY_BE_ZERO: Final = frozenset({"write_burst", "writes_per_second"})  # 0 turns 
 APP_POOL: Final = {"db_pool_size": 10, "db_max_overflow": 10}  # the app's own defaults, held to Settings by a test
 
 
+def shown(path: str) -> str:
+    """A workspace path as the logs show it: a user's folder without the user's name, since gate reports quote these
+    logs and are committed."""
+    return re.sub(r"^/Workspace/Users/[^/]+/", "/Workspace/Users/<the deploying user>/", path)
+
+
 def identity_windows(settings: dict[str, str]) -> None:
     """Stage 13: the app's own rules for the windows an install may set, checked before anything is made: a person's
     groups are fresh at most as long as they may stand, which is at most a day; a grantee is dormant after 1 to 3,650
@@ -584,7 +590,7 @@ def apply(
     staged = dev._stage(names.app, env="dev", endpoint=endpoint, admin_email=me.user_name,
                         lake_root=f"uc://{names.catalog}", jobs=dev.APP_JOBS, read_path=True,
                         jobs_identity=principal, settings=sizing.settings)  # fmt: skip
-    print(f"uploading the app to {folder}...", flush=True)
+    print(f"uploading the app to {shown(folder)}...", flush=True)
     dev._upload(w, staged, folder)
     parameters = dev.migrate_parameters(
         endpoint=endpoint, host=host, database=database_name, app_role=app.service_principal_client_id,
@@ -789,7 +795,7 @@ def remove(w: Any, names: Names, *, confirm: str) -> int:
              lambda: w.service_principals.delete(principal.id))  # fmt: skip
         print(f"{names.jobs_principal} stays an identity of the account: an account admin can delete it, and a "
               "later install reuses it", flush=True)  # fmt: skip
-    gone(f"the folder {folder}", lambda: w.workspace.delete(folder, recursive=True))
+    gone(f"the folder {shown(folder)}", lambda: w.workspace.delete(folder, recursive=True))
     left = [i for i in inventory(w, names) if i.present and i.kind != "service principal"]
     for item in left:
         print(f"still there: {item.kind} {item.name}", flush=True)
