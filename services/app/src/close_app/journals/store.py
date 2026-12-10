@@ -48,7 +48,7 @@ _INSERT: Final = text(
     "currency, functional_currency, description, header, status, source, auto_reverse, revision, content_hash, "
     "total_debit_minor, total_credit_minor, line_count, batch_id, import_id, recurring_id, recurring_period, "
     "reverses_journal_id, created_by) VALUES (:id, :e, :n, :t, :tv, :p, :d, :c, :fc, :desc, CAST(:h AS jsonb), "
-    "'draft', :src, :ar, 1, :hash, :dr, :cr, :lc, :batch, :imp, :rec, :recp, :rev, :by)"
+    "'draft', :src, :ar, 1, :hash, :dr, :cr, :lc, :batch, :imp, :rec, :recp, :rev, :by) RETURNING *"
 )
 _CONVERSION: Final = text("SELECT * FROM journal_conversions WHERE journal_id = :id AND submission = :s")
 _INSERT_CONVERSION: Final = text(
@@ -195,24 +195,25 @@ def next_number(tx: Connection, entity_id: str) -> int:
     return int(tx.execute(_NEXT, {"e": entity_id}).scalar_one())
 
 
+def line_rows(journal_id: UUID, revision: int, draft: JournalDraft) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": journal_id,
+            "r": revision,
+            "n": i,
+            "a": ln.account,
+            "s": ln.side,
+            "m": ln.amount_minor,
+            "dims": json.dumps(ln.dimensions, sort_keys=True),
+            "desc": ln.description,
+            "vals": json.dumps(ln.values, sort_keys=True),
+        }
+        for i, ln in enumerate(draft.lines, start=1)
+    ]
+
+
 def write_lines(tx: Connection, journal_id: UUID, revision: int, draft: JournalDraft) -> None:
-    tx.execute(
-        _LINE,
-        [
-            {
-                "id": journal_id,
-                "r": revision,
-                "n": i,
-                "a": ln.account,
-                "s": ln.side,
-                "m": ln.amount_minor,
-                "dims": json.dumps(ln.dimensions, sort_keys=True),
-                "desc": ln.description,
-                "vals": json.dumps(ln.values, sort_keys=True),
-            }
-            for i, ln in enumerate(draft.lines, start=1)
-        ],
-    )
+    tx.execute(_LINE, line_rows(journal_id, revision, draft))
 
 
 def insert(
@@ -230,38 +231,35 @@ def insert(
     reverses: UUID | None = None,
 ) -> RowMapping:
     journal_id = uuid.uuid4()
-    tx.execute(
-        _INSERT,
-        {
-            "id": journal_id,
-            "e": draft.entity_id,
-            "n": next_number(tx, draft.entity_id),
-            "t": draft.template_id,
-            "tv": template_version,
-            "p": period_of(draft.accounting_date),
-            "d": draft.accounting_date,
-            "c": draft.currency or functional_currency,
-            "fc": functional_currency,
-            "desc": draft.description,
-            "h": json.dumps(draft.header, sort_keys=True),
-            "src": source,
-            "ar": auto_reverse,
-            "hash": content_hash(draft),
-            "dr": draft.total_debits(),
-            "cr": draft.total_credits(),
-            "lc": len(draft.lines),
-            "batch": batch_id,
-            "imp": import_id,
-            "rec": recurring[0] if recurring else None,
-            "recp": recurring[1] if recurring else None,
-            "rev": reverses,
-            "by": created_by,
-        },
-    )
-    write_lines(tx, journal_id, 1, draft)
-    row = load(tx, journal_id)
-    if row is None:
-        raise RuntimeError("the journal just inserted is missing")
+    values = {
+        "id": journal_id,
+        "e": draft.entity_id,
+        "t": draft.template_id,
+        "tv": template_version,
+        "p": period_of(draft.accounting_date),
+        "d": draft.accounting_date,
+        "c": draft.currency or functional_currency,
+        "fc": functional_currency,
+        "desc": draft.description,
+        "h": json.dumps(draft.header, sort_keys=True),
+        "src": source,
+        "ar": auto_reverse,
+        "hash": content_hash(draft),
+        "dr": draft.total_debits(),
+        "cr": draft.total_credits(),
+        "lc": len(draft.lines),
+        "batch": batch_id,
+        "imp": import_id,
+        "rec": recurring[0] if recurring else None,
+        "recp": recurring[1] if recurring else None,
+        "rev": reverses,
+        "by": created_by,
+    }
+    rows = line_rows(journal_id, 1, draft)
+    # The number last (Stage 13c's gate): the entity's drafts take turns at its counter row until this transaction
+    # commits, so whatever can be worked out before taking it is, and the journal comes back from its own insert.
+    row = tx.execute(_INSERT, values | {"n": next_number(tx, draft.entity_id)}).mappings().one()
+    tx.execute(_LINE, rows)
     return row
 
 

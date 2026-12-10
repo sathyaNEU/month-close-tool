@@ -11,9 +11,9 @@ from __future__ import annotations
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from close_app.errors import problem_response
 from close_app.guards import Guards, WriteRate
@@ -33,31 +33,52 @@ def _user(request: Request) -> str | None:
 _errors = logging.getLogger("close_app.errors")
 
 
-def install(app: FastAPI, *, rate: WriteRate | None = None) -> None:
-    # Added first, so it runs inside the request context below: its refusals carry the request id and are logged.
-    app.add_middleware(Guards, rate=rate)
+class RequestContext:
+    """The request id, one JSON access line, and a 500 problem for any error nothing else handled, as plain ASGI
+    (Stage 13c's gate: Starlette's ``BaseHTTPMiddleware`` gave each request a task and memory streams of its own)."""
 
-    @app.middleware("http")
-    async def _request_context(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
         raw = request.headers.get("x-request-id", "")
         token = request_id_var.set(raw if _REQUEST_ID_RE.fullmatch(raw) else None)
         started = time.perf_counter()
+        status: int | None = None
+
+        async def sending(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = int(message["status"])
+            await send(message)
+
         try:
             try:
-                response = await call_next(request)
+                await self.app(scope, receive, sending)
             except Exception as exc:  # the 500 carries no detail; the log line has it, with the same id
                 _errors.error("unhandled error", exc_info=exc)
-                response = problem_response(request, 500, "Internal error")
+                if status is not None:  # the answer has begun: the server ends the connection instead
+                    raise
+                await problem_response(request, 500, "Internal error")(scope, receive, sending)
             _access.info(
                 "request",
                 extra={
                     "method": request.method,
                     "path": request.url.path,
                     "user": _user(request),
-                    "status": response.status_code,
+                    "status": status,
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },
             )
-            return response
         finally:
             request_id_var.reset(token)
+
+
+def install(app: FastAPI, *, rate: WriteRate | None = None) -> None:
+    # Added first, so it runs inside the request context: its refusals carry the request id and are logged.
+    app.add_middleware(Guards, rate=rate)
+    app.add_middleware(RequestContext)

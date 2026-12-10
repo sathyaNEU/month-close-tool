@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Final
 
 import anyio.to_thread
 from fastapi import FastAPI
@@ -33,6 +34,28 @@ from close_app.routers import (
     smoke,
 )
 from close_app.settings import Settings
+
+# The routers in the order a request is matched against them. FastAPI tries an included router's routes one by one
+# until one matches, so the routes most requests take come first (Stage 13c's gate: matching a request against every
+# route before its own cost an instance a tenth of its CPU under a close's load). No route of one router matches a
+# request another router's route does (tests/test_routes.py), so the order chooses no handler, only the time taken.
+ROUTERS: Final = (
+    journals.router,  # the journals, their counts, the approvals inbox
+    smoke.router,  # who am I
+    delegations.router,  # notifications
+    periods.router,
+    health.router,  # the platform's health checks
+    close.router,
+    reconciliations.router,
+    governance.router,
+    groups.router,  # Stage 13a
+    people.router,
+    posting.router,
+    ledger.router,
+    rates.router,
+    personal_data.router,
+    configs.router,
+)
 
 
 def create_app(settings: Settings | None = None, *, context: AppContext | None = None) -> FastAPI:
@@ -61,21 +84,8 @@ def create_app(settings: Settings | None = None, *, context: AppContext | None =
     )
     middleware.install(app, rate=rate)
     errors.install(app)
-    app.include_router(health.router)
-    app.include_router(smoke.router)
-    app.include_router(configs.router)
-    app.include_router(governance.router)
-    app.include_router(groups.router)  # Stage 13a
-    app.include_router(journals.router)
-    app.include_router(periods.router)
-    app.include_router(delegations.router)
-    app.include_router(posting.router)
-    app.include_router(rates.router)
-    app.include_router(ledger.router)
-    app.include_router(close.router)
-    app.include_router(reconciliations.router)
-    app.include_router(people.router)
-    app.include_router(personal_data.router)
+    for router in ROUTERS:
+        app.include_router(router)
     ui.install(app, configured.ui_dir)
     return app
 
