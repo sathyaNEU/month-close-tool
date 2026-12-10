@@ -72,7 +72,7 @@ class JournalSummary(_Described):
     description: str
     header: dict[str, Any]
     status: JournalStatus
-    source: Literal["manual", "import", "recurring", "reversal"]
+    source: Literal["manual", "import", "recurring", "reversal", "matching"]  # matching: Stage 15e-3
     auto_reverse: bool
     revision: int
     content_hash: str
@@ -451,6 +451,31 @@ ReconStatus = Literal["open", "prepared", "reviewed", "certified"]
 ReconAction = Literal["refresh", "edit", "prepare", "review", "approve", "send_back", "reopen", "reassign"]
 
 
+class ReconMatchingSupport(_Described):
+    """Stage 15e-3: the match set whose side's items open at the period's end are the supporting balance."""
+
+    match_set_id: str
+    side: Literal["a", "b", "c"]
+    negate: bool  # the account carries the items' opposite sign
+
+
+class ReconMatchingRead(_Described):
+    """What the latest refresh read of the match set: the version of ``match.items`` it pinned, the items open at the
+    period's end (those still unmatched, and those matched by a match that cleared after it) and their totals in the
+    reconciliation's currency, how many in other currencies it left out, and the match set's latest run then."""
+
+    version: int
+    read_at: str
+    period_end: str
+    open_items: int
+    open_minor: int
+    cleared_items: int
+    cleared_minor: int
+    other_currencies: dict[str, int]
+    latest_run_id: str
+    latest_run_at: str
+
+
 class Reconciliation(_Described):
     """A reconciliation (Stage 8c): a frozen copy of its profile, the balances last recorded and its sign-offs.
     ``unexplained_minor`` is the GL balance less the supporting balance less the listed items, once both balances
@@ -468,7 +493,7 @@ class Reconciliation(_Described):
     preparer: str
     reviewer: str
     approver: str | None
-    supporting_source: Literal["entered", "stored_value", "seller_payables", "psp_balance"]
+    supporting_source: Literal["entered", "stored_value", "seller_payables", "psp_balance", "match_set"]
     currency: str
     tolerance_minor: int
     auto_rule: Literal["zero_balance", "no_activity", "within_tolerance_of_last"] | None
@@ -498,6 +523,34 @@ class Reconciliation(_Described):
     within_tolerance: bool | None
     current: bool | None
     allowed_actions: list[ReconAction]
+    matching_support: ReconMatchingSupport | None = None  # Stage 15e-3
+    matching_read: ReconMatchingRead | None = None
+
+
+class ReconMatchingItem(_Described):
+    """An item a reconciliation's supporting balance counted (Stage 15e-3), as the match set held it at the version the
+    refresh read: still unmatched then, or matched by a match that cleared after the period's end."""
+
+    match_set_id: str
+    item_id: str
+    role: str
+    status: Literal["open", "suggested", "in_transit", "held", "matched"]  # at the read; matched: cleared since
+    transaction_date: str
+    value_date: str | None
+    currency: str
+    amount_minor: int
+    reference: str | None
+    reference_2: str | None
+    description: str | None
+    group_id: str | None
+    cleared_on: str | None
+    age_days: int  # from its transaction date to the period's end
+
+
+class ReconMatchingItemPage(_Described):
+    items: list[ReconMatchingItem]
+    next_cursor: str | None
+    version: int | None  # the version of match.items the refresh read; None before any read
 
 
 class ReconciliationRow(Reconciliation):
@@ -1152,6 +1205,7 @@ class MatchingItem(_Described):
     date_1: str | None
     date_2: str | None
     source_key: str | None  # the landing row's identity key values, as canonical JSON
+    cleared_on: str | None = None  # Stage 15e-3: matched, the latest transaction date among its match's members
 
 
 class MatchingTotal(_Described):
@@ -1625,6 +1679,34 @@ class MatchingUpload(_Described):
 class MatchingUploadList(_Described):
     items: list[MatchingUpload]
     next_cursor: str | None
+
+
+class MatchingToReconciliation(_Described):
+    """Picked items made one reconciling item (Stage 15e-3): the reconciliation as it now is, and the item."""
+
+    reconciliation: Reconciliation
+    recon_item_id: str
+    items: int
+    amount_minor: int
+
+
+class MatchingItemLink(_Described):
+    """What an item was handed on to (Stage 15e-3): a reconciling item or a journal, and whether it still holds it (a
+    reconciling item still listed, a journal not cancelled)."""
+
+    kind: Literal["reconciliation", "journal"]
+    entity_id: str
+    period: str | None  # a reconciling item's reconciliation
+    profile_id: str | None
+    ref: str  # the reconciling item's id, or the journal's
+    detail: str  # the reconciling item's kind, or the journal's status
+    live: bool
+    created_by: str
+    created_at: str
+
+
+class MatchingItemLinks(_Described):
+    items: list[MatchingItemLink]
 
 
 class MatchingTableColumn(_Described):

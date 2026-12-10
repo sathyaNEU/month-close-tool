@@ -39,7 +39,8 @@ from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Final
 
@@ -47,7 +48,7 @@ from sqlalchemy import Connection, RowMapping, text
 
 from close_app import audit, close_configs
 from close_app.authz import Action, holds
-from close_app.close import gate, supporting
+from close_app.close import gate, matching_support, supporting
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.identity import Principal
@@ -70,7 +71,8 @@ FIELDS: Final = (
     "preparer", "reviewer", "approver", "supporting_source", "currency", "tolerance_minor", "auto_rule",
     "instructions", "status", "gl_minor", "activity_minor", "gl_lines", "gl_read_at", "supporting_minor",
     "supporting_note", "supporting_run_id", "prepared_by", "prepared_at", "reviewed_by", "reviewed_at", "approved_by",
-    "approved_at", "certified_at", "auto_evidence", "generated_by", "generated_at", "row_version",
+    "approved_at", "certified_at", "auto_evidence", "generated_by", "generated_at", "row_version", "matching_support",
+    "matching_read",
 )  # fmt: skip
 ITEM_FIELDS: Final = (
     "item_id", "kind", "description", "reference", "amount_minor", "arose_on", "expected_clear_on", "journal_id",
@@ -96,8 +98,9 @@ _GENERATED: Final = text(
 _INSERT: Final = text(
     "INSERT INTO reconciliations (entity_id, period, profile_id, profiles_id, profiles_version, name, account, risk, "
     "frequency, preparer, reviewer, approver, supporting_source, currency, tolerance_minor, auto_rule, instructions, "
-    "status, generated_by) VALUES (:e, :p, :r, :pid, :pv, :name, :account, :risk, :freq, :prep, :rev, :appr, :src, "
-    ":cur, :tol, :auto, :ins, 'open', :by) ON CONFLICT (entity_id, period, profile_id) DO NOTHING RETURNING profile_id"
+    "status, generated_by, matching_support) VALUES (:e, :p, :r, :pid, :pv, :name, :account, :risk, :freq, :prep, "
+    ":rev, :appr, :src, :cur, :tol, :auto, :ins, 'open', :by, CAST(:ms AS jsonb)) "
+    "ON CONFLICT (entity_id, period, profile_id) DO NOTHING RETURNING profile_id"
 )
 _PREVIOUS: Final = text(  # the latest earlier certified reconciliation of the profile
     "SELECT * FROM reconciliations WHERE entity_id = :e AND profile_id = :r AND period < :p AND status = 'certified' "
@@ -162,6 +165,18 @@ _OPENED: Final = text(  # back to open by a person, who also turns its auto-cert
 _COMPUTED: Final = text(  # Stage 8c-2: a computed supporting balance and the run it came from
     "UPDATE reconciliations SET supporting_minor = :s, supporting_note = :n, supporting_run_id = :run, "
     "row_version = row_version + 1 WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_MATCHED: Final = text(  # Stage 15e-3: a supporting balance read from a match set, and what the read found
+    "UPDATE reconciliations SET supporting_minor = :s, supporting_note = :n, matching_read = CAST(:m AS jsonb), "
+    "row_version = row_version + 1 WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
+_SUPPORTS: Final = text(  # the match sets the period's reconciliations (or one) read their supporting balance from
+    "SELECT DISTINCT matching_support FROM reconciliations WHERE entity_id = :e AND period = :p "
+    "AND supporting_source = 'match_set' AND (CAST(:r AS text) IS NULL OR profile_id = :r)"
+)
+_LATEST_MATCHING_RUN: Final = text(
+    "SELECT run_id, settled_at FROM matching_runs WHERE match_set_id = :ms AND entity_id = :e AND status = 'succeeded' "
+    "ORDER BY settled_at DESC, run_id DESC LIMIT 1"
 )
 _SUPPORTED: Final = text(
     "UPDATE reconciliations SET supporting_minor = :s, supporting_note = :n, row_version = row_version + 1 "
@@ -553,6 +568,7 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
                 "auto": profile.auto_certify,
                 "ins": profile.instructions,
                 "by": p.user_id,
+                "ms": None if profile.matching is None else json.dumps(profile.matching.model_dump(mode="json")),
             },
         ).first()
         if created is None:  # generated already, by an earlier version or a concurrent request
@@ -604,15 +620,25 @@ class GlRead:
 
     started: datetime
     accounts: dict[str, tuple[int, int, int]]  # account -> (closing, net activity, lines in the period)
+    # Stage 15e-3: each match set and side a reconciliation reads its supporting balance from, as read then
+    matching: Mapping[tuple[str, str], matching_support.MatchingRead] = field(default_factory=dict)
 
     def balance(self, account: str) -> tuple[int, int, int]:
         return self.accounts.get(account, (0, 0, 0))
 
 
-def read_gl(ctx: AppContext, p: Principal, entity_id: str, period: str) -> GlRead:
+def read_gl(ctx: AppContext, p: Principal, entity_id: str, period: str, profile_id: str | None = None) -> GlRead:
+    """The period's GL balances, and the match sets its reconciliations (or ``profile_id``'s) are supported by, each
+    read once at one version (Stage 15e-3)."""
     with ctx.engine.connect() as conn:
         started: datetime = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
+        supports = [r[0] for r in conn.execute(_SUPPORTS, {"e": entity_id, "p": period, "r": profile_id})]
     found = balances(ctx, p, entity_id, period)
+    _, end = periods.bounds(period)
+    matching = {
+        matching_support.key(s): matching_support.read(ctx, p, entity_id, end, s)
+        for s in {json.dumps(s, sort_keys=True): s for s in supports}.values()
+    }
     accounts = {
         str(a["account"]): (
             int(a["closing_minor"]),
@@ -621,7 +647,7 @@ def read_gl(ctx: AppContext, p: Principal, entity_id: str, period: str) -> GlRea
         )
         for a in found["accounts"]
     }
-    return GlRead(started, accounts)
+    return GlRead(started, accounts, matching)
 
 
 def refreshable(conn: Connection, entity_id: str, period: str, profile_id: str | None, *, p: Principal) -> None:
@@ -690,7 +716,10 @@ def _record(
         "lines": lines,
         "read_at": read.started.isoformat(),
     }
-    supporting_moved = _computed(tx, row, detail) if row["supporting_source"] != "entered" else False
+    if row["supporting_source"] == "match_set":
+        supporting_moved = _matched(tx, row, read, detail)
+    else:
+        supporting_moved = _computed(tx, row, detail) if row["supporting_source"] != "entered" else False
     if row["status"] != "open" and (gl != row["gl_minor"] or supporting_moved):
         tx.execute(_RESET, _key(row))
         detail["reset_from"] = row["status"]
@@ -722,6 +751,40 @@ def _computed(tx: Connection, row: RowMapping, detail: dict[str, Any]) -> bool:
         note = f"{row['supporting_source']}, computed by run {run_id}"
         tx.execute(_COMPUTED, _key(row) | {"s": value, "n": note, "run": run_id})
     detail |= {"supporting_minor": value, "supporting_run_id": str(run_id)}
+    return row["supporting_minor"] is not None and value != row["supporting_minor"]
+
+
+def _matched(tx: Connection, row: RowMapping, read: GlRead, detail: dict[str, Any]) -> bool:
+    """Record the supporting balance a match set gives (Stage 15e-3): its side's items open at the period's end in the
+    reconciliation's currency, as the refresh read them; whether it differs from the one the reconciliation had."""
+    support = row["matching_support"]
+    found = read.matching.get(matching_support.key(support))
+    latest = tx.execute(_LATEST_MATCHING_RUN, {"ms": support["match_set_id"], "e": row["entity_id"]}).mappings().first()
+    if found is None or found.version is None or latest is None:
+        detail["supporting"] = f"match set {support['match_set_id']} has no run in {row['entity_id']}"
+        return False
+    n_open, open_minor, n_cleared, cleared_minor = found.counted(row["currency"])
+    total = open_minor + cleared_minor
+    value = -total if support.get("negate") else total
+    _, end = periods.bounds(row["period"])
+    others = found.others(row["currency"])
+    record = {
+        "version": found.version,
+        "read_at": read.started.isoformat(),
+        "period_end": end.isoformat(),
+        "open_items": n_open,
+        "open_minor": open_minor,
+        "cleared_items": n_cleared,
+        "cleared_minor": cleared_minor,
+        "other_currencies": others,
+        "latest_run_id": str(latest["run_id"]),
+        "latest_run_at": latest["settled_at"].isoformat(),
+    }
+    left_out = f"; {sum(others.values())} in other currencies left out" if others else ""
+    note = f"match set {support['match_set_id']}, side {support['side']}: {n_open + n_cleared} items open at {end}"
+    note += left_out
+    tx.execute(_MATCHED, _key(row) | {"s": value, "n": note, "m": json.dumps(record)})
+    detail |= {"supporting_minor": value, "matching_version": found.version, "matching_items": n_open + n_cleared}
     return row["supporting_minor"] is not None and value != row["supporting_minor"]
 
 

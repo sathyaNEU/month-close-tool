@@ -187,7 +187,7 @@ def list_journals(
     awaiting: Annotated[
         Literal["me"] | None, Query(description="Only journals waiting at a level the caller may approve now.")
     ] = None,
-    source: Annotated[Literal["manual", "import", "recurring", "reversal"] | None, Query()] = None,
+    source: Annotated[Literal["manual", "import", "recurring", "reversal", "matching"] | None, Query()] = None,
     import_id: Annotated[UUID | None, Query(description="Only the journals this import created.")] = None,
     batch_id: Annotated[UUID | None, Query(description="Only the journals in this batch.")] = None,
     unbatched: Annotated[bool, Query(description="Only journals in no batch.")] = False,

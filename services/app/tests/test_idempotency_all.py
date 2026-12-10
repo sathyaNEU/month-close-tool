@@ -421,8 +421,27 @@ def _reconciliations(r: Replayer, client: TestClient, ctx: AppContext, fake: Fak
     assert move("cash_operating", "review", "1004")["status"] == "reviewed"  # high risk: its approver certifies
     assert move("cash_operating", "approve", "1005")["status"] == "certified"
     move("psp_clearing", "reassign", ADMIN, {"approver": APPROVER})
+    _handoffs(r)
     retire = {"effective_to": "2027-01-01"}
     r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active["etag"])
+
+
+def _handoffs(r: Replayer) -> None:
+    """Stage 15e-3: two of the matching items _matching_commands put in the lake handed on, one to October's PSP
+    clearing reconciliation as a reconciling item, the other to a draft journal (each with the step's own audit event
+    and the hand-off's)."""
+    base = "/api/v1/matching/sets/{match_set_id}"
+    url = "/api/v1/matching/sets/t1_orders_stripe"
+    recon = {"entity_id": "US01", "period": "2026-10", "profile_id": "psp_clearing", "kind": "timing",
+             "description": "a payout in transit", "expected_clear_on": "2026-11-03",
+             "items": [{"item_id": "r-a6", "item_version": 1}]}  # fmt: skip
+    made = r.post(f"{base}/to-reconciliation", f"{url}/to-reconciliation", "1001", recon, writes=2)
+    assert (made["items"], made["amount_minor"]) == (1, 8)
+    journal = {"entity_id": "US01", "template_id": "sample_standard_journal", "accounting_date": "2026-10-30",
+               "account": "6030", "offset_account": "2430",
+               "items": [{"item_id": "r-a7", "item_version": 1}]}  # fmt: skip
+    drafted = r.post(f"{base}/to-journal", f"{url}/to-journal", "1001", journal, writes=2)
+    assert (drafted["status"], drafted["source"]) == ("draft", "matching")
 
 
 def _matching_commands(r: Replayer, lake: ReferenceBackend, run_id: str, ctx: AppContext) -> None:

@@ -30,8 +30,10 @@ from close_contracts.config.journaling import ACCOUNT_CODE, ENTITY, NAME
 Risk = Literal["low", "medium", "high"]
 Frequency = Literal["monthly", "quarterly"]
 # Entered by the preparer, or computed by the supporting-balances job (8c-2): the stored-value roll-forward (template
-# 8), the open seller payables and the payment providers' balances (template 12).
-SupportingSource = Literal["entered", "stored_value", "seller_payables", "psp_balance"]
+# 8), the open seller payables and the payment providers' balances (template 12); or read from a match set's items
+# open at the period's end (Stage 15e-3).
+SupportingSource = Literal["entered", "stored_value", "seller_payables", "psp_balance", "match_set"]
+Side = Literal["a", "b", "c"]
 AutoRule = Literal["zero_balance", "no_activity", "within_tolerance_of_last"]
 ItemKind = Literal["timing", "adjustment", "list_component"]
 AgeBucket = Literal["0-30", "31-60", "61-90", "over-90"]
@@ -42,6 +44,16 @@ MAX_MINOR: Final = 10**18 - 1  # the platform's range (close_contracts.money)
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class MatchingSupport(_Strict):
+    """Where a reconciliation supported by a match set reads its supporting balance (Stage 15e-3): the side's items in
+    the entity that were open at the period's end, their amounts negated when the account carries the opposite sign
+    (a liability supported by the payments it owes, say)."""
+
+    match_set_id: str = Field(pattern=SLUG)
+    side: Side
+    negate: bool = False
 
 
 class ReconProfile(_Strict):
@@ -55,6 +67,7 @@ class ReconProfile(_Strict):
     reviewer: str = Field(pattern=PRINCIPAL)
     approver: str | None = Field(default=None, pattern=PRINCIPAL)  # high risk: approves after the reviewer
     supporting: SupportingSource = "entered"
+    matching: MatchingSupport | None = None  # Stage 15e-3: with supporting match_set, and only then
     tolerance_minor: dict[str, int] = Field(default_factory=dict)  # by functional currency; absent means zero
     auto_certify: AutoRule | None = None
     instructions: str = Field(default="", max_length=4000)
@@ -70,6 +83,8 @@ class ReconProfile(_Strict):
             raise ValueError("only a high-risk reconciliation has an approver")
         if self.risk == "high" and self.auto_certify is not None:
             raise ValueError("a high-risk reconciliation is never certified automatically")
+        if (self.supporting == "match_set") != (self.matching is not None):
+            raise ValueError("a supporting balance from a match set names it in matching, and only then")
         bad = [e for e in self.entities if not re.fullmatch(ENTITY, e)]
         if bad or len(set(self.entities)) != len(self.entities):
             raise ValueError(f"entities must be distinct entity ids: {bad}")

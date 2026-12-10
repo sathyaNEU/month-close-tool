@@ -8,6 +8,7 @@
     GET  /supporting/runs?entity_id=                            an entity's latest runs
     GET  /supporting/runs/{run_id}?period=                      one run, with its balances (a period's, if named)
     GET  /reconciliations/{entity_id}/{period}/{profile_id}     one, with its items, their ages and its history
+    GET  .../{profile_id}/matching-items?section=               the match set's items its supporting balance counted
     POST .../{profile_id}:refresh                               its preparer reads its GL balance
     POST .../{profile_id}:support                               its preparer enters the supporting balance
     POST .../{profile_id}/items                                 its preparer lists a reconciling item
@@ -46,6 +47,7 @@ from close_app.api_models import (
     ReconciliationDetail,
     ReconciliationPage,
     ReconciliationSummary,
+    ReconMatchingItemPage,
     RefreshedReconciliations,
     SupportingRun,
     SupportingRunDetail,
@@ -53,7 +55,7 @@ from close_app.api_models import (
     described,
 )
 from close_app.authz import Action, access
-from close_app.close import reconciliations, supporting
+from close_app.close import matching_support, reconciliations, supporting
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, require
@@ -348,6 +350,52 @@ def get_reconciliation(request: Request, p: Caller, entity_id: str, period: str,
         return reconciliations.detail(conn, p, entity_id, period, profile_id)
 
 
+@router.get(
+    ONE + "/matching-items",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="list_reconciliation_matching_items",
+    responses=described(ReconMatchingItemPage),
+)
+def list_reconciliation_matching_items(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    section: Annotated[matching_support.Section, Query()] = "open",
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """The items a reconciliation supported by a match set counted at its latest refresh (Stage 15e-3), in its currency,
+    read again at the version that refresh read, a page at a time, the oldest first: those still unmatched then
+    (``open``), or matched by a match that cleared after the period's end (``cleared``)."""
+    require(p, Action.JOURNAL_READ, [entity_id], target=reconciliations.target(entity_id, period, profile_id))
+    ctx = _ctx(request)
+    with ctx.engine.connect() as conn:
+        row = reconciliations.one(conn, entity_id, period, profile_id)
+    support, read = row["matching_support"], row["matching_read"]
+    if support is None or read is None:  # not supported by a match set, or not read yet: nothing counted
+        return {"items": [], "next_cursor": None, "version": None}
+    end = date.fromisoformat(read["period_end"])
+    page = matching_support.items(
+        ctx,
+        p,
+        entity_id,
+        end,
+        support=support,
+        section=section,
+        currency=row["currency"],
+        version=int(read["version"]),
+        cursor=cursor,
+    )
+    items = [
+        {k: r.get(k) for k in matching_support.LISTED}
+        | {"age_days": (end - date.fromisoformat(str(r["transaction_date"]))).days}
+        for r in page.rows
+    ]
+    return {"items": items, "next_cursor": page.next_cursor, "version": read["version"]}
+
+
 def _move(
     request: Request,
     p: Principal,
@@ -395,7 +443,7 @@ def refresh_reconciliation(
         return stored
     with ctx.engine.connect() as conn:
         reconciliations.refreshable(conn, entity_id, period, profile_id, p=p)
-    read = reconciliations.read_gl(ctx, p, entity_id, period)  # outside the transaction
+    read = reconciliations.read_gl(ctx, p, entity_id, period, profile_id)  # outside the transaction
     return _move(
         request,
         p,

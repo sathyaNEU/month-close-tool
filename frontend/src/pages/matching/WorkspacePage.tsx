@@ -45,6 +45,7 @@ import { DataGrid, type GridColumn } from "../../ui/DataGrid";
 import { Empty, Panel } from "../../ui/page";
 import { SelectionBar, useSelection, type Selection } from "./commands";
 import { Amount, ItemStatus, itemName, itemPath } from "./results";
+import { HandOff } from "./handoff";
 import { MATCHING } from "./shared";
 
 const STATUSES = ["open", "held", "in_transit", "suggested", "matched", "voided"] as const;
@@ -338,6 +339,7 @@ function PicksBar({ matchSetId, entity, spec, selection }: {
           kinds={["manual_match", "hold", "release"]}
           limits={spec.manual_match}
         />
+        <HandOff matchSetId={matchSetId} entity={entity} picked={picked} onDone={selection.clear} />
       </Stack>
     </Paper>
   );

@@ -669,7 +669,11 @@ class _Run:
                 "suggestion_group_id": None,
                 **self._shown(item_id),
             }
-        compared = ("data_source_id", "role", "item_version", "status", "group_id", "suggestion_group_id", *SHOWN)
+        for item_id, cleared in self._cleared().items():
+            self.final[item_id]["cleared_on"] = cleared
+        compared = (
+            "data_source_id", "role", "item_version", "status", "group_id", "suggestion_group_id", *SHOWN, "cleared_on"
+        )  # fmt: skip
         for item_id, row in sorted(self.final.items()):
             before = self.ours.get(item_id)
             if before is not None and all(before.get(k) == row[k] for k in compared):
@@ -684,6 +688,20 @@ class _Run:
                 }
             )
         self.out.state_log = sorted(self.log.rows, key=lambda r: (r["item_id"], r["seq"]))
+
+    def _cleared(self) -> dict[str, Any]:
+        """Each item's clearing date (Stage 15e-3): for a matched item, the latest transaction date among its match's
+        members, so a reconciliation finds what was still open at a period's end; None for any other item."""
+        by_group: dict[str, list[str]] = {}
+        for item_id, row in self.final.items():
+            if row["status"] == "matched" and row["group_id"]:
+                by_group.setdefault(row["group_id"], []).append(item_id)
+        cleared: dict[str, Any] = dict.fromkeys(self.final)
+        for members in by_group.values():
+            dates = [d for d in (self.final[i]["transaction_date"] for i in members) if d is not None]
+            for item_id in members:
+                cleared[item_id] = max(dates) if dates else None
+        return cleared
 
     def groups(self) -> None:
         """This run's groups and their members, the groups it broke, and orphans of runs that never committed."""

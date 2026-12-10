@@ -272,6 +272,8 @@ function Source({ journal }: { journal: Journal }) {
           )}
         </>
       );
+    case "matching":
+      return <>{t("journal.source.matching")}</>;
     default:
       return <>{t("journal.source.manual")}</>;
   }

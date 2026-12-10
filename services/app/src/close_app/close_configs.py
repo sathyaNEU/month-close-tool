@@ -44,6 +44,9 @@ _OTHERS_ACTIVE: Final = text(
     "SELECT config_id FROM config_versions WHERE kind = :k AND status = 'active' AND config_id <> :c"
 )
 _ROLES: Final = text("SELECT role FROM effective_roles WHERE user_id = :u AND scope = :e")  # Stage 13a: groups too
+_MATCH_SETS: Final = text(  # Stage 15e-3: the match sets a supporting balance may read, and the entities they match in
+    "SELECT config_id, entity_ids FROM config_versions WHERE kind = 'match_set' AND status = ANY (:statuses)"
+)
 
 
 def _invalid(issues: list[dict[str, str]]) -> Problem:
@@ -79,6 +82,14 @@ def _entities(tx: Connection, statuses: tuple[str, ...]) -> EntitySet | None:
 def _chart(tx: Connection, statuses: tuple[str, ...]) -> ChartOfAccounts | None:
     spec = _latest(tx, ConfigKind.CHART_OF_ACCOUNTS, statuses)
     return ChartOfAccounts.model_validate(spec) if spec is not None else None
+
+
+def _match_sets(tx: Connection, statuses: tuple[str, ...]) -> dict[str, set[str]]:
+    """Each match set in a version of ``statuses``, and the entities those versions match in."""
+    found: dict[str, set[str]] = {}
+    for config_id, entity_ids in tx.execute(_MATCH_SETS, {"statuses": list(statuses)}):
+        found.setdefault(str(config_id), set()).update(entity_ids or ())
+    return found
 
 
 def holds(tx: Connection, user_id: str, action: Action, entity_id: str) -> bool:
@@ -134,10 +145,13 @@ def _recon_issues(
     tx: Connection, model: ReconProfiles, entities: EntitySet | None, chart: ChartOfAccounts | None, *, roles: bool
 ) -> list[Issue]:
     """Stage 8c: each profile's entities in the entity set, its account in the chart, and, at activation, its people
-    holding the close's roles in each entity it applies to (the approver reviews, so needs ``close.review``)."""
+    holding the close's roles in each entity it applies to (the approver reviews, so needs ``close.review``).
+    Stage 15e-3: a supporting balance from a match set names one saved (active, at activation) that matches in each
+    entity the profile applies to."""
     if entities is None:
         return [Issue("no_entities", "/", "no entity set exists")]
     known = {e.entity_id for e in entities.entities}
+    match_sets = _match_sets(tx, ("active",) if roles else LIVE)
     issues: list[Issue] = []
     for n, profile in enumerate(model.profiles):
         where = f"/profiles/{n}"
@@ -148,6 +162,17 @@ def _recon_issues(
             issues.append(
                 Issue("unknown_account", f"{where}/account", f"account {profile.account} is not in the chart")
             )
+        if profile.matching is not None:
+            match_set_id, at = profile.matching.match_set_id, f"{where}/matching/match_set_id"
+            outside = sorted(
+                (set(profile.entities) & known if profile.entities else known) - match_sets.get(match_set_id, set())
+            )
+            if match_set_id not in match_sets:
+                state = "active" if roles else "saved"
+                issues.append(Issue("unknown_match_set", at, f"no match set {match_set_id} is {state}"))
+            elif outside:
+                message = f"match set {match_set_id} doesn't match in {', '.join(outside)}"
+                issues.append(Issue("match_set_entity", at, message))
         if not roles:
             continue
         people = [

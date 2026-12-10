@@ -24,6 +24,11 @@
    alice can't. alice's data source reads it, and her match set's first run finds it empty; a credit for one of tiny's
    payouts is appended, and the next run, pinned to the table's new version, matches it with its payout. The table
    can't be removed while the data source names it.
+11. Stage 15e-3, on a copy of the bank template whose side b reads a table holding one credit, two months late: the
+   late rule suggests it with its payout, and the reconciliation of US01's October supported by the payouts open at
+   its end counts all three. alice confirms the suggestion; the next refresh counts the same, the payout now matched
+   after October's end. One payout goes to October's cash reconciliation as a timing item (never to the one that
+   counts it already), another to a draft journal, which is cancelled; each is linked to what holds it.
 6. Stage 15b-2, on a match set of its own: alice unmatches two matches, and each command starts the run that applies
    it (or waits for the one in progress); their items are held, and the waterfall doesn't match them again. She
    matches them across by hand, which leaves a difference: dave, a controller, approves one and declines the other,
@@ -36,13 +41,13 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
 from stacklib import User, external_table, wait_until
-from test_13_journals import _post
+from test_13_journals import _active, _make_active, _post, _sample
 from test_15_fx_journals import _rates_in_the_lake
 
 from close_contracts.config.data_source import DataSource
@@ -432,6 +437,37 @@ REGISTERED_COLUMNS = (  # Stage 15e-2: bank credits in a table already in Databr
 )
 
 
+def _credits(source_id: str, table: str) -> dict[str, Any]:
+    """A data source of the bank credits in ``table``, a table with ``REGISTERED_COLUMNS``."""
+    return {
+        "source_id": source_id,
+        "landing_table": table,
+        "identity_key": ["line_id"],
+        "mapping": {
+            "entity_id": {"col": "entity_code"},
+            "currency": {"col": "currency"},
+            "amount_minor": {"fn": "to_minor_units", "args": [{"col": "amount"}, {"col": "currency"}]},
+            "transaction_date": {"col": "credited_on"},
+            "value_date": {"col": "credited_on"},
+            "reference": {"col": "payout"},
+        },
+    }
+
+
+def _reading(alice: User, dave: User, match_set_id: str, credits: dict[str, Any]) -> str:
+    """The bank template in US01 under ``match_set_id``, matching tiny's Stripe payouts (side a, a data source of its
+    own) with ``credits`` (side b), both active."""
+    payouts = SOURCES["stripe_payouts"].model_dump(mode="json") | {"source_id": f"stripe_payo_{match_set_id[-8:]}"}
+    for spec in (credits, payouts):
+        _activate(alice, dave, "data-sources", spec)
+    match_set = BY_ID[TEMPLATE].model_dump(mode="json") | {"match_set_id": match_set_id, "entity_ids": ["US01"]}
+    match_set["sources"] = [{"role": "a", "source_id": payouts["source_id"], "scope": None},
+                            {"role": "b", "source_id": credits["source_id"], "scope": None}]  # fmt: skip
+    _activate(alice, dave, "match-sets", match_set)
+    _rates_in_the_lake(alice)  # the generator's tiny data, written once
+    return match_set_id
+
+
 def test_a_registered_table_is_read_by_a_data_source_and_its_match_set_runs_on_the_stack() -> None:
     alice, dave = User("alice"), User("dave")
     suffix = uuid.uuid4().hex[:8]
@@ -451,28 +487,8 @@ def test_a_registered_table_is_read_by_a_data_source_and_its_match_set_runs_on_t
     nothing = _post(dave, "/api/v1/matching/tables", {"table_name": f"e2e_ext_{suffix}.bank.nothing"})
     assert nothing.status_code == 404, nothing.text  # no Delta table there
 
-    credits = {
-        "source_id": f"credits_tb_{suffix}",
-        "landing_table": table,
-        "identity_key": ["line_id"],
-        "mapping": {
-            "entity_id": {"col": "entity_code"},
-            "currency": {"col": "currency"},
-            "amount_minor": {"fn": "to_minor_units", "args": [{"col": "amount"}, {"col": "currency"}]},
-            "transaction_date": {"col": "credited_on"},
-            "value_date": {"col": "credited_on"},
-            "reference": {"col": "payout"},
-        },
-    }
-    payouts = SOURCES["stripe_payouts"].model_dump(mode="json") | {"source_id": f"stripe_payo_{suffix}"}
-    for spec in (credits, payouts):
-        _activate(alice, dave, "data-sources", spec)
-    match_set = BY_ID[TEMPLATE].model_dump(mode="json") | {"match_set_id": f"t3_tb_{suffix}", "entity_ids": ["US01"]}
-    match_set["sources"] = [{"role": "a", "source_id": payouts["source_id"], "scope": None},
-                            {"role": "b", "source_id": credits["source_id"], "scope": None}]  # fmt: skip
-    _activate(alice, dave, "match-sets", match_set)
-    _rates_in_the_lake(alice)  # the generator's tiny data, written once
-    ms = match_set["match_set_id"]
+    credits = _credits(f"credits_tb_{suffix}", table)
+    ms = _reading(alice, dave, f"t3_tb_{suffix}", credits)
     first = _match(alice, ms)  # the table is empty
     assert first["status"] == "succeeded", first
     items = alice.http.get(f"/api/v1/matching/sets/{ms}/items?entity_id=US01&page_size=500").json()["items"]
@@ -497,3 +513,181 @@ def test_a_registered_table_is_read_by_a_data_source_and_its_match_set_runs_on_t
     [summary] = [t for t in listed if t["table_name"] == table]
     busy = _post(dave, f"/api/v1/matching/tables/{table}:remove", None, etag=summary["etag"])
     assert busy.status_code == 409, busy.text  # the data source names it
+
+
+# Stage 15e-3: a period no other test opens (tiny's payouts are July's), and a credit after its end.
+OCTOBER = "2026-10"
+LATE = "2026-11-02"
+RECON_PROFILES = "/api/v1/reconciliation-profiles"
+
+
+def _tiny_payouts() -> list[dict[str, Any]]:
+    """tiny's USD payouts in US01 as the bank template reads them (side a), the earliest first: the rows the stack's
+    lake holds, planned in memory as the first test plans them."""
+    rows = generate(11, PROFILES["tiny"], "e2e", tokenizer=Tokenizer(TEST_KEY)).rows
+    template = BY_ID[TEMPLATE]
+    landing = [SourceRows(SOURCES[b.source_id], rows[SOURCES[b.source_id].landing_table], 0) for b in template.sources]
+    at = datetime.now(UTC)
+    planned = plan_run(template, "US01", landing, State(), run_id="e2e", at=at, as_of=at.date(), calendars=CALENDARS)
+    payouts = [i for i in planned.items if i["role"] == "a" and i["currency"] == "USD"]
+    return sorted(payouts, key=lambda i: (i["transaction_date"], i["item_id"]))
+
+
+def _journaling_ready(alice: User, dave: User) -> None:
+    """The sample chart, entities, dimensions, approval matrix and standard journal, active if none of each is."""
+    for resource, prefix, config_id in (
+        ("accounts", "accounts-sample_chart", None),
+        ("entities", "entities-sample_entities", None),
+        ("dimensions", "dimensions-sample_dimensions", None),
+        ("approval-matrices", "approval-matrices-sample_approval_matrix", None),
+        ("journal-templates", "journal-templates-sample_standard_journal", "sample_standard_journal"),
+    ):
+        if not _active(alice, resource, config_id):
+            _make_active(alice, dave, resource, _sample(prefix))
+
+
+def _profiles_with(alice: User, dave: User, profile: dict[str, Any]) -> None:
+    """The active reconciliation profiles (the sample's if none are) with ``profile`` in place of an earlier run's, as
+    their next version: one set is active at a time, and the browser suite's sample data keeps the one it finds."""
+    body = _sample("reconciliation-profiles-sample_reconciliations")
+    spec, effective = body["spec"], date.fromisoformat(body["effective_from"])
+    for config in alice.http.get(RECON_PROFILES).json()["items"]:
+        versions = alice.http.get(f"{RECON_PROFILES}/{config['config_id']}/versions").json()["items"]
+        for v in versions:
+            if v["status"] == "active":
+                url = f"{RECON_PROFILES}/{v['config_id']}/versions/{v['version']}"
+                spec = alice.http.get(url).json()["spec"]
+                effective = date.fromisoformat(v["effective_from"]) + timedelta(days=1)  # a new version starts later
+    spec["profiles"] = [p for p in spec["profiles"] if not p["profile_id"].startswith("e2e_ms_")] + [profile]
+    _make_active(alice, dave, "reconciliation-profiles", {"effective_from": effective.isoformat(), "spec": spec})
+
+
+def _picked(items: Mapping[str, Mapping[str, Any]], *ids: str) -> list[dict[str, Any]]:
+    return [{"item_id": i, "item_version": items[i]["item_version"]} for i in ids]
+
+
+def _links(user: User, match_set_id: str, item_id: str) -> list[tuple[str, bool, str | None]]:
+    found = user.http.get(f"/api/v1/matching/sets/{match_set_id}/items/{item_id}/links?entity_id=US01")
+    assert found.status_code == 200, found.text
+    return [(link["kind"], link["live"], link["profile_id"]) for link in found.json()["items"]]
+
+
+def _late_credit(alice: User, dave: User, suffix: str) -> tuple[str, list[dict[str, Any]], list[str]]:
+    """The bank template reading a registered table that holds one credit for tiny's first payout, two months late:
+    its first run. The match set's id, tiny's three payouts and their item ids, in that order."""
+    payouts = _tiny_payouts()
+    amount = float(Decimal(payouts[0]["amount_minor"]).scaleb(-2))  # USD's two decimals, sent as a JSON number
+    late = {"entity_code": "US01", "line_id": 1, "credited_on": LATE, "amount": amount, "currency": "USD",
+            "payout": payouts[0]["reference_2"], "rate": 1.0}  # fmt: skip
+    table = f"e2e_rc_{suffix}.bank.credits"
+    external_table(table, REGISTERED_COLUMNS, [late])
+    registered = _post(dave, "/api/v1/matching/tables", {"table_name": table})
+    assert registered.status_code == 201, registered.text
+    ms = _reading(alice, dave, f"t3_rc_{suffix}", _credits(f"credits_rc_{suffix}", table))
+    run = _match(alice, ms)
+    assert run["status"] == "succeeded", run
+    items = _items(alice, ms)
+    by_reference = {i["reference_2"]: i["item_id"] for i in items.values() if i["role"] == "a"}
+    ids = [by_reference[p["reference_2"]] for p in payouts]
+    assert [items[i]["status"] for i in ids] == ["suggested", "open", "open"]  # the late rule suggests, no more
+    return ms, payouts, ids
+
+
+def _october(alice: User, dave: User, ms: str, profile_id: str) -> str:
+    """A reconciliation of the payouts not yet in the bank (a profile of its own, on a free account), generated for
+    US01's October with the rest: its URL."""
+    _profiles_with(alice, dave, {
+        "profile_id": profile_id, "name": "Stripe payouts not yet in the bank", "account": "1120",
+        "entities": ["US01"], "frequency": "monthly", "risk": "medium", "preparer": "1001", "reviewer": "1004",
+        "approver": None, "auto_certify": None, "supporting": "match_set", "tolerance_minor": {},
+        "instructions": "", "matching": {"match_set_id": ms, "side": "a", "negate": False},
+    })  # fmt: skip
+    if dave.http.get(f"/api/v1/periods/US01/{OCTOBER}").status_code == 404:
+        assert _post(dave, "/api/v1/periods", {"entity_id": "US01", "period": OCTOBER}).status_code == 201
+    made = _post(dave, "/api/v1/reconciliations", {"entity_id": "US01", "period": OCTOBER})
+    assert made.status_code == 201, made.text
+    assert profile_id in made.json()["generated"]
+    return f"/api/v1/reconciliations/US01/{OCTOBER}/{profile_id}"
+
+
+def _refreshed(alice: User, one: str) -> dict[str, Any]:
+    r = _post(alice, f"{one}:refresh")
+    assert r.status_code == 200, r.text
+    found: dict[str, Any] = r.json()
+    return found
+
+
+def _listed(alice: User, one: str, section: str) -> list[str]:
+    r = alice.http.get(f"{one}/matching-items?section={section}")
+    assert r.status_code == 200, r.text
+    return [i["item_id"] for i in r.json()["items"]]
+
+
+def _confirmed(alice: User, ms: str) -> dict[str, Any]:
+    """The match set's one suggestion confirmed by alice, and the command once its run applied it."""
+    [pending] = alice.http.get(f"/api/v1/matching/sets/{ms}/groups?entity_id=US01&status=pending").json()["items"]
+    members = alice.http.get(f"/api/v1/matching/sets/{ms}/members?entity_id=US01&group_id={pending['group_id']}")
+    pair = [{"item_id": m["item_id"], "item_version": m["item_version"]} for m in members.json()["items"]]
+    command = _command(alice, ms, {"kind": "confirm", "group_id": pending["group_id"], "items": pair})
+    return _applied(alice, command["command_id"])
+
+
+def test_a_reconciliation_counts_a_match_sets_items_open_at_its_end() -> None:
+    alice, carol, dave = User("alice"), User("carol"), User("dave")
+    suffix = uuid.uuid4().hex[:8]
+    _journaling_ready(alice, dave)
+    ms, payouts, (p1, p2, p3) = _late_credit(alice, dave, suffix)
+    first_run = alice.http.get(f"/api/v1/matching/runs?entity_id=US01&match_set_id={ms}").json()["items"][0]
+    profile_id = f"e2e_ms_{suffix}"
+    one = _october(alice, dave, ms, profile_id)
+    total = sum(int(p["amount_minor"]) for p in payouts)
+
+    before = _refreshed(alice, one)
+    assert (before["supporting_source"], before["supporting_minor"]) == ("match_set", total)
+    read = before["matching_read"]
+    assert (read["period_end"], read["open_items"], read["cleared_items"]) == ("2026-10-31", 3, 0)
+    assert read["latest_run_id"] == first_run["run_id"]
+    assert (_listed(alice, one, "open"), _listed(alice, one, "cleared")) == ([p1, p2, p3], [])
+    assert carol.http.get(f"{one}/matching-items?section=open").status_code in {403, 404}
+
+    # alice confirms the suggestion; its run matches the first payout in November, after October's end.
+    confirmed = _confirmed(alice, ms)
+    items = _items(alice, ms)
+    assert (items[p1]["status"], items[p1]["cleared_on"]) == ("matched", LATE)
+    after = _refreshed(alice, one)
+    assert after["supporting_minor"] == total  # October still counts the payout: it cleared after the period's end
+    read = after["matching_read"]
+    assert (read["open_items"], read["cleared_items"], read["latest_run_id"]) == (2, 1, confirmed["run_id"])
+    assert (_listed(alice, one, "open"), _listed(alice, one, "cleared")) == ([p2, p3], [p1])
+
+    # Picked payouts handed on: not to the reconciliation that counts them, a timing item on October's cash one.
+    to_recon = f"/api/v1/matching/sets/{ms}/to-reconciliation"
+    timing = {"entity_id": "US01", "period": OCTOBER, "profile_id": "cash_operating", "kind": "timing",
+              "description": "A Stripe payout not yet in the bank at the month's end",
+              "expected_clear_on": "2026-11-05", "items": _picked(items, p3)}  # fmt: skip
+    counted = _post(alice, to_recon, timing | {"profile_id": profile_id})
+    assert counted.status_code == 422, counted.text
+    handed = _post(alice, to_recon, timing)
+    assert handed.status_code == 201, handed.text
+    assert (handed.json()["items"], handed.json()["amount_minor"]) == (1, int(payouts[2]["amount_minor"]))
+    assert _post(alice, to_recon, timing).status_code == 409  # handed on already
+    assert _links(alice, ms, p3) == [("reconciliation", True, "cash_operating")]
+    assert carol.http.get(f"/api/v1/matching/sets/{ms}/items/{p3}/links?entity_id=US01").status_code in {403, 404}
+
+    # Another to a draft journal: a payout Stripe returned, parked in suspense; cancelled, it lets the payout go.
+    journal = _post(alice, f"/api/v1/matching/sets/{ms}/to-journal", {
+        "entity_id": "US01", "template_id": "sample_standard_journal", "accounting_date": f"{OCTOBER}-30",
+        "description": "A payout Stripe returned, in suspense until it is paid again", "account": "9999",
+        "offset_account": "1120", "offset_dimensions": {"psp": "stripe"}, "items": _picked(items, p2),
+    })  # fmt: skip
+    assert journal.status_code == 201, journal.text
+    drafted = journal.json()
+    assert (drafted["status"], drafted["source"]) == ("draft", "matching")
+    amount = int(payouts[1]["amount_minor"])
+    lines = [(ln["account"], ln["side"], ln["amount_minor"]) for ln in drafted["lines"]]
+    assert lines == [("9999", "DR", amount), ("1120", "CR", amount)]
+    assert _links(alice, ms, p2) == [("journal", True, None)]
+    url = f"/api/v1/journals/{drafted['journal_id']}"
+    cancelled = _post(alice, f"{url}:cancel", etag=alice.http.get(url).headers["ETag"])
+    assert cancelled.status_code == 200, cancelled.text
+    assert _links(alice, ms, p2) == [("journal", False, None)]

@@ -416,3 +416,44 @@ def test_rows_written_before_stage_15b_get_their_fields_from_the_next_run_once()
             earlier["item_count"],
         )
     assert nothing(plan(match_set, "EU01", landing, applied(before, filled), run_id="r3"))
+
+
+@pytest.mark.parametrize("match_set_id", [BANK, SUGGESTING])
+def test_a_matched_item_carries_when_its_match_cleared_and_no_other_item_does(match_set_id: str) -> None:
+    """Stage 15e-3: a matched item's clearing date is the latest transaction date among its match's members, so a
+    reconciliation finds what was still open at a period's end; any other item has none."""
+    match_set = BY_ID[match_set_id]
+    entity = match_set.entity_ids[0]
+    landing = rows()
+    done = plan(match_set, entity, landing)
+    by_id = {r["item_id"]: r for r in done.items}
+    members: dict[str, list[str]] = {}
+    for r in done.group_items:
+        members.setdefault(r["group_id"], []).append(r["item_id"])
+    matched = [r for r in done.items if r["status"] == "matched"]
+    assert matched
+    for item in done.items:
+        if item["status"] == "matched":
+            dates = [by_id[i]["transaction_date"] for i in members[item["group_id"]]]
+            assert item["cleared_on"] == max(dates)
+        else:
+            assert item["cleared_on"] is None
+    assert nothing(plan(match_set, entity, landing, applied(State(), done), run_id="r2"))
+
+
+def test_rows_written_before_v015_get_their_clearing_date_from_the_next_run_once() -> None:
+    match_set = BY_ID[BANK]
+    landing = rows()
+    state = applied(State(), plan(match_set, "US01", landing))
+    before = State(
+        items={i: {k: v for k, v in r.items() if k != "cleared_on"} for i, r in state.items.items()},
+        versions=state.versions,
+        groups=state.groups,
+        members=state.members,
+        timing=state.timing,
+    )
+    filled = plan(match_set, "US01", landing, before, run_id="r2")
+    assert (filled.item_versions, filled.group_items, filled.state_log, filled.groups) == ([], [], [], [])
+    assert {r["item_id"] for r in filled.items} == {i for i, r in state.items.items() if r["cleared_on"] is not None}
+    assert all(r["cleared_on"] == state.items[r["item_id"]]["cleared_on"] for r in filled.items)
+    assert nothing(plan(match_set, "US01", landing, applied(before, filled), run_id="r3"))

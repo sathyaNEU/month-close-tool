@@ -43,9 +43,12 @@ import type {
   ConfigVersion,
   Journal,
   JournalDraft,
+  MatchingSection,
   MatchingTableSummary,
   MatchingView,
   Person,
+  ToJournalBody,
+  ToReconciliationBody,
 } from "./types";
 
 export const queryClient = new QueryClient({
@@ -322,6 +325,21 @@ export const useReconciliation = (entityId: string, period: string, profileId: s
     queryFn: ({ signal }) => api.reconciliation(entityId, period, profileId, signal),
   });
 
+/** The match set's items a reconciliation's supporting balance counted (Stage 15e-3), a page at a time; read again
+ * with the reconciliation, whose refresh changes them. */
+export const useReconciliationMatchingItems = (
+  key: { entityId: string; period: string; profileId: string },
+  section: MatchingSection,
+  cursor: string | undefined,
+  enabled: boolean,
+) =>
+  useQuery({
+    queryKey: [...reconKeys.one(key.entityId, key.period, key.profileId), "matching", section, cursor ?? ""] as const,
+    queryFn: ({ signal }) => api.reconciliationMatchingItems(key, section, cursor, signal),
+    placeholderData: (previous) => previous,
+    enabled,
+  });
+
 /** Every change to an entity's period's reconciliations refreshes them all: a move changes the counts and lists. */
 export function useReconciliationChanges(entityId: string, period: string) {
   const client = useQueryClient();
@@ -454,6 +472,37 @@ function useMatchingChanged() {
     }
   };
 }
+
+/** Hand picked items on (Stage 15e-3): to a reconciliation of the period, or to a draft journal. The key is made
+ * with the dialog, so sending it again can't hand the items on twice; the reconciliations, journals and the items'
+ * links read again. */
+export function useHandOff(matchSetId: string) {
+  const client = useQueryClient();
+  const changed = () => {
+    for (const key of ["reconciliations", "journals", "matching-links"]) {
+      void client.invalidateQueries({ queryKey: [key] });
+    }
+  };
+  return {
+    toReconciliation: useMutation({
+      mutationFn: ({ body, key }: { body: ToReconciliationBody; key: string }) =>
+        api.matchingToReconciliation(matchSetId, body, key),
+      onSuccess: changed,
+    }),
+    toJournal: useMutation({
+      mutationFn: ({ body, key }: { body: ToJournalBody; key: string }) => api.matchingToJournal(matchSetId, body, key),
+      onSuccess: changed,
+    }),
+  };
+}
+
+/** What an item was handed on to: reconciling items and journals. */
+export const useMatchingItemLinks = (matchSetId: string, itemId: string, entityId: string | undefined) =>
+  useQuery({
+    queryKey: ["matching-links", matchSetId, itemId, entityId ?? ""] as const,
+    queryFn: ({ signal }) => api.matchingItemLinks(matchSetId, itemId, entityId ?? "", signal),
+    enabled: Boolean(entityId),
+  });
 
 /** Make a command on a match set's results. Its key is made once per command asked, so a retry can't make two. */
 export function useMatchingCommand(matchSetId: string) {

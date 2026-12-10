@@ -142,6 +142,7 @@ MATCH_ITEMS: Final = QueryableTable(
         *(Column(f"number_{i}", "bigint", nullable=True) for i in range(1, 5)),
         *(Column(f"date_{i}", "string", nullable=True, stored="date") for i in range(1, 3)),
         Column("source_key", "string", nullable=True),
+        Column("cleared_on", "string", nullable=True, stored="date"),  # Stage 15e-3
     ),
     entity_column="entity_id",
     unique_key=("match_set_id", "item_id"),

@@ -4661,6 +4661,26 @@
             "title": "Items Minor",
             "type": "integer"
           },
+          "matching_read": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconMatchingRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matching_support": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconMatchingSupport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -4794,7 +4814,8 @@
               "entered",
               "stored_value",
               "seller_payables",
-              "psp_balance"
+              "psp_balance",
+              "match_set"
             ],
             "title": "Supporting Source",
             "type": "string"
@@ -5393,7 +5414,8 @@
               "manual",
               "import",
               "recurring",
-              "reversal"
+              "reversal",
+              "matching"
             ],
             "title": "Source",
             "type": "string"
@@ -6271,7 +6293,8 @@
               "manual",
               "import",
               "recurring",
-              "reversal"
+              "reversal",
+              "matching"
             ],
             "title": "Source",
             "type": "string"
@@ -7966,6 +7989,17 @@
             "title": "Amount Minor",
             "type": "integer"
           },
+          "cleared_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cleared On"
+          },
           "counterparty": {
             "anyOf": [
               {
@@ -8307,6 +8341,96 @@
           "moves"
         ],
         "title": "MatchingItemHistory",
+        "type": "object"
+      },
+      "MatchingItemLink": {
+        "additionalProperties": false,
+        "description": "What an item was handed on to (Stage 15e-3): a reconciling item or a journal, and whether it still holds it (a\nreconciling item still listed, a journal not cancelled).",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "reconciliation",
+              "journal"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "live": {
+            "title": "Live",
+            "type": "boolean"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "entity_id",
+          "period",
+          "profile_id",
+          "ref",
+          "detail",
+          "live",
+          "created_by",
+          "created_at"
+        ],
+        "title": "MatchingItemLink",
+        "type": "object"
+      },
+      "MatchingItemLinks": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MatchingItemLink"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MatchingItemLinks",
         "type": "object"
       },
       "MatchingItemPage": {
@@ -8962,6 +9086,35 @@
           "etag"
         ],
         "title": "MatchingTableSummary",
+        "type": "object"
+      },
+      "MatchingToReconciliation": {
+        "additionalProperties": false,
+        "description": "Picked items made one reconciling item (Stage 15e-3): the reconciliation as it now is, and the item.",
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "recon_item_id": {
+            "title": "Recon Item Id",
+            "type": "string"
+          },
+          "reconciliation": {
+            "$ref": "#/components/schemas/Reconciliation"
+          }
+        },
+        "required": [
+          "reconciliation",
+          "recon_item_id",
+          "items",
+          "amount_minor"
+        ],
+        "title": "MatchingToReconciliation",
         "type": "object"
       },
       "MatchingTotal": {
@@ -9771,6 +9924,27 @@
         "title": "PersonList",
         "type": "object"
       },
+      "PickedItem": {
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_version": {
+            "minimum": 1.0,
+            "title": "Item Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "item_version"
+        ],
+        "title": "PickedItem",
+        "type": "object"
+      },
       "PiiErasure": {
         "additionalProperties": false,
         "description": "An erasure: people's tokens deleted from the vault by a run of the pii_erase job.",
@@ -10438,6 +10612,269 @@
         "title": "ReconItem",
         "type": "object"
       },
+      "ReconMatchingItem": {
+        "additionalProperties": false,
+        "description": "An item a reconciliation's supporting balance counted (Stage 15e-3), as the match set held it at the version the\nrefresh read: still unmatched then, or matched by a match that cleared after the period's end.",
+        "properties": {
+          "age_days": {
+            "title": "Age Days",
+            "type": "integer"
+          },
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "cleared_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cleared On"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "match_set_id": {
+            "title": "Match Set Id",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "reference_2": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference 2"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "suggested",
+              "in_transit",
+              "held",
+              "matched"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "transaction_date": {
+            "title": "Transaction Date",
+            "type": "string"
+          },
+          "value_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Date"
+          }
+        },
+        "required": [
+          "match_set_id",
+          "item_id",
+          "role",
+          "status",
+          "transaction_date",
+          "value_date",
+          "currency",
+          "amount_minor",
+          "reference",
+          "reference_2",
+          "description",
+          "group_id",
+          "cleared_on",
+          "age_days"
+        ],
+        "title": "ReconMatchingItem",
+        "type": "object"
+      },
+      "ReconMatchingItemPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReconMatchingItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "version"
+        ],
+        "title": "ReconMatchingItemPage",
+        "type": "object"
+      },
+      "ReconMatchingRead": {
+        "additionalProperties": false,
+        "description": "What the latest refresh read of the match set: the version of ``match.items`` it pinned, the items open at the\nperiod's end (those still unmatched, and those matched by a match that cleared after it) and their totals in the\nreconciliation's currency, how many in other currencies it left out, and the match set's latest run then.",
+        "properties": {
+          "cleared_items": {
+            "title": "Cleared Items",
+            "type": "integer"
+          },
+          "cleared_minor": {
+            "title": "Cleared Minor",
+            "type": "integer"
+          },
+          "latest_run_at": {
+            "title": "Latest Run At",
+            "type": "string"
+          },
+          "latest_run_id": {
+            "title": "Latest Run Id",
+            "type": "string"
+          },
+          "open_items": {
+            "title": "Open Items",
+            "type": "integer"
+          },
+          "open_minor": {
+            "title": "Open Minor",
+            "type": "integer"
+          },
+          "other_currencies": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Other Currencies",
+            "type": "object"
+          },
+          "period_end": {
+            "title": "Period End",
+            "type": "string"
+          },
+          "read_at": {
+            "title": "Read At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "read_at",
+          "period_end",
+          "open_items",
+          "open_minor",
+          "cleared_items",
+          "cleared_minor",
+          "other_currencies",
+          "latest_run_id",
+          "latest_run_at"
+        ],
+        "title": "ReconMatchingRead",
+        "type": "object"
+      },
+      "ReconMatchingSupport": {
+        "additionalProperties": false,
+        "description": "Stage 15e-3: the match set whose side's items open at the period's end are the supporting balance.",
+        "properties": {
+          "match_set_id": {
+            "title": "Match Set Id",
+            "type": "string"
+          },
+          "negate": {
+            "title": "Negate",
+            "type": "boolean"
+          },
+          "side": {
+            "enum": [
+              "a",
+              "b",
+              "c"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "match_set_id",
+          "side",
+          "negate"
+        ],
+        "title": "ReconMatchingSupport",
+        "type": "object"
+      },
       "ReconReassignBody": {
         "additionalProperties": false,
         "properties": {
@@ -10668,6 +11105,26 @@
             "title": "Items Minor",
             "type": "integer"
           },
+          "matching_read": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconMatchingRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matching_support": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconMatchingSupport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -10801,7 +11258,8 @@
               "entered",
               "stored_value",
               "seller_payables",
-              "psp_balance"
+              "psp_balance",
+              "match_set"
             ],
             "title": "Supporting Source",
             "type": "string"
@@ -11087,6 +11545,26 @@
             "title": "Items Minor",
             "type": "integer"
           },
+          "matching_read": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconMatchingRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matching_support": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconMatchingSupport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -11234,7 +11712,8 @@
               "entered",
               "stored_value",
               "seller_payables",
-              "psp_balance"
+              "psp_balance",
+              "match_set"
             ],
             "title": "Supporting Source",
             "type": "string"
@@ -11533,6 +12012,26 @@
             "title": "Items Minor",
             "type": "integer"
           },
+          "matching_read": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconMatchingRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matching_support": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconMatchingSupport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -11677,7 +12176,8 @@
               "entered",
               "stored_value",
               "seller_payables",
-              "psp_balance"
+              "psp_balance",
+              "match_set"
             ],
             "title": "Supporting Source",
             "type": "string"
@@ -13135,6 +13635,145 @@
           "template"
         ],
         "title": "TemplateVersion",
+        "type": "object"
+      },
+      "ToJournalBody": {
+        "additionalProperties": false,
+        "description": "Picked items drafted as a journal from a template: a line each to ``account``, and one to ``offset_account``.",
+        "properties": {
+          "account": {
+            "pattern": "^[A-Za-z0-9._-]{1,32}$",
+            "title": "Account",
+            "type": "string"
+          },
+          "accounting_date": {
+            "format": "date",
+            "title": "Accounting Date",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Description",
+            "type": "string"
+          },
+          "dimensions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "title": "Dimensions",
+            "type": "object"
+          },
+          "entity_id": {
+            "pattern": "^[A-Z0-9]{2,16}$",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PickedItem"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "offset_account": {
+            "pattern": "^[A-Za-z0-9._-]{1,32}$",
+            "title": "Offset Account",
+            "type": "string"
+          },
+          "offset_dimensions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "title": "Offset Dimensions",
+            "type": "object"
+          },
+          "template_id": {
+            "pattern": "^[a-z][a-z0-9_]{2,63}$",
+            "title": "Template Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "template_id",
+          "accounting_date",
+          "account",
+          "offset_account",
+          "items"
+        ],
+        "title": "ToJournalBody",
+        "type": "object"
+      },
+      "ToReconciliationBody": {
+        "additionalProperties": false,
+        "description": "Picked items made one reconciling item on a reconciliation of the period in the entity.",
+        "properties": {
+          "description": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "entity_id": {
+            "pattern": "^[A-Z0-9]{2,16}$",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "expected_clear_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Clear On"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PickedItem"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "timing",
+              "adjustment"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "period": {
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Period",
+            "type": "string"
+          },
+          "profile_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Profile Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "profile_id",
+          "kind",
+          "description",
+          "items"
+        ],
+        "title": "ToReconciliationBody",
         "type": "object"
       },
       "TransitionBody": {
@@ -26277,7 +26916,8 @@
                     "manual",
                     "import",
                     "recurring",
-                    "reversal"
+                    "reversal",
+                    "matching"
                   ],
                   "type": "string"
                 },
@@ -30028,6 +30668,70 @@
         "x-close-access": "matching.read"
       }
     },
+    "/api/v1/matching/sets/{match_set_id}/items/{item_id}/links": {
+      "get": {
+        "description": "What an item was handed on to: reconciling items and journals, each with whether it still holds the item.",
+        "operationId": "matching_item_links_api_v1_matching_sets__match_set_id__items__item_id__links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_set_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{2,63}$",
+              "title": "Match Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{2,16}$",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingItemLinks",
+                  "title": "Response Matching Item Links Api V1 Matching Sets  Match Set Id  Items  Item Id  Links Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Matching Item Links",
+        "x-close-access": "matching.read"
+      }
+    },
     "/api/v1/matching/sets/{match_set_id}/members": {
       "get": {
         "description": "The items of up to 100 of the match set's groups in the entity, each with its version now: what commands on\nthose groups name, made in bulk.",
@@ -30095,6 +30799,144 @@
         },
         "summary": "Matching Members",
         "x-close-access": "matching.read"
+      }
+    },
+    "/api/v1/matching/sets/{match_set_id}/to-journal": {
+      "post": {
+        "description": "Draft a journal of the picked items from a journal template, linked to them: a journal preparer in the entity\ndoes it, who must also read matching there. The draft is validated, routed and approved as any other; each item\nis handed on once.",
+        "operationId": "matching_to_journal_api_v1_matching_sets__match_set_id__to_journal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_set_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{2,63}$",
+              "title": "Match Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToJournalBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Journal",
+                  "title": "Response Matching To Journal Api V1 Matching Sets  Match Set Id  To Journal Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Matching To Journal",
+        "x-close-access": "journal.prepare"
+      }
+    },
+    "/api/v1/matching/sets/{match_set_id}/to-reconciliation": {
+      "post": {
+        "description": "Make the picked items one reconciling item of their total on a reconciliation of the period, linked to them:\nits preparer does it, who must also read matching in the entity. Each item is handed on once.",
+        "operationId": "matching_to_reconciliation_api_v1_matching_sets__match_set_id__to_reconciliation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_set_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{2,63}$",
+              "title": "Match Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToReconciliationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingToReconciliation",
+                  "title": "Response Matching To Reconciliation Api V1 Matching Sets  Match Set Id  To Reconciliation Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Matching To Reconciliation",
+        "x-close-access": "close.prepare"
       }
     },
     "/api/v1/matching/sets/{match_set_id}/views": {
@@ -34389,6 +35231,98 @@
         },
         "summary": "Remove Reconciliation Item",
         "x-close-access": "close.prepare"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}/matching-items": {
+      "get": {
+        "description": "The items a reconciliation supported by a match set counted at its latest refresh (Stage 15e-3), in its currency,\nread again at the version that refresh read, a page at a time, the oldest first: those still unmatched then\n(``open``), or matched by a match that cleared after the period's end (``cleared``).",
+        "operationId": "list_reconciliation_matching_items_api_v1_reconciliations__entity_id___period___profile_id__matching_items_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "section",
+            "required": false,
+            "schema": {
+              "default": "open",
+              "enum": [
+                "open",
+                "cleared"
+              ],
+              "title": "Section",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconMatchingItemPage",
+                  "title": "Response List Reconciliation Matching Items Api V1 Reconciliations  Entity Id   Period   Profile Id  Matching Items Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reconciliation Matching Items",
+        "x-close-access": "journal.read"
       }
     },
     "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:approve": {

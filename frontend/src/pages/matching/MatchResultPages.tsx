@@ -5,11 +5,11 @@
 import { Anchor, Paper, Stack, Text } from "@mantine/core";
 import { Link, useParams } from "react-router";
 
-import { useMatchingGroup, useMatchingItemHistory } from "../../api/queries";
+import { useMatchingGroup, useMatchingItemHistory, useMatchingItemLinks } from "../../api/queries";
 import type { MatchingItem, MatchingMember, MatchingMove } from "../../api/types";
 import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, ProblemNotice } from "../../components/common";
-import { formatDate, formatDateTime } from "../../i18n/format";
+import { formatDate, formatDateTime, formatPeriod } from "../../i18n/format";
 import { type MessageKey, t } from "../../i18n/i18n";
 import { Facts, Panel, RecordTable, type Fact } from "../../ui/page";
 import { GroupCommands } from "./commands";
@@ -201,8 +201,55 @@ export function MatchItemPage() {
             />
           </Paper>
         </Panel>
+        <HandedOn matchSetId={configId} itemId={item.item_id} entity={entity} />
         <Comments matchSetId={configId} entity={entity} on={{ item_id: item.item_id }} />
       </Stack>
     </>
+  );
+}
+
+/** What the item was handed on to (Stage 15e-3): reconciling items and journals, and whether each still holds it. */
+function HandedOn({ matchSetId, itemId, entity }: { matchSetId: string; itemId: string; entity: string }) {
+  const links = useMatchingItemLinks(matchSetId, itemId, entity);
+  const title = t("matching.links.title");
+  return (
+    <Panel title={title}>
+      {links.isPending ? (
+        <Loading />
+      ) : links.isError ? (
+        <ProblemNotice error={links.error} />
+      ) : links.data.items.length === 0 ? (
+        <Text size="sm">{t("matching.links.none")}</Text>
+      ) : (
+        <Stack gap="xs" component="ul" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          {links.data.items.map((link) => (
+            <li key={`${link.kind}-${link.ref}`}>
+              <Text size="sm" c={link.live ? undefined : "dimmed"}>
+                {/* underlined: in a sentence, and dimmed once let go, a link's colour alone doesn't set it apart */}
+                {link.kind === "journal" ? (
+                  <Anchor component={Link} to={`/journals/${link.ref}`} underline="always">
+                    {t("matching.links.journal", { status: t(`status.${link.detail}` as MessageKey) })}
+                  </Anchor>
+                ) : (
+                  <Anchor
+                    component={Link}
+                    to={`/reconciliations/${link.entity_id}/${link.period ?? ""}/${link.profile_id ?? ""}`}
+                    underline="always"
+                  >
+                    {t("matching.links.reconciliation", {
+                      profile: link.profile_id ?? "",
+                      period: formatPeriod(link.period ?? ""),
+                    })}
+                  </Anchor>
+                )}
+                {" · "}
+                {formatDateTime(link.created_at)}
+                {!link.live && ` · ${t("matching.links.letGo")}`}
+              </Text>
+            </li>
+          ))}
+        </Stack>
+      )}
+    </Panel>
   );
 }

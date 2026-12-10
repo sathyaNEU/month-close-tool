@@ -121,6 +121,24 @@ def test_grouped_results_are_one_page_and_never_silently_truncated() -> None:
         eng.run(ok, BOTH, "anything")
 
 
+def test_a_first_page_may_read_a_version_named_so_several_reads_see_one_moment() -> None:
+    """Stage 15e-3: a reconciliation's two reads of a match set, and its list of the items they counted, at the
+    version the first read pinned, whatever was written since."""
+    eng, backend = engine()
+    first = eng.run(spec(limit=10), BOTH)
+    backend.load(KEY, [{**r, "amount_minor": 0} for r in ROWS])  # version 1
+    again = eng.run(spec(limit=10), BOTH, version=first.version)
+    assert (again.version, again.rows) == (0, first.rows)
+    assert backend.plans[-1].version == 0
+    later = eng.run(spec(limit=10), BOTH, again.next_cursor)  # its cursor carries the version
+    assert later.version == 0
+    with pytest.raises(QueryError, match="a cursor carries its version"):
+        eng.run(spec(limit=10), BOTH, again.next_cursor, version=1)
+    with pytest.raises(QueryError, match="invalid version"):
+        eng.run(spec(limit=10), BOTH, version=-1)
+    assert eng.run(spec(limit=10), Caller("1003", frozenset()), version=0).rows == ()  # no grants, no query
+
+
 def test_a_table_that_was_never_written_reads_as_empty() -> None:
     eng = QueryEngine(ReferenceBackend(), CursorCodec(b"c" * 32))
     page = eng.run(spec(), ALICE)

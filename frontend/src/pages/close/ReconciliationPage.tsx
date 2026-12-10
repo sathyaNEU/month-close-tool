@@ -11,6 +11,7 @@ import {
   Group,
   Modal,
   Paper,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
@@ -22,8 +23,22 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 
 import type { NewReconItem, ReconVerb } from "../../api/endpoints";
-import { useReconciliation, useReconciliationChanges, useSetup } from "../../api/queries";
-import type { Person, ReconAction, ReconciliationDetail, ReconItem } from "../../api/types";
+import {
+  useReconciliation,
+  useReconciliationChanges,
+  useReconciliationMatchingItems,
+  useSetup,
+} from "../../api/queries";
+import type {
+  MatchingSection,
+  Person,
+  ReconAction,
+  ReconciliationDetail,
+  ReconItem,
+  ReconMatchingItem,
+} from "../../api/types";
+import { useWorkspace } from "../../app/workspace";
+import { Pager, usePager } from "../../components/Pager";
 import { Loading, Money, PageHeader, PersonName, ProblemNotice } from "../../components/common";
 import { PeoplePicker } from "../../components/PeoplePicker";
 import { formatDate, formatDateTime, formatMoney, formatPeriod, parseAmount } from "../../i18n/format";
@@ -47,11 +62,13 @@ export function ReconciliationPage() {
   const exponent = setup.data?.currency_exponents[r.currency] ?? 2;
   const allowed = new Set<ReconAction>(r.allowed_actions);
   const busy = changes.move.isPending || changes.addItem.isPending || changes.moveItem.isPending;
+  // Stage 15e-3: a refresh of a reconciliation supported by a match set reads its items too, and says so
+  const fromMatching = r.supporting_source === "match_set";
   const move = (verb: ReconVerb, body?: object) => {
     setSaid(null);
     changes.move.mutate(body === undefined ? { profileId, verb } : { profileId, verb, body }, {
       onSuccess: () => {
-        setSaid(t(`recs.done.${verb}`));
+        setSaid(verb === "refresh" && fromMatching ? t("recs.done.refreshMatching") : t(`recs.done.${verb}`));
       },
     });
   };
@@ -108,7 +125,7 @@ export function ReconciliationPage() {
                     move(verb);
                   }}
                 >
-                  {t(`recs.action.${verb}`)}
+                  {verb === "refresh" && fromMatching ? t("recs.action.refreshMatching") : t(`recs.action.${verb}`)}
                 </Button>
               ))}
           </>
@@ -170,6 +187,9 @@ export function ReconciliationPage() {
                 }}
               />
               {changes.moveItem.error !== null && <ProblemNotice error={changes.moveItem.error} issues />}
+              {r.matching_support !== null && r.matching_support !== undefined && (
+                <MatchingItems rec={r} exponent={exponent} />
+              )}
               {allowed.has("edit") && (
                 <AddItem
                   periodEnd={r.period_end}
@@ -318,6 +338,9 @@ function Profile({ rec, exponent }: { rec: ReconciliationDetail; exponent: numbe
   if (rec.approver !== null) facts.push({ label: t("recs.approver"), value: <PersonName id={rec.approver} /> });
   facts.push(
     { label: t("recs.supportingSource"), value: t(`recs.source.${rec.supporting_source}`) },
+    ...(rec.matching_support === null || rec.matching_support === undefined
+      ? []
+      : [{ label: t("recs.matchSet"), value: <MatchSetName support={rec.matching_support} /> }]),
     { label: t("recs.frequency"), value: t(`recs.frequency.${rec.frequency}`) },
     { label: t("recs.tolerance"), value: <Money minor={rec.tolerance_minor} currency={rec.currency} exponent={exponent} /> },
     { label: t("recs.version"), value: `${rec.profiles_id} v${String(rec.profiles_version)}` },
@@ -705,6 +728,135 @@ function Reassign({ high, busy, onReassign }: {
           </Button>
         </Group>
       </Stack>
+    </Panel>
+  );
+}
+
+/** The match set a reconciliation's supporting balance comes from (Stage 15e-3), linked for those who read it. */
+function MatchSetName({ support }: { support: NonNullable<ReconciliationDetail["matching_support"]> }) {
+  const workspace = useWorkspace();
+  const name = workspace.can("config.read") ? (
+    <Anchor component={Link} to={`/matching/sets/${support.match_set_id}`} className="column-name">
+      {support.match_set_id}
+    </Anchor>
+  ) : (
+    <span className="column-name">{support.match_set_id}</span>
+  );
+  return (
+    <>
+      {name}
+      <Text span size="sm">
+        {t(support.negate ? "recs.matchSetNegated" : "recs.matchSetSide", { side: support.side })}
+      </Text>
+    </>
+  );
+}
+
+/** The match set's items a reconciliation's supporting balance counted at its latest refresh (Stage 15e-3), read
+ * again at the version it read: those still unmatched then, and those matched by a match that cleared after the
+ * period's end. Each links to the item in its match set, for those who read matching in the entity. */
+function MatchingItems({ rec, exponent }: { rec: ReconciliationDetail; exponent: number }) {
+  const workspace = useWorkspace();
+  const [section, setSection] = useState<MatchingSection>("open");
+  const read = rec.matching_read ?? null;
+  const pager = usePager({ section, version: read?.version });
+  const key = { entityId: rec.entity_id, period: rec.period, profileId: rec.profile_id };
+  const page = useReconciliationMatchingItems(key, section, pager.cursor, read !== null);
+  const title = t("recs.matching.title", { date: formatDate(rec.period_end) });
+  const readsMatching = workspace.can("matching.read", rec.entity_id);
+  const columns: TableColumn<ReconMatchingItem>[] = [
+    { key: "date", header: t("recs.matching.col.date"), cell: (item) => formatDate(item.transaction_date) },
+    {
+      key: "reference",
+      header: t("recs.matching.col.reference"),
+      cell: (item) =>
+        readsMatching ? (
+          <Anchor
+            component={Link}
+            to={`/matching/sets/${item.match_set_id}/items/${encodeURIComponent(item.item_id)}`}
+            className="column-name"
+          >
+            {item.reference ?? item.item_id}
+          </Anchor>
+        ) : (
+          <span className="column-name">{item.reference ?? item.item_id}</span>
+        ),
+    },
+    {
+      key: "amount",
+      header: t("recs.matching.col.amount"),
+      numeric: true,
+      cell: (item) => <Money minor={item.amount_minor} currency={item.currency} exponent={exponent} />,
+    },
+    section === "open"
+      ? { key: "status", header: t("recs.matching.col.status"), cell: (item) => t(`matching.item.${item.status}`) }
+      : {
+          key: "cleared",
+          header: t("recs.matching.col.clearedOn"),
+          cell: (item) => (item.cleared_on === null ? "" : formatDate(item.cleared_on)),
+        },
+    {
+      key: "age",
+      header: t("recs.matching.col.age"),
+      numeric: true,
+      cell: (item) => t("recs.matching.days", { days: item.age_days }),
+    },
+  ];
+  return (
+    <Panel title={title}>
+      {read === null ? (
+        <Text size="sm">{t("recs.matching.notRead")}</Text>
+      ) : (
+        <Stack gap="sm">
+          <Text size="sm">
+            {t("recs.matching.summary", {
+              open: read.open_items,
+              cleared: read.cleared_items,
+              run: formatDateTime(read.latest_run_at),
+              read: formatDateTime(read.read_at),
+            })}
+          </Text>
+          {Object.keys(read.other_currencies).length > 0 && (
+            <Text size="sm" c="dimmed">
+              {t("recs.matching.others", { count: Object.values(read.other_currencies).reduce((a, b) => a + b, 0) })}
+            </Text>
+          )}
+          <Stack gap={4}>
+            <Text size="sm" fw={500} id="recon-matching-section">
+              {t("recs.matching.sections")}
+            </Text>
+            <SegmentedControl
+              aria-labelledby="recon-matching-section"
+              value={section}
+              data={[
+                { value: "open", label: t("recs.matching.open") },
+                { value: "cleared", label: t("recs.matching.cleared") },
+              ]}
+              onChange={(value) => {
+                setSection(value === "cleared" ? "cleared" : "open");
+              }}
+              style={{ alignSelf: "flex-start" }}
+            />
+          </Stack>
+          {page.isPending ? (
+            <Loading />
+          ) : page.isError ? (
+            <ProblemNotice error={page.error} onRetry={() => void page.refetch()} />
+          ) : page.data.items.length === 0 ? (
+            <Empty>{t("recs.matching.empty")}</Empty>
+          ) : (
+            <>
+              <RecordTable<ReconMatchingItem>
+                label={title}
+                rows={page.data.items}
+                rowKey={(item) => item.item_id}
+                columns={columns}
+              />
+              <Pager pager={pager} nextCursor={page.data.next_cursor} busy={page.isFetching} label={title} />
+            </>
+          )}
+        </Stack>
+      )}
     </Panel>
   );
 }

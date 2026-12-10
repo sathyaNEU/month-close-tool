@@ -47,6 +47,7 @@ from close_app.context import SCHEMA_HEAD, AppContext
 from close_contracts.config.close import CloseChecklist, CloseTask, TaskReminders
 from close_contracts.config.envelope import ConfigKind
 from close_contracts.config.reconciliation import ReconProfile, ReconProfiles
+from close_contracts.templates import BY_ID
 from close_platform.compute.fake import FakeComputeBackend
 from close_platform.outbox import Relay
 from close_platform.query.reference import ReferenceBackend
@@ -193,6 +194,21 @@ def test_profiles_need_accounts_in_the_chart_entities_in_the_set_and_people_with
     assert save(outside, "k-outside").json()["issues"][0]["code"] == "unknown_entity"
     twice = spec | {"profiles": [*spec["profiles"], spec["profiles"][0]]}
     assert save(twice, "k-twice").status_code == 422  # the contracts refuse a duplicate id
+    # Stage 15e-3: a supporting balance from a match set names a saved one that matches in the profile's entities.
+    elsewhere = BY_ID["t3_stripe_bank_bai2_us01"].model_copy(
+        update={"match_set_id": "eu_bank", "entity_ids": ("EU01",)}
+    )
+    activate(engine, ConfigKind.MATCH_SET, "eu_bank", elsewhere)
+    for match_set_id, code, key in (
+        ("nope", "unknown_match_set", "k-no-match-set"),
+        ("eu_bank", "match_set_entity", "k-elsewhere"),
+    ):
+        matching = {"supporting": "match_set", "matching": {"match_set_id": match_set_id, "side": "a"}}
+        r = save(spec | {"profiles": [spec["profiles"][0] | matching, *spec["profiles"][1:]]}, key)
+        assert (r.status_code, [(i["code"], i["path"]) for i in r.json()["issues"]]) == (
+            422,
+            [(code, "/profiles/0/matching/match_set_id")],
+        )
     strangers = spec | {"profiles": [spec["profiles"][0] | {"reviewer": AUDITOR, "approver": OUTSIDER}]}
     created = save(strangers, "k-strangers")
     assert created.status_code == 201, created.text

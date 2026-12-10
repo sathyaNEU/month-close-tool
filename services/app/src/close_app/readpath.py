@@ -14,13 +14,20 @@ from close_platform.query import Page, QueryBusyError, QueryTimeoutError
 
 
 def run_query(
-    ctx: AppContext, spec: QuerySpec, p: Principal, entities: Iterable[str], cursor: str | None = None
+    ctx: AppContext,
+    spec: QuerySpec,
+    p: Principal,
+    entities: Iterable[str],
+    cursor: str | None = None,
+    *,
+    version: int | None = None,
 ) -> Page:
-    """``spec`` for the caller, narrowed to ``entities`` (the query engine always applies them)."""
+    """``spec`` for the caller, narrowed to ``entities`` (the query engine always applies them); a first page at
+    ``version`` when given."""
     if ctx.query is None:
         raise Problem(503, "The read path is not configured")
     try:
-        return ctx.query.run(spec, ReadCaller(p.user_id, frozenset(entities)), cursor)
+        return ctx.query.run(spec, ReadCaller(p.user_id, frozenset(entities)), cursor, version=version)
     except CursorError as exc:
         raise Problem(400, "Invalid cursor", str(exc)) from None
     except QueryError as exc:

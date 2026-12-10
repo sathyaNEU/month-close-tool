@@ -70,6 +70,12 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
         "SELECT * FROM journal_history WHERE journal_id IN "
         "(SELECT journal_id FROM journals WHERE entity_id = :e AND period = :p) ORDER BY at, history_id",
     ),
+    (  # Stage 15e-3: the matching items each of the period's journals was drafted from
+        "journal_match_items.csv",
+        "SELECT * FROM journal_match_items WHERE journal_id IN "
+        "(SELECT journal_id FROM journals WHERE entity_id = :e AND period = :p) "
+        "ORDER BY journal_id, match_set_id, match_item_id",
+    ),
     ("reconciliations.csv", "SELECT * FROM reconciliations WHERE entity_id = :e AND period = :p ORDER BY profile_id"),
     (
         "reconciliation_items.csv",
@@ -78,6 +84,11 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
     (
         "reconciliation_events.csv",
         "SELECT * FROM reconciliation_events WHERE entity_id = :e AND period = :p ORDER BY at, event_id",
+    ),
+    (  # Stage 15e-3: the matching items each of the period's reconciling items was made of
+        "reconciliation_item_matches.csv",
+        "SELECT m.* FROM reconciliation_item_matches m JOIN reconciliation_items i ON i.item_id = m.recon_item_id "
+        "WHERE i.entity_id = :e AND i.period = :p ORDER BY m.recon_item_id, m.match_set_id, m.match_item_id",
     ),
     ("close_checklist.csv", "SELECT * FROM close_checklists WHERE entity_id = :e AND period = :p"),
     ("close_tasks.csv", "SELECT * FROM close_tasks WHERE entity_id = :e AND period = :p ORDER BY position"),

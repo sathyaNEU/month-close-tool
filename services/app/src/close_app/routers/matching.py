@@ -9,6 +9,9 @@
     GET  /matching/sets/{id}/groups?entity_id=      its groups, the latest changed first
     GET  /matching/sets/{id}/groups/{group_id}      a group and its members
     GET  /matching/sets/{id}/items/{item_id}/history  an item and every move the runs made it
+    POST /matching/sets/{id}/to-reconciliation      picked items made one reconciling item (Stage 15e-3)
+    POST /matching/sets/{id}/to-journal             picked items drafted as a journal from a template
+    GET  /matching/sets/{id}/items/{item_id}/links?entity_id=   what an item was handed on to
     POST /matching/sets/{id}/commands               a person's command on the results, applied by the next run (15b-2)
     GET  /matching/commands?entity_id=&match_set_id=&status=&mine=   commands, newest first, by page
     GET  /matching/commands/{command_id}            one command and its outcome
@@ -58,6 +61,7 @@ from sqlalchemy import Connection, text
 
 from close_app import idempotency, paging
 from close_app.api_models import (
+    Journal,
     MatchingCatalog,
     MatchingCommandBatch,
     MatchingCommandList,
@@ -68,6 +72,7 @@ from close_app.api_models import (
     MatchingGroupDetail,
     MatchingGroupPage,
     MatchingItemHistory,
+    MatchingItemLinks,
     MatchingItemPage,
     MatchingMembers,
     MatchingRun,
@@ -75,6 +80,7 @@ from close_app.api_models import (
     MatchingTable,
     MatchingTableList,
     MatchingTableRemoved,
+    MatchingToReconciliation,
     MatchingUpload,
     MatchingUploadList,
     MatchingView,
@@ -86,20 +92,25 @@ from close_app.api_models import (
 )
 from close_app.api_models import MatchingCommand as MatchingCommandOut
 from close_app.authz import Action, access, allowed
+from close_app.close import reconciliations as recons
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, not_found, require, require_anywhere
+from close_app.journals import store as journal_store
+from close_app.journals import workflow as journal_workflow
 from close_app.journals import xlsx
 from close_app.journals.evidence import spreadsheet_safe
+from close_app.journals.setup import active as journal_setup
 from close_app.logs import request_id_var
-from close_app.matching import commands, results, review, runs, uploads, views
+from close_app.matching import commands, handoff, results, review, runs, uploads, views
 from close_app.matching import tables as registered_tables
 from close_app.matching.catalog import catalog
 from close_app.matching.library import library
 from close_app.routers.journals import check_if_match, readable_entities
 from close_contracts.config.data_source import REGISTERED_TABLE
 from close_contracts.config.envelope import SLUG
-from close_contracts.config.journaling import ENTITY
+from close_contracts.config.journal_workflow import PERIOD
+from close_contracts.config.journaling import ACCOUNT_CODE, ENTITY
 from close_contracts.matching_commands import RESULT_ID, CommandKind, ItemRef, MatchingCommand
 
 router = APIRouter(prefix="/api/v1")
@@ -339,6 +350,154 @@ def matching_item_history(
     and when."""
     readable_entities(p, Action.MATCHING_READ, entity_id)
     return results.history(_ctx(request), p, entity_id, match_set_id, item_id)
+
+
+# ---------------------------------------------------------------------------------------------- hand-offs (15e-3)
+
+
+class PickedItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item_id: str = Field(pattern=RESULT_ID)
+    item_version: int = Field(ge=1)
+
+
+class ToReconciliationBody(BaseModel):
+    """Picked items made one reconciling item on a reconciliation of the period in the entity."""
+
+    model_config = ConfigDict(extra="forbid")
+    entity_id: str = Field(pattern=ENTITY)
+    period: str = Field(pattern=PERIOD)
+    profile_id: str = Field(min_length=1, max_length=64)
+    kind: Literal["timing", "adjustment"]
+    description: str = Field(min_length=1, max_length=2000)
+    expected_clear_on: date | None = None  # a timing item's day it is expected to clear
+    items: list[PickedItem] = Field(min_length=1, max_length=handoff.MAX_PICKS)
+
+
+class ToJournalBody(BaseModel):
+    """Picked items drafted as a journal from a template: a line each to ``account``, and one to ``offset_account``."""
+
+    model_config = ConfigDict(extra="forbid")
+    entity_id: str = Field(pattern=ENTITY)
+    template_id: str = Field(pattern=SLUG)
+    accounting_date: date
+    description: str = Field(default="", max_length=1000)
+    account: str = Field(pattern=ACCOUNT_CODE)
+    offset_account: str = Field(pattern=ACCOUNT_CODE)
+    dimensions: dict[str, str] = Field(default_factory=dict, max_length=20)  # on the picks' lines
+    offset_dimensions: dict[str, str] = Field(default_factory=dict, max_length=20)  # on the balancing line
+    items: list[PickedItem] = Field(min_length=1, max_length=handoff.MAX_PICKS)
+
+
+@router.post(
+    "/matching/sets/{match_set_id}/to-reconciliation",
+    status_code=201,
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="matching_to_reconciliation",
+    responses=described(MatchingToReconciliation, status=201),
+)
+def matching_to_reconciliation(
+    request: Request,
+    p: Caller,
+    match_set_id: MatchSetId,
+    body: ToReconciliationBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Make the picked items one reconciling item of their total on a reconciliation of the period, linked to them:
+    its preparer does it, who must also read matching in the entity. Each item is handed on once."""
+    where = f"matching:{match_set_id}:{body.entity_id}"
+    require(p, Action.CLOSE_PREPARE, [body.entity_id], target=where)
+    readable_entities(p, Action.MATCHING_READ, body.entity_id)
+    ctx = _ctx(request)
+    payload = {"match_set_id": match_set_id} | body.model_dump(mode="json")
+    if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
+        return stored
+    picked = handoff.read(ctx, p, body.entity_id, match_set_id, handoff.picks(i.model_dump() for i in body.items))
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row, item_id = handoff.to_reconciliation(
+            tx,
+            picked,
+            period=body.period,
+            profile_id=body.profile_id,
+            kind=body.kind,
+            description=body.description,
+            expected_clear_on=body.expected_clear_on,
+            p=p,
+            request_id=request_id_var.get(),
+        )
+        out = {
+            "reconciliation": recons.answer(tx, row, p),
+            "recon_item_id": str(item_id),
+            "items": len(picked.rows),
+            "amount_minor": picked.total,
+        }
+        return 201, out, where
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
+
+
+@router.post(
+    "/matching/sets/{match_set_id}/to-journal",
+    status_code=201,
+    openapi_extra=access(Action.JOURNAL_PREPARE),
+    name="matching_to_journal",
+    responses=described(Journal, status=201),
+)
+def matching_to_journal(
+    request: Request,
+    p: Caller,
+    match_set_id: MatchSetId,
+    body: ToJournalBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Draft a journal of the picked items from a journal template, linked to them: a journal preparer in the entity
+    does it, who must also read matching there. The draft is validated, routed and approved as any other; each item
+    is handed on once."""
+    where = f"matching:{match_set_id}:{body.entity_id}"
+    require(p, Action.JOURNAL_PREPARE, [body.entity_id], target=where)
+    readable_entities(p, Action.MATCHING_READ, body.entity_id)
+    ctx = _ctx(request)
+    payload = {"match_set_id": match_set_id} | body.model_dump(mode="json")
+    if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
+        return stored
+    picked = handoff.read(ctx, p, body.entity_id, match_set_id, handoff.picks(i.model_dump() for i in body.items))
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = handoff.to_journal(
+            tx,
+            journal_setup(tx),
+            picked,
+            template_id=body.template_id,
+            accounting_date=body.accounting_date,
+            description=body.description,
+            account=body.account,
+            offset_account=body.offset_account,
+            dimensions=body.dimensions,
+            offset_dimensions=body.offset_dimensions,
+            p=p,
+            request_id=request_id_var.get(),
+        )
+        out = journal_store.as_json(tx, row) | {"allowed_actions": journal_workflow.allowed_actions(tx, p, row)}
+        return 201, out, journal_store.target(row)
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
+
+
+@router.get(
+    "/matching/sets/{match_set_id}/items/{item_id}/links",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="matching_item_links",
+    responses=described(MatchingItemLinks),
+)
+def matching_item_links(
+    request: Request, p: Caller, match_set_id: MatchSetId, item_id: ResultId, entity_id: EntityId
+) -> dict[str, Any]:
+    """What an item was handed on to: reconciling items and journals, each with whether it still holds the item."""
+    readable_entities(p, Action.MATCHING_READ, entity_id)
+    with _ctx(request).engine.connect() as conn:
+        found = [link for link in handoff.links(conn, match_set_id, item_id) if link["entity_id"] == entity_id]
+    return {"items": found}
 
 
 # ---------------------------------------------------------------------------------------------- commands (Stage 15b-2)

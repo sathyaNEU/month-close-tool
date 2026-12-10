@@ -614,6 +614,9 @@ MATCH_TABLES: Final = (
             # V012, so they are nullable: a row from before it has nulls until its match set's next run writes them.
             *(_n(c.name, c.type, c.comment) for c in _ITEM_FIELDS),
             _n("source_key", "string", comment="the identity key values of the landing row, as canonical JSON"),
+            # Stage 15e-3, by V015: when a matched item cleared, so a reconciliation reads what was open at a period's
+            # end; null while it is unmatched, and on a row no run has written since V015.
+            _n("cleared_on", "date", comment="a matched item: the latest transaction date among its match's members"),
         ),
         partitioned_by=("match_set_id",),
         comment="Current state per item and match set, with its current version's fields (MERGE on the literal "

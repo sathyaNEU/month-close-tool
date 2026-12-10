@@ -52,10 +52,13 @@ import type {
   MatchingMembers,
   MatchingRun,
   MatchingRunList,
+  MatchingItemLinks,
+  MatchingSection,
   MatchingTable,
   MatchingTableList,
   MatchingTableRemoved,
   MatchingTableSummary,
+  MatchingToReconciliation,
   MatchingUpload,
   MatchingUploadList,
   MatchingView,
@@ -69,6 +72,7 @@ import type {
   PostingTieOut,
   Reconciliation,
   ReconciliationDetail,
+  ReconMatchingItemPage,
   ReconciliationPage,
   ReconciliationSummary,
   RecurringSchedule,
@@ -78,6 +82,8 @@ import type {
   RollForward,
   SupportingRun,
   SupportingRunList,
+  ToJournalBody,
+  ToReconciliationBody,
   UserRoles,
   ViewSpec,
   WhoAmI,
@@ -230,6 +236,19 @@ export const api = {
     data(request<ReconciliationSummary>(`${RC}/summary`, { query: { entity_id: entityId, period }, signal })),
   reconciliation: (entityId: string, period: string, profileId: string, signal?: AbortSignal) =>
     data(request<ReconciliationDetail>(`${RC}/${entityId}/${period}/${profileId}`, { signal })),
+  // Stage 15e-3: the items of a match set a reconciliation's supporting balance counted, at the version it read.
+  reconciliationMatchingItems: (
+    key: { entityId: string; period: string; profileId: string },
+    section: MatchingSection,
+    cursor?: string,
+    signal?: AbortSignal,
+  ) =>
+    data(
+      request<ReconMatchingItemPage>(`${RC}/${key.entityId}/${key.period}/${key.profileId}/matching-items`, {
+        query: { section, cursor },
+        signal,
+      }),
+    ),
   generateReconciliations: (entityId: string, period: string, key: string) =>
     data(
       request<GeneratedReconciliations>(RC, { method: "POST", body: { entity_id: entityId, period }, idempotencyKey: key }),
@@ -281,6 +300,30 @@ export const api = {
       }),
     ),
   matchingCatalog: (signal?: AbortSignal) => data(request<MatchingCatalog>("/api/v1/matching/catalog", { signal })),
+  // Stage 15e-3: picked items handed on to a reconciliation or a draft journal, and what an item was handed on to.
+  matchingToReconciliation: (matchSetId: string, body: ToReconciliationBody, key: string) =>
+    data(
+      request<MatchingToReconciliation>(`/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/to-reconciliation`, {
+        method: "POST",
+        body,
+        idempotencyKey: key,
+      }),
+    ),
+  matchingToJournal: (matchSetId: string, body: ToJournalBody, key: string) =>
+    data(
+      request<Journal>(`/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/to-journal`, {
+        method: "POST",
+        body,
+        idempotencyKey: key,
+      }),
+    ),
+  matchingItemLinks: (matchSetId: string, itemId: string, entityId: string, signal?: AbortSignal) =>
+    data(
+      request<MatchingItemLinks>(
+        `/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/items/${encodeURIComponent(itemId)}/links`,
+        { query: { entity_id: entityId }, signal },
+      ),
+    ),
   // Stage 15e-2: tables already in Databricks, registered so data sources may read them.
   matchingTables: (signal?: AbortSignal) => data(request<MatchingTableList>("/api/v1/matching/tables", { signal })),
   matchingTable: (tableName: string, signal?: AbortSignal) =>

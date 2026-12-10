@@ -1,5 +1,36 @@
 {
   "$defs": {
+    "MatchingSupport": {
+      "additionalProperties": false,
+      "description": "Where a reconciliation supported by a match set reads its supporting balance (Stage 15e-3): the side's items in\nthe entity that were open at the period's end, their amounts negated when the account carries the opposite sign\n(a liability supported by the payments it owes, say).",
+      "properties": {
+        "match_set_id": {
+          "pattern": "^[a-z][a-z0-9_]{2,63}$",
+          "title": "Match Set Id",
+          "type": "string"
+        },
+        "negate": {
+          "default": false,
+          "title": "Negate",
+          "type": "boolean"
+        },
+        "side": {
+          "enum": [
+            "a",
+            "b",
+            "c"
+          ],
+          "title": "Side",
+          "type": "string"
+        }
+      },
+      "required": [
+        "match_set_id",
+        "side"
+      ],
+      "title": "MatchingSupport",
+      "type": "object"
+    },
     "ReconProfile": {
       "additionalProperties": false,
       "properties": {
@@ -62,6 +93,17 @@
           "title": "Instructions",
           "type": "string"
         },
+        "matching": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MatchingSupport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "name": {
           "maxLength": 200,
           "minLength": 1,
@@ -99,7 +141,8 @@
             "entered",
             "stored_value",
             "seller_payables",
-            "psp_balance"
+            "psp_balance",
+            "match_set"
           ],
           "title": "Supporting",
           "type": "string"

@@ -2364,6 +2364,11 @@
           "source_key",
           "string",
           true
+        ],
+        [
+          "cleared_on",
+          "date",
+          true
         ]
       ],
       "natural_key": [

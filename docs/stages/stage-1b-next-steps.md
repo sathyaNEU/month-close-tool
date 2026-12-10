@@ -1,5 +1,21 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, night: 15e-3 built)
+
+- **15e-3 built** ([stage-15e3-summary.md](stage-15e3-summary.md), [ADR-0039](../adr/0039-reconciliations-and-journals-from-matching.md)): reconciliations and journals from matching, the last part of 15e.
+  - A reconciliation profile may take its supporting balance from one side of a match set: the items open at the period's end, whether matched since or not. Each run writes the day each match cleared (`match.items.cleared_on`, DDL V015), so a refresh reads two grouped queries of the items at one version. The reconciliation's page lists the items it counted.
+  - In the workspace, picked items become one reconciling item on a reconciliation of the period, or a draft journal from a template, each linked to the items and audited. An item is never handed on twice, hand-offs take turns, and a reconciliation that counts the match set's items isn't offered.
+  - A profile set naming a match set that isn't active, or doesn't match in the profile's entities, can't be activated. The evidence pack carries the links.
+  - Migration 0027, the threat model's T66 to T68, and gate 15e-3. Its end-to-end and browser tests run on the stack in the gate.
+- **The shared run of every gate from 9c to 15e-1** at 1f5ab0c is still going.
+- **Next:**
+  1. the shared run finishes; commit its reports, fixing anything that fails but step 44;
+  2. gates 15e-2 and 15e-3 on a fresh stack (`make gates GATES="15e2 15e3"`).
+- **Waiting for you:**
+  - AI assistance (in scope, and which provider);
+  - how `close-dev` gets the current sample (a new catalog, you deleting the old ledger, or leaving it);
+  - personal data in uploaded files and registered tables (T61, T64): tokenize the columns marked personal as they are read, or keep them out of data sources.
+
 ## Progress checkpoint (2026-12-10, evening: 15e-2 built)
 
 - **15e-2 built** ([stage-15e2-summary.md](stage-15e2-summary.md), [ADR-0038](../adr/0038-tables-already-in-databricks-as-data-sources.md)): tables already in Databricks as data sources, the second of the two kinds you decided on 2026-12-10.

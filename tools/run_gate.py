@@ -5233,6 +5233,101 @@ def _gate_15e2() -> Gate:
 GATES["15e2"] = _gate_15e2()
 
 
+def _adr_15e3(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0039-reconciliations-and-journals-from-matching.md"
+    recorded = adr.exists() and "Status: proposed with Stage 15e-3" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0039 {'records' if recorded else 'does not record'} 15e-3's decisions"
+
+
+_15E3_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A matched item carries the day its match cleared, the latest transaction date among its members, and no "
+        "other item does; rows written before the items table had the column get theirs from the next run, once; "
+        "the stand-in job writes it, and the items table has it after V015",
+        lambda _: _combine(
+            _tests(
+                "reference",
+                "test_match_run::test_a_matched_item_carries_when_its_match_cleared",
+                "test_match_run::test_rows_written_before_v015",
+                at_least=2,
+            ),
+            _tests("spark", "test_match_reference::", at_least=4),
+            _tests("spark", "test_migrations::test_every_registered_table_matches_its_contract"),
+        ),
+    ),
+    (
+        "A reconciliation profile's supporting balance may be one side of a match set's items open at the period's "
+        "end (negated where the account carries the opposite sign), and names the match set only then; the match set "
+        "is saved (active, at activation) and matches in the profile's entities; the read path reads a first page or "
+        "a group at a version named, so several reads see one moment",
+        lambda _: _combine(
+            _tests("unit", "test_reconciliation::test_a_supporting_balance_from_a_match_set"),
+            _tests("app", "test_reconciliations::test_profiles_need_accounts_in_the_chart"),
+            _tests("platform", "test_query_engine::test_a_first_page_may_read_a_version_named"),
+        ),
+    ),
+    (
+        "A refresh reads the side's items open at the period's end and those a match cleared after it, in the "
+        "reconciliation's currency (others counted apart), at one version, and records them with the run they come "
+        "from; the items are listed at that version to its readers, and no one else; its supporting balance can't be "
+        "typed in",
+        lambda _: _tests("app", "test_reconciliations_matching::", at_least=3),
+    ),
+    (
+        "Picked items (1 to 100, at the version seen, in one currency, none voided) become one reconciling item on a "
+        "reconciliation of the period, by its preparer, or a draft journal from a template with a line each and a "
+        "balancing line; each is linked to the items and audited; an item a listed reconciling item or a journal not "
+        "cancelled holds is refused until let go, and a reconciliation counting the same match set takes none; every "
+        "POST replays, the authorization matrix holds, every list is paged or bounded, migration 0027 goes down and "
+        "up again",
+        lambda _: _combine(
+            _tests("app", "test_matching_handoff::", at_least=3),
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("app", "test_every_list_is_paged_or_bounded_by_its_parent"),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "On the stack: a late credit suggested, then confirmed; the reconciliation of US01's October counts the "
+        "payouts open at its end before and after that match, which cleared in November, and lists them; one payout "
+        "handed to October's cash reconciliation as a timing item (refused for the one counting it), another to a "
+        "draft journal, which is cancelled; each linked to what holds it",
+        lambda _: _tests("e2e", "test_a_reconciliation_counts_a_match_sets_items_open_at_its_end"),
+    ),
+    (
+        "In the browser with axe: a reconciliation's match set items read on its page, open and cleared after the "
+        "period's end; two payouts picked in the workspace become a timing item on another reconciliation (the one "
+        "counting them isn't offered), and a third a draft journal from the standard template",
+        lambda _: _browser_tests(
+            "a reconciliation reads a match set's open items; picked items become a reconciling item and a draft "
+            "journal"
+        ),
+    ),
+    (
+        "The UI's unit tests: a period's last day, and the picks' total in their one currency",
+        lambda r: _combine(_vitest(r, at_least=113), _vitest_file(r, "src/pages/matching/handoff.test.ts")),
+    ),
+    ("ADR-0039 records 15e-3's decisions", _adr_15e3),
+]
+
+
+def _gate_15e3() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (15e-2): {name}", check)
+        for name, check in GATES["15e2"].criteria
+    ]
+    return Gate(
+        number="15e3",
+        title="Stage 15e-3: reconciliations and journals from matching",
+        steps=_12a_steps("15e3"),
+        criteria=[*_15E3_CRITERIA, *regression],
+    )
+
+
+GATES["15e3"] = _gate_15e3()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

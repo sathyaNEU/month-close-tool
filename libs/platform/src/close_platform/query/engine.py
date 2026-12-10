@@ -73,7 +73,9 @@ class QueryEngine:
         self._backend = backend
         self._codec = codec
 
-    def run(self, spec: QuerySpec, caller: Caller, cursor: str | None = None) -> Page:
+    def run(self, spec: QuerySpec, caller: Caller, cursor: str | None = None, *, version: int | None = None) -> Page:
+        """A page of ``spec`` for the caller. A first page reads the table's latest version, or ``version`` when given
+        (Stage 15e-3: several reads of one moment); a cursor carries the version its first page read."""
         table = queryable(spec.table)
         validate(spec, table)
         if not caller.entities:
@@ -82,8 +84,14 @@ class QueryEngine:
         if cursor is not None:
             if spec.grouped:
                 raise QueryError("grouped results are a single page")
+            if version is not None:
+                raise QueryError("a cursor carries its version")
             state = self._codec.open(cursor, spec=fingerprint, principal=caller.user_id)
             version, after = state.version, state.after
+        elif version is not None:
+            if version < 0:
+                raise QueryError(f"invalid version {version}")
+            after = None
         else:
             try:
                 version = self._backend.current_version(table)

@@ -295,6 +295,11 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", MSR + "/groups", in_us01(MATCH_READERS), None),
     ("GET", MSR + "/groups/{group_id}", in_us01(MATCH_READERS), None),
     ("GET", MSR + "/items/{item_id}/history", in_us01(MATCH_READERS), None),
+    # Stage 15e-3: handing items on needs the step's own action and matching.read; no one role holds journal.prepare
+    # with matching.read, so drafting a journal from matching takes a person with both roles
+    ("POST", MSR + "/to-reconciliation", in_us01(CLOSE_PREPARERS & MATCH_READERS), "to-reconciliation"),
+    ("POST", MSR + "/to-journal", nobody, "to-journal"),
+    ("GET", MSR + "/items/{item_id}/links", in_us01(MATCH_READERS), None),
     # Stage 15b-2: commands on the results; the world's command waits for a second person (made by someone else)
     ("POST", MSR + "/commands", in_us01(MATCH_COMMANDERS), "command"),
     ("GET", MC, in_us01(MATCH_READERS), None),
@@ -375,6 +380,7 @@ RECONCILIATION_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8c: assigned 
     ("POST", RC, in_us01(CONTROLLERS), {"entity_id": "US01", "period": "2026-09"}),
     ("POST", RC + ":refresh", in_us01(CONTROLLERS), {"entity_id": "US01", "period": "2026-09"}),
     ("GET", RCO, in_us01(READERS), None),
+    ("GET", RCO + "/matching-items", in_us01(READERS), None),  # Stage 15e-3
     ("POST", RCO + ":refresh", in_us01(CLOSE_PREPARERS), None),
     ("POST", RCO + ":support", in_us01(CLOSE_PREPARERS), {"supporting_minor": 0, "note": "matrix"}),
     ("POST", RCO + "/items", in_us01(CLOSE_PREPARERS), RECONCILING_ITEM),
@@ -494,6 +500,14 @@ def _body(kind: Any) -> Any:
         return {"entity_id": "US01", "name": f"matrix {uuid.uuid4().hex[:8]}", "spec": {"sides": [{"role": "a"}]}}
     if kind == "view-change":
         return {"name": f"matrix {uuid.uuid4().hex[:8]}", "spec": {"sides": [{"role": "b"}]}}
+    if kind == "to-reconciliation":  # Stage 15e-3: the world's item, to the world's reconciliation
+        items = [{"item_id": RESULT_ITEMS[0], "item_version": 1}]
+        return {"entity_id": "US01", "period": "2026-09", "profile_id": "matrix_rec", "kind": "adjustment",
+                "description": "matrix", "items": items}  # fmt: skip
+    if kind == "to-journal":
+        items = [{"item_id": RESULT_ITEMS[0], "item_version": 1}]
+        return {"entity_id": "US01", "template_id": "sample_standard_journal", "accounting_date": "2026-09-30",
+                "account": "6030", "offset_account": "2430", "items": items}  # fmt: skip
     if kind == "comment":  # Stage 15b-3: on the world's item
         return {"entity_id": "US01", "item_id": RESULT_ITEMS[0], "body": "matrix"}
     if kind == "command":  # Stage 15b-2: unmatch the world's match, as the results show it

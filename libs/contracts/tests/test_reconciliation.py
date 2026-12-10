@@ -47,6 +47,30 @@ def test_a_profile_refuses_what_could_not_be_certified() -> None:
     assert profile(risk="high", approver="1005").approver == "1005"
 
 
+def test_a_supporting_balance_from_a_match_set_names_one_side_of_it_and_only_then() -> None:
+    """Stage 15e-3: the items of one side of a match set, open at the period's end, as the supporting balance; their
+    sign kept unless the account carries the opposite one."""
+    support = {"match_set_id": "t3_stripe_bank_bai2_us01", "side": "a"}
+    found = profile(supporting="match_set", matching=support)
+    assert found.matching is not None
+    assert (found.matching.match_set_id, found.matching.side, found.matching.negate) == (
+        "t3_stripe_bank_bai2_us01",
+        "a",
+        False,
+    )
+    assert profile(supporting="match_set", matching=support | {"negate": True}).matching.negate  # type: ignore[union-attr]
+    for fields in (
+        {"supporting": "match_set"},  # no match set named
+        {"matching": support},  # a match set named for a balance typed in
+        {"supporting": "psp_balance", "matching": support},
+    ):
+        with pytest.raises(ValidationError, match="names it in matching, and only then"):
+            profile(**fields)
+    for bad in ({"match_set_id": "Not A Slug", "side": "a"}, support | {"side": "d"}, support | {"extra": 1}):
+        with pytest.raises(ValidationError):
+            profile(supporting="match_set", matching=bad)
+
+
 def test_profiles_are_unique_and_an_account_is_reconciled_once_per_entity() -> None:
     with pytest.raises(ValidationError, match="unique"):
         ReconProfiles(profiles_id="sample_recs", name="Recs", profiles=(profile(), profile()))

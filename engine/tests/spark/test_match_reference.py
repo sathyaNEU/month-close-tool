@@ -134,7 +134,7 @@ def _by(rows: list[dict[str, Any]], *columns: str) -> set[tuple[Any, ...]]:
     return {tuple(r[c] for c in columns) for r in rows}
 
 
-ITEM = ("item_id", "data_source_id", "role", "item_version", "status", "group_id", "suggestion_group_id")
+ITEM = ("item_id", "data_source_id", "role", "item_version", "status", "group_id", "suggestion_group_id", "cleared_on")
 GROUP = ("group_id", "rule_id", "match_type", "status", "ambiguous", "currency", "difference_minor", "reason_code")
 MEMBER = ("group_id", "item_id", "item_version", "role", "amount_minor")
 MOVE = ("item_id", "seq", "from_status", "to_status", "group_id", "reason")
