@@ -1,0 +1,41 @@
+# Stage 14 plan: transaction matching, on the reference matcher
+
+Matching is half of what the platform is for, and so far none of it reaches a person. Stage 3 built the reference matcher and its templates: no false automatic match and full recall on the sample, up to `medium`'s 849,043 items. Stage 2 froze the matching tables, and `ddl_apply` makes them. Match sets and data sources are maker-checker configuration (Stage 5's config APIs). What's missing is everything after the configuration: running a match set, its results, the people's commands on them, the exceptions, and the screens.
+
+Stage 5 waited for the Spark rule compiler, which stays unwritten in these sessions (rule 9). 8a's answer for journaling is the pattern here: the reference engine as a job, on sample volumes, until the compiler exists (`journal_ref`, ADR-0019). The Spark job replaces the stand-in later and writes the same tables with the same ids.
+
+## Three parts
+
+- **14a, matching runs:** a stand-in job, `match_ref`, runs one match set for one entity; a controller or match preparer starts it, and the app settles it and keeps its totals. Built now.
+- **14b, results and commands:** the groups, the open items and the suggestions, read through the read path; manual matching, unmatching and accepting a suggestion, with separation of duties; exceptions with an owner and a resolution.
+- **14c, the match workbench:** the screens over 14a and 14b, in the browser suite with axe, and a gate.
+
+## What 14a starts from
+
+- **The reference matcher** (`close_engine.reference`) normalizes landing rows through a match set's bound data sources and runs its rules as a waterfall: automatic matches, suggestions, flags. `run()` returns each group (rule, match type, status, ambiguity, items) and each item's status. It is pure Python.
+- **The matching tables** (`close_contracts.table_schemas.MATCH_TABLES`, Appendix B of the roadmap): `match.items` and `match.groups` hold the current state and take merges; `item_versions`, `group_items`, `item_state_log`, `adjustment_requests` and `timing_classifications` are append-only. Ids are content hashes: an item's of its match set, data source and source key; a group's of its run or command, rule and items.
+- **The journaling stand-in** shows the machinery: a configuration snapshot in Postgres that the job reads as `close_ledger_reader` while its run is in progress, a run started through the coordinator under a lease with fencing, a reconcile task that settles it from the job's result line, and refusals that are results, not failures.
+- **The roles** `match_preparer` and `match_approver` exist, with nothing to do beyond reading configuration.
+
+## 14a decisions
+
+1. **A stand-in job for one match set and one entity.** `match_ref` reads the landing rows of the match set's data sources for the entity, runs the reference matcher, and writes the outcome to the matching tables. It is on the stack's jobs, the emulator's job list and the Databricks bundle, as `journal_ref` is.
+2. **The run's configuration is a snapshot** (ADR-0019's mechanism): the match set's active version, the active versions of the data sources it binds, and the entity. Starting the run writes it; the job reads it through `job_config_snapshots`, only while its run is in progress.
+3. **Started by `matching.run`,** a new action held by `controller` and `match_preparer` in the entity: `POST /api/v1/matching/runs` with the match set and the entity. It runs under the match set's lease, `match:<match set>:<entity>`, with fencing before each commit: one writer per match set and entity at a time, the roadmap's single writer.
+4. **Only what is still open is matched.** An item already matched stays matched; a run matches new items and items still open. So a rerun of the same inputs writes nothing, and the ids (which hash the run for a group) never duplicate an earlier match.
+5. **Write order:** item versions, then items, then groups and their members, then the state log; each an insert-only merge on the deterministic ids within the match set's partition, except the two current-state tables, which merge by id. A crash part way is completed by the retry.
+6. **The app keeps the run's totals** from the job's result line when it settles the run: items read, matched automatically, suggested, left open, by rule; the time it took; the digest of what it decided. They show without reading the lake.
+7. **Refusals are results:** a match set or data source changed since the snapshot, an entity the match set doesn't cover, rows a data source rejects. The run ends `refused` with the reason, and writes nothing.
+8. **Audited and on the evidence:** starting and settling a run are audit events, and the runs join the period's evidence pack beside the journaling runs.
+
+## Gate 14a (outline)
+
+- The job: golden runs of the templates on `tiny`, held to the reference matcher's digests; a rerun writes nothing; a crash between commits is completed by the retry; a refused snapshot writes nothing; fencing refuses a stale token.
+- The app: starting, settling and reading runs; the action in the authorization matrix and the route inventory; idempotency; audit events.
+- On the stack: a match set run end to end, through the coordinator and the jobs emulator, its totals read back.
+- Regression: every earlier gate's steps.
+
+## Needs your decision
+
+1. **The stand-in.** As for journaling in 8a, matching runs the reference matcher as a job on sample volumes until the Spark rule compiler exists. Its results are the reference matcher's, which Stage 3 scored; its speed is a pure-Python job's. Is that acceptable for matching too?
+2. **D19,** the book of record for matched items' write-offs and adjustments, keeps its default (the ERP) unless you say otherwise; 14b's write-off requests go to `match.adjustment_requests` for the journaling side to book.
