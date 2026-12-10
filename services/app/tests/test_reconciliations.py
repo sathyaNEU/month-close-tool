@@ -73,6 +73,9 @@ PROFILES = ReconProfiles(
 RC = "/api/v1/reconciliations"
 
 
+ERP = "7101"  # confirms postings (integration_client)
+
+
 @pytest.fixture
 def ready(engine: Engine, lake: ReferenceBackend) -> None:
     set_up(engine)
@@ -279,9 +282,13 @@ def test_items_carry_from_the_previous_certified_reconciliation_with_the_days_th
     ready: None,
 ) -> None:
     posted = approved(client, create(client))
+    confirmed = approved(client, create(client))
     run = start_posting(client)
     assert run.status_code == 202, run.text
-    play_job(engine, relay, ctx, fake, lake, run.json()["run_id"])  # the journal posts in September
+    play_job(engine, relay, ctx, fake, lake, run.json()["run_id"])  # the journals post in September
+    assign(engine, ERP, "integration_client", "US01")
+    erp = {"entries": [{"journal_id": confirmed["journal_id"], "document_id": "ERP-US01-000001"}]}
+    assert client.post("/api/v1/posting/status", json=erp, headers=h(ERP)).status_code == 200  # and the ERP has one
     draft = create(client)
     assert generate(client).status_code == 201
     items = [
@@ -289,6 +296,8 @@ def test_items_carry_from_the_previous_certified_reconciliation_with_the_days_th
          "expected_clear_on": "2026-10-03", "reference": "STL-1"},
         {"kind": "adjustment", "description": "posted reclass", "amount_minor": 500, "arose_on": "2026-09-10",
          "journal_id": posted["journal_id"]},
+        {"kind": "adjustment", "description": "confirmed reclass", "amount_minor": 700, "arose_on": "2026-09-11",
+         "journal_id": confirmed["journal_id"]},
         {"kind": "adjustment", "description": "reclass to post", "amount_minor": 300, "arose_on": "2026-09-12",
          "journal_id": draft["journal_id"]},
         {"kind": "list_component", "description": "open captures", "amount_minor": 200, "arose_on": "2026-09-30"},
@@ -298,9 +307,9 @@ def test_items_carry_from_the_previous_certified_reconciliation_with_the_days_th
         added = add_item(client, "clearing", **item)
         assert added.status_code == 201, added.text
         described(api_models.ItemAdded, added.json())
-    certify(client, "clearing", items_minor=2_000)
+    certify(client, "clearing", items_minor=2_700)
     october = described(api_models.GeneratedReconciliations, generate(client, "2026-10").json())
-    assert october["carried_items"] == 3  # not the adjustment whose journal has posted
+    assert october["carried_items"] == 3  # not the adjustments whose journals have posted, the ERP's confirmed one too
     carried = detail(client, "clearing", "2026-10")
     listed = {(i["description"], i["arose_on"], i["age_days"], i["age_bucket"]) for i in carried["items"]}
     assert listed == {

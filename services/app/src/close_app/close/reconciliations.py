@@ -106,14 +106,16 @@ _PREVIOUS: Final = text(  # the latest earlier certified reconciliation of the p
     "SELECT * FROM reconciliations WHERE entity_id = :e AND profile_id = :r AND period < :p AND status = 'certified' "
     "ORDER BY period DESC LIMIT 1"
 )
-_CARRY: Final = text(  # its items still listed, but not adjustments whose journal has posted by this period
+_CARRY: Final = text(  # its items still listed, but not adjustments whose journal has posted by this period (posted,
+    # or confirmed by the ERP since: both are booked)
     "INSERT INTO reconciliation_items (item_id, entity_id, period, profile_id, kind, description, reference, "
     "amount_minor, arose_on, expected_clear_on, journal_id, carried_from, created_by) "
     "SELECT gen_random_uuid(), i.entity_id, :p, i.profile_id, i.kind, i.description, i.reference, i.amount_minor, "
     "i.arose_on, i.expected_clear_on, i.journal_id, i.item_id, :by FROM reconciliation_items i "
     "LEFT JOIN journals j ON j.journal_id = i.journal_id "
     "WHERE i.entity_id = :e AND i.period = :prev AND i.profile_id = :r AND i.removed_at IS NULL "
-    "AND (i.kind <> 'adjustment' OR j.journal_id IS NULL OR j.status <> 'posted' OR j.period > :p)"
+    "AND (i.kind <> 'adjustment' OR j.journal_id IS NULL OR j.status NOT IN ('posted', 'erp_confirmed') "
+    "OR j.period > :p)"
 )
 _ITEMS: Final = text(
     "SELECT * FROM reconciliation_items WHERE entity_id = :e AND period = :p AND profile_id = :r "
