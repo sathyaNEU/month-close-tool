@@ -200,6 +200,8 @@ Changes from the outline above:
 
 > **16c-1 as built (2026-12-10):** [ADR-0042](../adr/0042-erp-adapter.md) records the adapter ([stage-16c1-summary.md](stage-16c1-summary.md)). The adapter covers named entities (`CLOSE_ERP_ENTITIES`): on the stack EU01 goes through the stand-in and US01 keeps the outside feed. The stand-in keeps its documents in memory. Correcting a rejection uses a new copy route (`POST /journals/{id}:copy`).
 
+> **16c-2 as built (2026-12-10):** ADR-0042's "File extracts (16c-2)" records the extracts ([stage-16c2-summary.md](stage-16c2-summary.md)). An extract takes the period's posted journals that the ERP hasn't answered for and no earlier extract holds, so each journal goes into one extract. An entity with a connector has no extracts, and the connector never sends a journal an extract holds. Reading and downloading extracts needs `journal.export`.
+
 ## 16d decisions
 
 1. **Comments on a journal,** from anyone who may read it: 1 to 4,000 characters, never changed or removed (the app's role can't), shown on the journal's page with who wrote them and when, and in the period's evidence pack.

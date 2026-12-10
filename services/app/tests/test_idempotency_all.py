@@ -305,11 +305,14 @@ def _journals(r: Replayer, engine: Engine) -> None:
 
 
 def _posting(r: Replayer, ctx: AppContext, fake: FakeComputeBackend, lake: ReferenceBackend) -> None:
-    """Stage 7b: a posting run over the approved journals, its job played, then the ERP write-back."""
+    """Stage 7b: a posting run over the approved journals, its job played, a file extract of them (16c-2), then the
+    ERP write-back."""
     run = r.post("/api/v1/posting/runs", "/api/v1/posting/runs", ADMIN, {"entity_id": "US01"})
     assert run["journal_count"] >= 1
     relay = Relay(ctx.engine, ctx.coordinator.handlers(), instance_id="idempotency-relay")
     play_job(ctx.engine, relay, ctx, fake, lake, run["run_id"])
+    xt = "/api/v1/journal-extracts"  # Stage 16c-2: a file extract of what the GL took, before the ERP answers
+    assert r.post(xt, xt, ADMIN, {"entity_id": "US01", "period": "2026-09"})["journal_count"] >= 1
     with ctx.engine.connect() as conn:
         posted = conn.execute(text("SELECT journal_id FROM journals WHERE status = 'posted' LIMIT 1")).scalar_one()
     entries = {"entries": [{"journal_id": str(posted), "document_id": "ERP-US01-000001"}]}

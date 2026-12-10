@@ -5621,6 +5621,79 @@ def _gate_16c1() -> Gate:
 GATES["16c1"] = _gate_16c1()
 
 
+def _adr_42_records(part: str, heading: str) -> bool:
+    """ADR-0042's status line names the part, and the record has the part's section (Stage 16c's parts add to it)."""
+    adr = REPO / "docs/adr/0042-erp-adapter.md"
+    content = adr.read_text(encoding="utf-8") if adr.exists() else ""
+    status = next((line for line in content.splitlines() if line.startswith("Status: proposed with Stage ")), "")
+    return part in status and heading in content
+
+
+def _adr_16c2(_: dict[str, StepResult]) -> tuple[bool, str]:
+    recorded = _adr_42_records("16c-2", "### File extracts (16c-2)")
+    return recorded, f"ADR-0042 {'records' if recorded else 'does not record'} 16c-2's decisions"
+
+
+_16C2_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "An extract holds the period's posted journals the ERP hasn't answered for, in number order, as CSV and as "
+        "JSON lines (a foreign-currency journal's functional amounts and FX rounding line as the GL took them), with "
+        "a manifest of its counts, totals per currency and each file's rows, bytes and SHA-256; text that starts like "
+        "a formula is guarded in the CSV and exact in the JSON lines; each journal goes into one extract and the next "
+        "takes the rest; what the ERP answered for or never takes is left out",
+        lambda _: _tests("app", "test_journal_extracts::", at_least=7),
+    ),
+    (
+        "A download makes the files again, the same bytes every time and in any session time zone, and refuses an "
+        "extract whose journals or record changed; an entity whose journals go through the ERP's connector has no "
+        "extracts, and the connector never sends an extracted journal; extracts are listed newest first a page at a "
+        "time, with the journals each holds, audited, and in the period's evidence pack",
+        lambda _: _combine(
+            _tests("app", "test_an_extract_that_no_longer_matches_its_record_refuses_its_download"),
+            _tests("app", "test_the_files_are_made_the_same_in_any_session_time_zone"),
+            _tests("app", "has_no_extracts_and_it_never_sends_an_extracted_one"),
+            _tests("app", "test_extracts_are_listed_newest_first_with_the_journals_each_holds_and_in_the_evidence"),
+        ),
+    ),
+    (
+        "Every POST replays, an extract included; the authorization matrix covers making, listing, reading and "
+        "downloading extracts; every route declares its access and bounds its lists; the extracts' queries and the "
+        "connector's read an index; migration 0031 goes down and up again, and the app can't change or delete an "
+        "extract's record",
+        lambda _: _combine(
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("app", "test_route_inventory", at_least=5),
+            _tests(
+                "app",
+                "an_index[journals_to_erp",
+                "an_index[journals_to_extract",
+                "an_index[journal_extracts_by",
+                at_least=4,
+            ),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    ("ADR-0042 records 16c-2's decisions", _adr_16c2),
+]
+
+
+def _gate_16c2() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (16c-1): {name}", check)
+        for name, check in GATES["16c1"].criteria
+    ]
+    return Gate(
+        number="16c2",
+        title="Stage 16c-2: journal file extracts",
+        steps=_12a_steps("16c2"),
+        criteria=[*_16C2_CRITERIA, *regression],
+    )
+
+
+GATES["16c2"] = _gate_16c2()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

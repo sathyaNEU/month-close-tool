@@ -46,6 +46,8 @@ TABLES = {
     "journal_rule_runs",  # Stage 16b-2
     "journal_match_groups",
     "erp_postings",  # Stage 16c-1
+    "journal_extracts",  # Stage 16c-2
+    "journal_extract_journals",
 }  # fmt: skip
 
 
@@ -151,6 +153,10 @@ def test_up_down_up_is_clean_and_keeps_the_privilege_rules(engine: Engine, admin
         "UPDATE journal_match_groups SET difference_minor = 1",
         "UPDATE erp_postings SET outcome = 'accepted'",  # Stage 16c-1: the ERP's answers are kept as they came
         "DELETE FROM erp_postings",
+        "UPDATE journal_extracts SET created_by = 'someone'",  # Stage 16c-2: an extract is the record it was made as
+        "DELETE FROM journal_extracts",
+        "UPDATE journal_extract_journals SET revision = 2",
+        "TRUNCATE journal_extract_journals",
     ):
         with pytest.raises(ProgrammingError, match="permission denied"), engine.begin() as tx:
             tx.execute(text(statement))

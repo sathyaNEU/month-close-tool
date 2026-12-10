@@ -17,9 +17,11 @@ from sqlalchemy import Engine, TextClause, text
 
 from close_app import paging, pii
 from close_app.close import checklists, supporting
-from close_app.journals import posting, rules, tasks
+from close_app.erp import flow as erp_flow
+from close_app.journals import extracts, posting, rules, tasks
 from close_app.journals.delegations import _MINE
 from close_app.journals.workflow import _DELEGATORS
+from close_app.routers import journal_extracts as journal_extracts_router
 from close_app.routers import journal_rules as journal_rules_router
 
 pytestmark = pytest.mark.pg
@@ -90,6 +92,15 @@ QUERIES: list[tuple[str, TextClause | str, dict[str, Any]]] = [
     ("journal_rule_runs_waiting", rules._STALE, {}),
     ("journal_match_groups_by_group", rules._GROUPS_BOOKED, {"ms": "t1_orders_stripe", "ids": ["g1"]}),
     ("journal_rule_runs_by_rule", journal_rules_router._LATEST_RUNS, {"e": E, "ids": ["r1", "r2"]}),  # 16b-3
+    # Stage 16c: the journals the ERP's connector sends, those a file extract takes, and the extracts' list
+    ("journals_to_erp", erp_flow._CLAIM, {"all_entities": True, "e": [], "retry": "5 minutes", "n": 100}),
+    ("journals_to_extract", extracts._WAITING, {"e": E, "p": "2026-09", "n": 2001}),
+    ("journals_to_extract", extracts._WAITING_COUNT, {"e": E, "p": "2026-09"}),
+    (
+        "journal_extracts_by_entity",
+        journal_extracts_router._LIST + " ORDER BY created_at DESC, extract_id LIMIT :n",
+        {"e": [E], "p": None, "n": 51},
+    ),
     (
         "access_review_items_in_order",
         "SELECT * FROM access_review_items WHERE review_id = :id AND scope = ANY (:s) "

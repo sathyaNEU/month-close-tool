@@ -1,5 +1,18 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, night: 16c-2 built)
+
+- **16c-2 built** ([stage-16c2-summary.md](stage-16c2-summary.md), [ADR-0042](../adr/0042-erp-adapter.md)): journal file extracts for an ERP without a connector, the second of 16c's three parts.
+  - A controller makes an extract of a period. It takes the posted journals the ERP hasn't answered for, those no earlier extract holds, up to 2,000 journals and 50,000 ledger lines.
+  - Three files: journals and ledger lines as CSV, and the same as JSON lines. A manifest gives the counts, the totals per currency and each file's SHA-256.
+  - The extract is a record. Each download makes its files again and checks them against the manifest; anything that changed refuses it.
+  - An entity with a connector has no extracts, and the connector never sends an extracted journal.
+  - Controllers and auditors read and download extracts. Making and downloading are audited, and the extracts are in the evidence pack.
+  - Migration 0031, T82 to T84, gate 16c2.
+- **Running now:** gates 15e-2 to 16b-3 on a fresh stack at 5e8fe4e.
+- **Next:** 16c-3: the ERP's answers on a journal's page with Correct it, the refusals on a posting run, an Extracts page, imports that submit, and the stack and browser tests; then gate 16c-1 to 16c-3 on a fresh stack.
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, night: 16c-1 built; the shared run recorded)
 
 - **16c-1 built** ([stage-16c1-summary.md](stage-16c1-summary.md), [ADR-0042](../adr/0042-erp-adapter.md)): the ERP adapter, the first of 16c's three parts.

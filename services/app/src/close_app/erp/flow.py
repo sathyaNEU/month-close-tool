@@ -8,7 +8,8 @@
   UPDATE SKIP LOCKED``, ``erp_sent_at``), sent outside any transaction, and settled: accepted ones become
   ``erp_confirmed`` with the ERP's document and link, rejected ones ``erp_rejected`` with its message. A reversal of a
   confirmed journal is sent as a reversal of its document; a reversal of a rejected one is never sent (``erp_skip``).
-  When the ERP can't be asked, the journals stay posted and are claimed again after ``RETRY``.
+  When the ERP can't be asked, the journals stay posted and are claimed again after ``RETRY``. A journal a file extract
+  holds (Stage 16c-2) is never sent: the ERP takes each journal once.
 - **Every answer** is kept in ``erp_postings``, with the call, the adapter, the outcome and the ERP's code, message,
   document and link.
 """
@@ -50,6 +51,8 @@ _CLAIM: Final = text(
     "SELECT journal_id FROM journals WHERE status = 'posted' AND NOT erp_skip "
     "AND (CAST(:all_entities AS boolean) OR entity_id = ANY (:e)) "
     "AND (erp_sent_at IS NULL OR erp_sent_at < clock_timestamp() - CAST(:retry AS interval)) "
+    # Stage 16c-2: never one a file extract holds: the ERP takes a journal once, by its connector or in a file
+    "AND NOT EXISTS (SELECT FROM journal_extract_journals x WHERE x.journal_id = journals.journal_id) "
     "ORDER BY posted_at, journal_id LIMIT :n FOR UPDATE SKIP LOCKED) RETURNING *"
 )
 _CONFIRMED: Final = text(

@@ -21,7 +21,8 @@
 - **Matching runs** (Stage 15a) of the entity asked for in that window: which match set's version ran, its outcome,
   and its totals.
 - **The ERP's answers** (Stage 16c-1) for the period's journals: each check, post and reversal, with the ERP's code,
-  message and document.
+  message and document. And the period's file extracts (Stage 16c-2): who made each and when, its manifest, and the
+  journals it holds at the revision and content hash it holds them at.
 - **Journal rules' runs** (Stage 16b-2) for the entity and period: who or what asked, the rule's version, what each
   read, made and skipped, and why. The journals themselves carry the rule, its version and, for a prior-period
   adjustment, the period it belongs to; the matched groups whose difference a journal books are linked to it.
@@ -91,6 +92,15 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
         "erp_postings.csv",
         "SELECT * FROM erp_postings WHERE journal_id IN "
         "(SELECT journal_id FROM journals WHERE entity_id = :e AND period = :p) ORDER BY at, posting_id",
+    ),
+    (  # Stage 16c-2: the period's file extracts for an ERP without a connector, and the journals each holds
+        "journal_extracts.csv",
+        "SELECT * FROM journal_extracts WHERE entity_id = :e AND period = :p ORDER BY created_at, extract_id",
+    ),
+    (
+        "journal_extract_journals.csv",
+        "SELECT x.* FROM journal_extract_journals x JOIN journal_extracts e USING (extract_id) "
+        "WHERE e.entity_id = :e AND e.period = :p ORDER BY e.created_at, x.extract_id, x.journal_id",
     ),
     (  # and the journal rules' runs for the period
         "journal_rule_runs.csv",
@@ -294,7 +304,7 @@ def build(
             for name, body in sorted(files.items())
         },
     }
-    content = _zip({**files, "manifest.json": canonical_json(manifest)})
+    content = zip_files({**files, "manifest.json": canonical_json(manifest)})
     digest = hashlib.sha256(content).hexdigest()
     with engine.begin() as tx:
         audit.append(
@@ -316,7 +326,7 @@ def build(
     return Pack(f"evidence-{entity_id}-{period}.zip", content, digest, manifest)
 
 
-def _zip(files: Mapping[str, bytes]) -> bytes:
+def zip_files(files: Mapping[str, bytes]) -> bytes:
     """A ZIP whose bytes depend only on its files: fixed times, sorted names, no extra metadata."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:

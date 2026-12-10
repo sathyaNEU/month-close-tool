@@ -35,6 +35,7 @@ from test_route_inventory import operations
 from close_app.config_bundles import bundle_hash
 from close_app.context import AppContext, build_context
 from close_app.groups import Identity
+from close_app.journals import extracts
 from close_app.main import create_app
 from close_app.settings import Settings
 from close_contracts.canonical_json import content_sha256
@@ -187,6 +188,7 @@ MU = "/api/v1/matching/uploads"  # Stage 15e-1: files uploaded to data sources
 MT = "/api/v1/matching/tables"  # Stage 15e-2: tables already in Databricks, registered as data sources' inputs
 JRR = "/api/v1/journal-rules/{rule_id}/runs"  # Stage 16b-2: a journal rule's runs, queued and listed
 JRN = "/api/v1/journal-rule-runs"  # and one of them
+XT = "/api/v1/journal-extracts"  # Stage 16c-2: file extracts for an ERP without a connector
 MATRIX_RULE = SAMPLE_RULES[1]  # active in US01 in the world, so a run of it can be queued
 UPLOAD_SOURCE = DataSource.model_validate(
     {
@@ -209,7 +211,7 @@ UPLOAD_SOURCE = DataSource.model_validate(
 )
 LISTED = {
     J: "journal_id", B: "batch_id", P: "period", R: "run_id", JR: "run_id", MR: "run_id", MC: "command_id",
-    MX: "exception_id", MU: "upload_id",
+    MX: "exception_id", MU: "upload_id", XT: "extract_id",
 }  # fmt: skip
 QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need their entity and period
     "/api/v1/close/checklists": "entity_id=US01&period=2026-09",
@@ -229,6 +231,8 @@ QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need 
     MU: "entity_id=US01",  # Stage 15e-1: the uploads in US01; and an upload's entity
     JRR: "entity_id=US01",  # Stage 16b-2: the rule's runs in US01
     "/api/v1/journal-rule-summary": "entity_id=US01",  # Stage 16b-3
+    XT: "entity_id=US01",  # Stage 16c-2: US01's extracts, and what waits for the next one
+    XT + "/waiting": "entity_id=US01&period=2026-09",
 }
 JOURNAL_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", J, in_us01(READERS), None),
@@ -293,6 +297,13 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", "/api/v1/gl/trial-balance", in_us01(READERS), None),
     ("GET", "/api/v1/gl/lines", in_us01(READERS), None),
     ("GET", "/api/v1/gl/postings", in_us01(INTEGRATIONS), None),
+    # Stage 16c-2: made by those who may post (409 here: the world's extract holds its posted journal), read and
+    # downloaded by those who may export journals
+    ("POST", XT, in_us01(CONTROLLERS), {"entity_id": "US01", "period": "2026-09"}),
+    ("GET", XT, in_us01(EXPORTERS), None),
+    ("GET", XT + "/waiting", in_us01(EXPORTERS), None),
+    ("GET", XT + "/{extract_id}", in_us01(EXPORTERS), None),
+    ("GET", XT + "/{extract_id}/download", in_us01(EXPORTERS), None),
     # Stage 7c: any journal reader, in an entity of theirs; the world's pair and day have a seeded rate
     ("GET", "/api/v1/fx-rates/{from_currency}/{to_currency}/{on}", in_an_entity(READERS), None),
     # Stage 8a: the general ledger
@@ -624,6 +635,13 @@ def _journal_world(client: TestClient, engine: Engine) -> dict[str, str]:
     run = client.post("/api/v1/posting/runs", json={"entity_id": "US01"}, headers=journal_headers(CONTROLLER))
     assert (run.status_code, run.json()["journal_count"]) == (202, 1), run.text
     assert posted["status"] == "approved"
+    with engine.begin() as tx:  # Stage 16c-2: the GL took it, and a file extract holds it
+        tx.execute(
+            text("UPDATE journals SET status = 'posted', posted_at = clock_timestamp() WHERE journal_id = :id"),
+            {"id": posted["journal_id"]},
+        )
+        made = extracts.create(tx, "US01", "2026-09", actor="matrix-maker")
+    assert made is not None
     notification_id = uuid.uuid4()
     with engine.begin() as tx:
         tx.execute(
@@ -641,6 +659,7 @@ def _journal_world(client: TestClient, engine: Engine) -> dict[str, str]:
         "delegation_id": delegation.json()["delegation_id"],
         "notification_id": str(notification_id),
         "posting_run_id": run.json()["run_id"],
+        "extract_id": made[0]["extract_id"],
         **_ledger_world(engine),
         **_close_world(engine),
         "from_currency": "EUR",

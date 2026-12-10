@@ -151,6 +151,65 @@ class ErpPostingList(_Described):
     items: list[ErpPosting]  # oldest first: the journal's last 200
 
 
+class ExtractTotals(_Described):
+    journals: int
+    debit_minor: int
+    credit_minor: int
+
+
+class ExtractFile(_Described):
+    sha256: str
+    rows: int
+    bytes: int
+
+
+class JournalExtract(_Described):
+    """A file extract of an entity's posted journals of a period, for an ERP without a connector (Stage 16c-2): the
+    record its files are made again from on download, and its manifest's counts, totals and files (layout 1:
+    ``journals.csv``, ``journal_lines.csv`` and ``journals.jsonl``)."""
+
+    extract_id: str
+    entity_id: str
+    period: str
+    layout_version: int
+    journal_count: int
+    line_count: int  # ledger lines, FX rounding lines included
+    totals: dict[str, ExtractTotals]  # by the journals' currency
+    functional_totals: dict[str, ExtractTotals]  # by the entity's functional currency
+    files: dict[str, ExtractFile]
+    manifest_sha256: str
+    created_by: str
+    created_at: str
+
+
+class ExtractedJournal(_Described):
+    journal_id: str
+    number: int
+    revision: int
+    content_hash: str
+
+
+class JournalExtractDetail(JournalExtract):
+    journals: list[ExtractedJournal]  # the journals it holds, in number order
+
+
+class JournalExtractList(_Described):
+    items: list[JournalExtract]  # newest first
+    next_cursor: str | None = None
+
+
+class JournalExtractWaiting(_Described):
+    """What the next extract of a period would take: the posted journals the ERP hasn't answered for and no extract
+    holds, and their ledger lines. ``connector``: the entity's journals go to the ERP through its connector, so it has
+    no extracts."""
+
+    entity_id: str
+    period: str
+    journals: int
+    lines: int
+    connector: bool
+
+
 class JournalLine(_Described):
     line_no: int
     account: str

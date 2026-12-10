@@ -4301,6 +4301,104 @@
         "title": "ExplainBody",
         "type": "object"
       },
+      "ExtractBody": {
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "pattern": "^[A-Z0-9]{2,16}$",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "period": {
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Period",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period"
+        ],
+        "title": "ExtractBody",
+        "type": "object"
+      },
+      "ExtractFile": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "rows",
+          "bytes"
+        ],
+        "title": "ExtractFile",
+        "type": "object"
+      },
+      "ExtractTotals": {
+        "additionalProperties": false,
+        "properties": {
+          "credit_minor": {
+            "title": "Credit Minor",
+            "type": "integer"
+          },
+          "debit_minor": {
+            "title": "Debit Minor",
+            "type": "integer"
+          },
+          "journals": {
+            "title": "Journals",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "journals",
+          "debit_minor",
+          "credit_minor"
+        ],
+        "title": "ExtractTotals",
+        "type": "object"
+      },
+      "ExtractedJournal": {
+        "additionalProperties": false,
+        "properties": {
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "journal_id": {
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "journal_id",
+          "number",
+          "revision",
+          "content_hash"
+        ],
+        "title": "ExtractedJournal",
+        "type": "object"
+      },
       "Flux": {
         "additionalProperties": false,
         "properties": {
@@ -6213,6 +6311,234 @@
           "lines"
         ],
         "title": "JournalDraft",
+        "type": "object"
+      },
+      "JournalExtract": {
+        "additionalProperties": false,
+        "description": "A file extract of an entity's posted journals of a period, for an ERP without a connector (Stage 16c-2): the\nrecord its files are made again from on download, and its manifest's counts, totals and files (layout 1:\n``journals.csv``, ``journal_lines.csv`` and ``journals.jsonl``).",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "extract_id": {
+            "title": "Extract Id",
+            "type": "string"
+          },
+          "files": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ExtractFile"
+            },
+            "title": "Files",
+            "type": "object"
+          },
+          "functional_totals": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ExtractTotals"
+            },
+            "title": "Functional Totals",
+            "type": "object"
+          },
+          "journal_count": {
+            "title": "Journal Count",
+            "type": "integer"
+          },
+          "layout_version": {
+            "title": "Layout Version",
+            "type": "integer"
+          },
+          "line_count": {
+            "title": "Line Count",
+            "type": "integer"
+          },
+          "manifest_sha256": {
+            "title": "Manifest Sha256",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "totals": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ExtractTotals"
+            },
+            "title": "Totals",
+            "type": "object"
+          }
+        },
+        "required": [
+          "extract_id",
+          "entity_id",
+          "period",
+          "layout_version",
+          "journal_count",
+          "line_count",
+          "totals",
+          "functional_totals",
+          "files",
+          "manifest_sha256",
+          "created_by",
+          "created_at"
+        ],
+        "title": "JournalExtract",
+        "type": "object"
+      },
+      "JournalExtractDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "extract_id": {
+            "title": "Extract Id",
+            "type": "string"
+          },
+          "files": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ExtractFile"
+            },
+            "title": "Files",
+            "type": "object"
+          },
+          "functional_totals": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ExtractTotals"
+            },
+            "title": "Functional Totals",
+            "type": "object"
+          },
+          "journal_count": {
+            "title": "Journal Count",
+            "type": "integer"
+          },
+          "journals": {
+            "items": {
+              "$ref": "#/components/schemas/ExtractedJournal"
+            },
+            "title": "Journals",
+            "type": "array"
+          },
+          "layout_version": {
+            "title": "Layout Version",
+            "type": "integer"
+          },
+          "line_count": {
+            "title": "Line Count",
+            "type": "integer"
+          },
+          "manifest_sha256": {
+            "title": "Manifest Sha256",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "totals": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ExtractTotals"
+            },
+            "title": "Totals",
+            "type": "object"
+          }
+        },
+        "required": [
+          "extract_id",
+          "entity_id",
+          "period",
+          "layout_version",
+          "journal_count",
+          "line_count",
+          "totals",
+          "functional_totals",
+          "files",
+          "manifest_sha256",
+          "created_by",
+          "created_at",
+          "journals"
+        ],
+        "title": "JournalExtractDetail",
+        "type": "object"
+      },
+      "JournalExtractList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JournalExtract"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "JournalExtractList",
+        "type": "object"
+      },
+      "JournalExtractWaiting": {
+        "additionalProperties": false,
+        "description": "What the next extract of a period would take: the posted journals the ERP hasn't answered for and no extract\nholds, and their ledger lines. ``connector``: the entity's journals go to the ERP through its connector, so it has\nno extracts.",
+        "properties": {
+          "connector": {
+            "title": "Connector",
+            "type": "boolean"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "journals": {
+            "title": "Journals",
+            "type": "integer"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "journals",
+          "lines",
+          "connector"
+        ],
+        "title": "JournalExtractWaiting",
         "type": "object"
       },
       "JournalImport": {
@@ -26884,6 +27210,295 @@
           }
         },
         "summary": "Journal Exceptions",
+        "x-close-access": "journal.export"
+      }
+    },
+    "/api/v1/journal-extracts": {
+      "get": {
+        "description": "Extracts in the caller's entities, newest first, a page at a time.",
+        "operationId": "list_journal_extracts_api_v1_journal_extracts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Z0-9]{2,16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Period"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalExtractList",
+                  "title": "Response List Journal Extracts Api V1 Journal Extracts Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Journal Extracts",
+        "x-close-access": "journal.export"
+      },
+      "post": {
+        "description": "An extract of the period's posted journals the ERP hasn't answered for and no extract holds, in number order (at\nmost 2,000 journals and 50,000 ledger lines: the next extract takes the rest).",
+        "operationId": "create_journal_extract_api_v1_journal_extracts_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtractBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalExtract",
+                  "title": "Response Create Journal Extract Api V1 Journal Extracts Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Journal Extract",
+        "x-close-access": "journal.post"
+      }
+    },
+    "/api/v1/journal-extracts/waiting": {
+      "get": {
+        "description": "What the next extract of the period would take, all of it however many extracts that needs.",
+        "operationId": "journal_extract_waiting_api_v1_journal_extracts_waiting_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{2,16}$",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "title": "Period",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalExtractWaiting",
+                  "title": "Response Journal Extract Waiting Api V1 Journal Extracts Waiting Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Journal Extract Waiting",
+        "x-close-access": "journal.export"
+      }
+    },
+    "/api/v1/journal-extracts/{extract_id}": {
+      "get": {
+        "operationId": "get_journal_extract_api_v1_journal_extracts__extract_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extract_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Extract Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalExtractDetail",
+                  "title": "Response Get Journal Extract Api V1 Journal Extracts  Extract Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Journal Extract",
+        "x-close-access": "journal.export"
+      }
+    },
+    "/api/v1/journal-extracts/{extract_id}/download": {
+      "get": {
+        "description": "The extract's files, made again from its record in one snapshot and checked against its manifest; a journal or\nfile that differs refuses it (409). The ZIP's SHA-256 is in ``X-Content-SHA256`` and in the audit event.",
+        "operationId": "download_journal_extract_api_v1_journal_extracts__extract_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extract_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Extract Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "The extract's files and manifest (a ZIP)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Journal Extract",
         "x-close-access": "journal.export"
       }
     },

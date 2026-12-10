@@ -1,6 +1,6 @@
 # ADR-0042: the ERP adapter
 
-Status: proposed with Stage 16c-1. Date: 2026-12-10. Implements 16c-1 of [stage-16-plan.md](../stages/stage-16-plan.md) ("16c decisions", as detailed on 2026-12-10); 16c-2 and 16c-3 add to it.
+Status: proposed with Stage 16c-1 and 16c-2. Date: 2026-12-10. Implements 16c-1 and 16c-2 of [stage-16-plan.md](../stages/stage-16-plan.md) ("16c decisions", as detailed on 2026-12-10); 16c-3 adds to it.
 
 ## Context
 
@@ -45,14 +45,51 @@ BlackLine posts through ERP connectors and takes the ERP's answer back: a status
   It reuses the app's image and refuses to run outside local.
 - Migration 0030: the new status, the ERP columns on journals and `erp_postings`.
 
+### File extracts (16c-2)
+
+For an ERP without a connector, the journals the GL took go out as files.
+
+- **What an extract takes:** an entity's journals of one period that the GL took and the ERP hasn't answered for (`posted`), that the ERP would take (not a reversal marked `erp_skip`), and that no earlier extract holds. They go in number order, at most 2,000 journals and 50,000 ledger lines, while every total stays a number JSON holds exactly. The next extract takes the rest; with nothing left, making one is a 409.
+- **An extract is a record,** not a stored file (`journal_extracts` and `journal_extract_journals`, insert-only). It holds:
+  - the entity and period, who made it and when;
+  - each journal it holds, with the revision and content hash it holds it at;
+  - its manifest and the manifest's SHA-256.
+
+  On download its files are made again from the record, in one snapshot, and checked against the manifest. A journal at another revision or content hash, or a file whose rows, bytes or SHA-256 differ, refuses the download (409). The app keeps no copy and holds no object-store keys.
+- **Layout 1:**
+  - `journals.csv`: one row a journal;
+  - `journal_lines.csv`: one row a ledger line, as the GL took it. A foreign-currency journal's lines carry their functional amounts, and its FX rounding line is there too, as `posting_queue` gave them to the posting job;
+  - `journals.jsonl`: one journal a line with its lines, in canonical JSON.
+
+  Amounts are integer minor units, and a rate is a decimal string. Times are UTC, so the files are the same whatever the database session's time zone. CSV text that starts like a formula gets a leading apostrophe, as in the evidence pack (CWE-1236). The JSON lines hold the text exactly.
+- **The manifest** (`manifest.json`, canonical JSON) holds:
+  - the layout version, the extract, the entity and period, who made it and when;
+  - the journal and line counts;
+  - the totals per currency and per functional currency;
+  - each file's rows, bytes and SHA-256.
+- **A journal reaches the ERP once.** An entity whose journals go through the ERP's connector has no extracts (409). The connector's sending task never claims a journal that an extract holds, so an install that later turns on a connector doesn't send them again.
+- **Routes:**
+  - `POST /journal-extracts` (`journal.post`, idempotent): make an extract;
+  - a list, newest first, a page at a time;
+  - what the next extract would take (`/journal-extracts/waiting`);
+  - one extract, with the journals it holds;
+  - its download as a ZIP.
+
+  Reading and downloading need `journal.export`, as the journal population does (controllers and auditors). A machine client takes posted journals from the ERP feed (`GET /gl/postings`). Making an extract is audited (`journal.extract`), and so is each download (`journal.extract_download`, with the ZIP's SHA-256). The period's evidence pack carries the extracts and the journals each holds.
+- Migration 0031: the two tables, a journal in one extract (`journal_extract_journals_one`), and the index for a period's journals waiting for the ERP (`journals_to_extract`).
+
 ## Consequences
 
 - With an adapter, a journal the ERP would refuse no longer enters the GL. One it rejects after its check is in the GL until it is reversed, and says so.
 - A posting run waits for the ERP's check of up to 500 journals, at most the timeout per 200.
 - The ERP's answers are evidence: an auditor sees each check, post and reversal, and what the ERP said.
 - The stand-in keeps documents only while it runs. The stack is made fresh for each gate, and the app keeps every answer anyway.
+- An extract's files are made on each download, so a download costs a read of its journals and lines (50,000 at most), and the record stays small. An ERP that imports a file twice gets the same bytes twice. The ERP's own import has to recognise a journal it already took, by its id and revision.
+- A journal an extract holds stays `posted` until the ERP's answer comes back through the write-back.
 
 ## Changes from the plan
 
 1. **The adapter covers named entities,** not only the whole install. On the stack the stand-in serves EU01 and the outside feed serves US01, so one install shows both ways.
 2. **The stand-in keeps its documents in memory,** not in a store of its own: the app's image runs without a writable home, and the app keeps every answer.
+3. **An extract takes only what waits** (16c-2): each journal goes into one extract, and a later extract of the same period takes what was posted since. The plan's "each entity's posted journals of a period" is the sum of its extracts.
+4. **Reading extracts needs `journal.export`,** not `journal.post`, so auditors can read and download them too.

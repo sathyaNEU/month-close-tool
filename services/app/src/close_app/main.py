@@ -23,6 +23,7 @@ from close_app.routers import (
     governance,
     groups,
     health,
+    journal_extracts,
     journal_rules,
     journals,
     ledger,
@@ -56,6 +57,7 @@ ROUTERS: Final = (
     ledger.router,
     matching.router,  # Stage 15a
     journal_rules.router,  # Stage 16b: journal rules' runs
+    journal_extracts.router,  # Stage 16c-2: file extracts for an ERP without a connector
     rates.router,
     personal_data.router,
     configs.router,
