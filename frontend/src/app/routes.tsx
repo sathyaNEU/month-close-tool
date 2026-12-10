@@ -154,6 +154,10 @@ export const routes: RouteObject[] = [
             }),
           },
           {
+            path: "action-plans", // Stage 17c-1: the entity's plans on required adjustments
+            lazy: async () => ({ Component: (await import("../pages/close/ActionPlansPage")).ActionPlansPage }),
+          },
+          {
             path: "reconciliations/:entityId/:period/:profileId",
             lazy: async () => ({
               Component: (await import("../pages/close/ReconciliationPage")).ReconciliationPage,

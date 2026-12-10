@@ -26,6 +26,8 @@
 - **Comments and links** (Stage 16d-1) on the period's journals: who wrote or added each and when, removed links too.
 - **Reconciliations' schedules** (Stage 17b): every prepaid and accrual line of the period's reconciliations, with who
   added, settled or removed it and when.
+- **Action plans** (Stage 17c-1) on the period's required adjustments: who owns each, when it is due, what it said,
+  and who closed it, when and why.
 - **Journal rules' runs** (Stage 16b-2) for the entity and period: who or what asked, the rule's version, what each
   read, made and skipped, and why. The journals themselves carry the rule, its version and, for a prior-period
   adjustment, the period it belongs to; the matched groups whose difference a journal books are linked to it.
@@ -127,6 +129,11 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
     (
         "reconciliation_events.csv",
         "SELECT * FROM reconciliation_events WHERE entity_id = :e AND period = :p ORDER BY at, event_id",
+    ),
+    (  # Stage 17c-1: the required adjustments' action plans, closed ones too
+        "reconciliation_action_plans.csv",
+        "SELECT * FROM reconciliation_action_plans WHERE entity_id = :e AND period = :p "
+        "ORDER BY profile_id, created_at, plan_id",
     ),
     (  # Stage 17b: prepaid and accrual reconciliations' schedules, removed lines too
         "reconciliation_schedule_lines.csv",

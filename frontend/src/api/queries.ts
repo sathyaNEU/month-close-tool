@@ -29,6 +29,8 @@ import {
   type MatchingGroupQuery,
   type MatchingItemQuery,
   type NewReconItem,
+  type ActionPlanQuery,
+  type NewActionPlan,
   type NewScheduleLine,
   type NewView,
   type PeriodVerb,
@@ -441,6 +443,15 @@ export const useReconciliation = (entityId: string, period: string, profileId: s
     queryFn: ({ signal }) => api.reconciliation(entityId, period, profileId, signal),
   });
 
+/** Stage 17c-1: an entity's action plans by due date, a page at a time, the last page kept while the next loads. */
+export const useActionPlans = (query: ActionPlanQuery | undefined) =>
+  useQuery({
+    queryKey: ["action-plans", query?.entity_id ?? "", query ?? null] as const,
+    queryFn: ({ signal }) => api.actionPlans(query ?? { entity_id: "" }, signal),
+    enabled: query !== undefined,
+    placeholderData: (previous) => previous,
+  });
+
 /** The match set's items a reconciliation's supporting balance counted (Stage 15e-3), a page at a time; read again
  * with the reconciliation, whose refresh changes them. */
 export const useReconciliationMatchingItems = (
@@ -461,6 +472,7 @@ export function useReconciliationChanges(entityId: string, period: string) {
   const client = useQueryClient();
   const refresh = () => {
     void client.invalidateQueries({ queryKey: reconKeys.all(entityId, period) });
+    void client.invalidateQueries({ queryKey: ["action-plans", entityId] }); // Stage 17c-1
   };
   const generate = useMutation({
     mutationFn: () => api.generateReconciliations(entityId, period, newId()),
@@ -504,7 +516,18 @@ export function useReconciliationChanges(entityId: string, period: string) {
     }) => api.moveScheduleLine(entityId, period, profileId, lineId, verb, newId(), body),
     onSuccess: refresh,
   });
-  return { generate, refreshAll, move, addItem, moveItem, addLine, moveLine };
+  // Stage 17c-1: a required adjustment's action plan, set and marked done
+  const setPlan = useMutation({
+    mutationFn: ({ profileId, itemId, plan }: { profileId: string; itemId: string; plan: NewActionPlan }) =>
+      api.setActionPlan(entityId, period, profileId, itemId, plan, newId()),
+    onSuccess: refresh,
+  });
+  const completePlan = useMutation({
+    mutationFn: ({ profileId, planId, note }: { profileId: string; planId: string; note: string }) =>
+      api.completeActionPlan(entityId, period, profileId, planId, note, newId()),
+    onSuccess: refresh,
+  });
+  return { generate, refreshAll, move, addItem, moveItem, addLine, moveLine, setPlan, completePlan };
 }
 
 /** An entity's supporting-balances runs, refreshed while one is working (Stage 8c-2). */

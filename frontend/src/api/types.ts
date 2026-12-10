@@ -108,6 +108,10 @@ export type ReconSchedule = Schemas["ReconSchedule"]; // Stage 17b: a prepaid or
 export type ReconScheduleLine = Schemas["ReconScheduleLine"];
 export type LineAdded = Schemas["LineAdded"];
 export type ReconTemplate = Reconciliation["template"];
+export type ReconActionPlan = Schemas["ReconActionPlan"]; // Stage 17c-1: a required adjustment's action plan
+export type ReconActionPlanRow = Schemas["ReconActionPlanRow"];
+export type ReconActionPlanPage = Schemas["ReconActionPlanPage"];
+export type PlanSet = Schemas["PlanSet"];
 // Stage 8c-2: supporting balances.
 export type SupportingRun = Schemas["SupportingRun"];
 export type SupportingRunList = Schemas["SupportingRunList"];

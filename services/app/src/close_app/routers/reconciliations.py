@@ -2,6 +2,7 @@
 
     GET  /reconciliations?entity_id=&period=                    a page of the period's reconciliations, by account
     GET  /reconciliations/summary?entity_id=&period=            counted by status and risk, and what isn't generated
+    GET  /reconciliations/action-plans?entity_id=&state=        an entity's action plans by due date (Stage 17c-1)
     POST /reconciliations                                       generate the period's from the active profiles
     POST /reconciliations:refresh                               read every one's GL balance again (auto-certifying)
     POST /supporting/runs                                       start the supporting-balances job for an entity (8c-2)
@@ -17,6 +18,8 @@
     POST .../{profile_id}/schedule                              its preparer adds a schedule line (Stage 17b)
     POST .../{profile_id}/schedule/{line_id}:remove             and removes one
     POST .../{profile_id}/schedule/{line_id}:settle             and settles an accrual in a month up to the period
+    POST .../{profile_id}/items/{item_id}/plan                  its preparer sets an adjustment's action plan (17c-1)
+    POST .../{profile_id}/plans/{plan_id}:done                  its owner or the preparer marks one done
     POST .../{profile_id}:prepare                               its preparer prepares it
     POST .../{profile_id}:review                                its reviewer reviews it (certifying, below high risk)
     POST .../{profile_id}:approve                               its approver certifies a high-risk one
@@ -26,9 +29,9 @@
 
 Reads need ``journal.read`` in the entity. Generating, refreshing the period's, starting a supporting-balances run,
 reopening and reassigning need ``period.manage``; a reconciliation's own refresh, its supporting balance, its items,
-its schedule and preparing it ``close.prepare``; reviewing, approving and sending back ``close.review``. Acting on a
-reconciliation assigned to someone else is a 409. A refresh reads the GL before its transaction, after the idempotent
-replay check, like 8b's checks.
+its schedule, its action plans and preparing it ``close.prepare``; reviewing, approving and sending back
+``close.review``. Acting on a reconciliation assigned to someone else is a 409. A refresh reads the GL before its
+transaction, after the idempotent replay check, like 8b's checks.
 """
 
 from __future__ import annotations
@@ -47,6 +50,8 @@ from close_app.api_models import (
     GeneratedReconciliations,
     ItemAdded,
     LineAdded,
+    PlanSet,
+    ReconActionPlanPage,
     Reconciliation,
     ReconciliationDetail,
     ReconciliationPage,
@@ -59,7 +64,7 @@ from close_app.api_models import (
     described,
 )
 from close_app.authz import Action, access
-from close_app.close import matching_support, reconciliations, supporting
+from close_app.close import matching_support, recon_plans, reconciliations, supporting
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, require
@@ -93,6 +98,7 @@ Period = Annotated[str, Query(pattern=PERIOD)]
 ONE = "/reconciliations/{entity_id}/{period:period}/{profile_id:profile}"
 ITEM = ONE + "/items/{item_id:uuid}"
 LINE = ONE + "/schedule/{line_id:uuid}"
+PLAN = ONE + "/plans/{plan_id:uuid}"
 
 
 class PeriodBody(BaseModel):
@@ -133,6 +139,20 @@ class LineBody(BaseModel):
     starts: str = Field(pattern=PERIOD, description="A prepaid line's first month amortized; an accrual's month.")
     months: int | None = Field(default=None, ge=1, le=MAX_TERM_MONTHS, description="A prepaid line's term.")
     expected_by: str | None = Field(default=None, pattern=PERIOD, description="When an accrual is expected to settle.")
+
+
+class PlanBody(BaseModel):
+    """A required adjustment's action plan (Stage 17c-1)."""
+
+    model_config = ConfigDict(extra="forbid")
+    owner: str = Field(pattern=PRINCIPAL, description="Who will book it: someone with close.prepare in the entity.")
+    due_on: date
+    action: str = Field(min_length=1, max_length=2000, description="What will be done.")
+
+
+class NoteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(min_length=1, max_length=2000)
 
 
 class SettleBody(BaseModel):
@@ -207,6 +227,41 @@ def list_reconciliations(
             limit=limit,
         )
     return {"items": items, "next_cursor": None if last is None else paging.encode({"a": last[0], "r": last[1]}, fp)}
+
+
+@router.get(
+    "/reconciliations/action-plans",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="list_reconciliation_action_plans",
+    responses=described(ReconActionPlanPage),
+)
+def list_reconciliation_action_plans(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: Entity,
+    state: Annotated[Literal["open", "overdue", "done", "all"], Query()] = "open",
+    mine: Annotated[bool, Query(description="Only the plans the caller owns.")] = False,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """An entity's action plans by due date (Stage 17c-1), of every period: open ones by default, or the overdue,
+    the done, or all. A page holds ``limit``; ``next_cursor``, sent back as ``cursor`` with the same filters, gives the
+    next one."""
+    readable_entities(p, Action.JOURNAL_READ, entity_id)
+    fp = paging.fingerprint(p.user_id, {"entity_id": entity_id, "state": state, "mine": mine, "r": 1})
+    after = None
+    if cursor is not None:
+        at = paging.decode(cursor, fp)
+        if not (isinstance(at.get("d"), str) and isinstance(at.get("id"), str)):
+            raise paging.invalid("it can't be read")  # pragma: no cover - only an edited cursor gets here
+        after = (date.fromisoformat(at["d"]), UUID(at["id"]))
+    with _ctx(request).engine.connect() as conn:
+        items, last = recon_plans.page(
+            conn, entity_id, state=state, owner=p.user_id if mine else None, after=after, limit=limit
+        )
+    next_cursor = None if last is None else paging.encode({"d": last[0].isoformat(), "id": str(last[1])}, fp)
+    return {"items": items, "next_cursor": next_cursor}
 
 
 @router.get(
@@ -370,7 +425,8 @@ def get_supporting_run(
 def get_reconciliation(request: Request, p: Caller, entity_id: str, period: str, profile_id: str) -> dict[str, Any]:
     require(p, Action.JOURNAL_READ, [entity_id], target=reconciliations.target(entity_id, period, profile_id))
     with _ctx(request).engine.connect() as conn:
-        return reconciliations.detail(conn, p, entity_id, period, profile_id)
+        out = reconciliations.detail(conn, p, entity_id, period, profile_id)
+        return out | {"plans": recon_plans.of(conn, entity_id, period, profile_id)}  # Stage 17c-1
 
 
 @router.get(
@@ -717,6 +773,79 @@ def settle_reconciliation_schedule_line(
             note=body.note,
             p=p,
             request_id=request_id_var.get(),
+        ),
+    )
+
+
+@router.post(
+    f"{ITEM}/plan",
+    status_code=201,
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="set_reconciliation_action_plan",
+    responses=described(PlanSet, status=201),
+)
+def set_reconciliation_action_plan(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    item_id: UUID,
+    body: PlanBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Its preparer sets a required adjustment's action plan (Stage 17c-1), withdrawing the one it had; the owner is
+    told."""
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload={"item_id": str(item_id)} | body.model_dump(mode="json"),
+        status=201,
+        added="plan_id",
+        step=lambda tx: recon_plans.set_plan(
+            tx,
+            entity_id,
+            period,
+            profile_id,
+            item_id,
+            owner=body.owner,
+            due_on=body.due_on,
+            action=body.action,
+            p=p,
+            request_id=request_id_var.get(),
+        ),
+    )
+
+
+@router.post(
+    f"{PLAN}:done",
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="complete_reconciliation_action_plan",
+    responses=described(Reconciliation),
+)
+def complete_reconciliation_action_plan(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    plan_id: UUID,
+    body: NoteBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Its owner, or the reconciliation's preparer, marks an action plan done, with what was done."""
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload={"plan_id": str(plan_id)} | body.model_dump(mode="json"),
+        step=lambda tx: recon_plans.done(
+            tx, entity_id, period, profile_id, plan_id, note=body.note, p=p, request_id=request_id_var.get()
         ),
     )
 

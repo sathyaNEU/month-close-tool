@@ -468,6 +468,17 @@ def _schedule(r: Replayer) -> None:
     wrong = r.post(lines, at, "1001", labels | {"description": "entered twice"})
     removed = r.post(lines + "/{line_id}:remove", f"{at}/{wrong['line_id']}:remove", "1001")
     assert removed["supporting_minor"] == 0
+    # Stage 17c-1: a required adjustment's action plan, set and marked done
+    one = rc + "/{entity_id}/{period}/{profile_id}"
+    base = f"{rc}/US01/2026-10/carrier_accrual"
+    credit = {"kind": "adjustment", "description": "a carrier credit not yet booked", "amount_minor": 40,
+              "arose_on": "2026-10-28"}  # fmt: skip
+    item = r.post(one + "/items", f"{base}/items", "1001", credit)
+    plan = {"owner": "1001", "due_on": "2026-11-15", "action": "book the carrier's credit note"}
+    planned = r.post(one + "/items/{item_id}/plan", f"{base}/items/{item['item_id']}/plan", "1001", plan)
+    booked = {"note": "booked"}
+    finished = r.post(one + "/plans/{plan_id}:done", f"{base}/plans/{planned['plan_id']}:done", "1001", booked)
+    assert finished["status"] == "open"
 
 
 def _handoffs(r: Replayer) -> None:

@@ -6197,6 +6197,65 @@ def _gate_17b() -> Gate:
 GATES["17b"] = _gate_17b()
 
 
+def _adr_17c1(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0046-reconciliation-action-plans-checklists-statements.md"
+    content = adr.read_text(encoding="utf-8") if adr.exists() else ""
+    status = next((line for line in content.splitlines() if line.startswith("Status: proposed with Stage ")), "")
+    recorded = "17c" in status and "### Action plans (17c-1)" in content
+    return recorded, f"ADR-0046 {'records' if recorded else 'does not record'} 17c-1's decisions"
+
+
+_17C1_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A required adjustment gets an action plan from its reconciliation's preparer: an owner who prepares the "
+        "close in the entity, a due date and what will be done; the owner hears in the app and on the outbox; "
+        "another plan withdraws the open one; the owner or the preparer marks it done, even once the reconciliation "
+        "is certified; a plan must fit its item, its owner and its reconciliation; an open plan carries with its "
+        "adjustment; an entity's plans are listed by due date, open, overdue, done or the caller's own, paged; the "
+        "evidence pack holds them",
+        lambda _: _tests("app", "test_reconciliation_plans::", at_least=6),
+    ),
+    (
+        "Both plan moves are replayed byte for byte and refused to those without the close's preparer role, the list "
+        "to those who don't read the entity; a plan's owner, date and text never change and it is never deleted; "
+        "migration 0036 goes down and up again",
+        lambda _: _combine(
+            _tests("app", "test_idempotency_all::test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authz_matrix::test_authorization_matrix", at_least=2),
+            _tests("app", "test_authz_matrix::test_the_matrix_covers_every_operation"),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "Which plan an item shows, who may set or finish one, a plan's state in words, the plan on screen with its "
+        "done form, and the owner's notification leading to the reconciliation",
+        lambda r: _combine(_vitest(r, at_least=170), _vitest_file(r, "src/pages/close/plans.test.tsx")),
+    ),
+    (
+        "In the browser with axe: the preparer sets a plan on the carrier accrual's adjustment for dave, who finds "
+        "it among his plans on the Action plans page and marks it done",
+        lambda _: _browser_tests("a required adjustment's action plan is set, found by its owner and marked done"),
+    ),
+    ("ADR-0046 records 17c-1's decisions", _adr_17c1),
+]
+
+
+def _gate_17c1() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (17b): {name}", check)
+        for name, check in GATES["17b"].criteria
+    ]
+    return Gate(
+        number="17c1",
+        title="Stage 17c-1: action plans on required adjustments",
+        steps=_12a_steps("17c1"),
+        criteria=[*_17C1_CRITERIA, *regression],
+    )
+
+
+GATES["17c1"] = _gate_17c1()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

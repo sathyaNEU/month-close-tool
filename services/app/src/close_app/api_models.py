@@ -689,6 +689,8 @@ class ReconMatchingItemPage(_Described):
 
 class ReconciliationRow(Reconciliation):
     oldest_item_days: int | None  # the oldest listed item's age at the period's end
+    open_plans: int  # Stage 17c-1: its required adjustments' open action plans
+    overdue_plans: int  # and those past their due date
 
 
 class ReconciliationPage(_Described):
@@ -755,6 +757,8 @@ class ReconEvent(_Described):
         "add_line",  # Stage 17b
         "remove_line",
         "settle_line",
+        "set_plan",  # Stage 17c-1
+        "plan_done",
     ]
     actor: str  # a user id, or ``system:auto-certification``
     at: str
@@ -809,12 +813,49 @@ class ReconSchedule(_Described):
     overdue: int
 
 
+class ReconActionPlan(_Described):
+    """A required adjustment's action plan (Stage 17c-1): who books it, by when, and what they will do. It is open
+    until it is done, withdrawn (another replaced it) or carried (its item carried to the next period, with a new
+    plan naming it)."""
+
+    plan_id: str
+    item_id: str
+    entity_id: str
+    period: str
+    profile_id: str
+    owner: str
+    due_on: str
+    action: str
+    status: Literal["open", "done", "withdrawn", "carried"]
+    carried_from: str | None
+    created_by: str
+    created_at: str
+    closed_by: str | None
+    closed_at: str | None
+    closed_note: str | None
+    overdue: bool  # open past its due date
+
+
+class ReconActionPlanRow(ReconActionPlan):
+    name: str  # its reconciliation's
+    account: str
+    currency: str
+    item_description: str
+    item_minor: int
+
+
+class ReconActionPlanPage(_Described):
+    items: list[ReconActionPlanRow]
+    next_cursor: str | None
+
+
 class ReconciliationDetail(Reconciliation):
     previous: PreviousReconciliation | None  # the latest earlier certified one of the profile
     period_end: str
     items: list[ReconItem]  # removed ones too, marked
     ages: dict[str, AgeTotal]  # the listed items by age bucket
     schedule: ReconSchedule | None  # Stage 17b: a prepaid or accrual reconciliation's
+    plans: list[ReconActionPlan]  # Stage 17c-1: its adjustments' action plans, closed ones too
     history: list[ReconEvent]
 
 
@@ -824,6 +865,10 @@ class ItemAdded(Reconciliation):
 
 class LineAdded(Reconciliation):
     line_id: str  # Stage 17b: the new schedule line
+
+
+class PlanSet(Reconciliation):
+    plan_id: str  # Stage 17c-1: the new action plan
 
 
 class GeneratedReconciliations(_Described):

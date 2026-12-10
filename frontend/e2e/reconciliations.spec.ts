@@ -152,6 +152,46 @@ test("an accrual reconciliation's schedule gives its supporting balance, and an 
   await expectAccessible(page);
 });
 
+test("a required adjustment's action plan is set, found by its owner and marked done", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await carrierOpen(request);
+  const credit = `A carrier credit not yet booked ${String(Date.now())}`; // the stack keeps earlier runs' items
+  const alice = await apiAs(request, "alice");
+  const added = await alice.post(`${CARRIER}/items`, {
+    headers: key(),
+    data: { kind: "adjustment", description: credit, amount_minor: 4_000, arose_on: "2026-12-20" },
+  });
+  expect(added.status(), await added.text()).toBe(201);
+  await signIn(page, "alice");
+  await page.goto(`/reconciliations/US01/${PERIOD}/carrier_accrual`);
+  await page.getByRole("button", { name: `Set a plan for ${credit}` }).click();
+  const form = page.getByRole("region", { name: `Set an action plan for ${credit}` });
+  await form.getByRole("combobox", { name: "Owner" }).fill("dave");
+  await page.getByRole("option", { name: /dave@example\.com/ }).click();
+  await form.getByLabel("Due on").fill("2026-12-31");
+  await form.getByLabel("What will be done").fill("Book the carrier's credit note when it arrives.");
+  await form.getByRole("button", { name: "Set the plan" }).click();
+  const row = page.getByRole("table", { name: "Reconciling items" }).getByRole("row", { name: new RegExp(credit) });
+  await expect(row).toContainText("Due Dec 31, 2026");
+  await expectAccessible(page);
+
+  await signIn(page, "dave");
+  await page.goto("/action-plans");
+  await workIn(page, "US01");
+  await page.getByRole("switch", { name: "Only mine" }).check();
+  const plans = page.getByRole("table", { name: "Action plans" });
+  await expect(plans.getByRole("row", { name: new RegExp(credit) })).toBeVisible();
+  await expectAccessible(page);
+  await plans.getByRole("row", { name: new RegExp(credit) }).getByRole("link").click();
+  await page.getByRole("button", { name: `Mark done the plan for ${credit}` }).click();
+  const done = page.getByRole("region", { name: `Mark the plan for ${credit} done` });
+  await done.getByLabel("What was done").fill("Booked in December's carrier journal.");
+  await done.getByRole("button", { name: "Mark the plan done" }).click();
+  await expect(page.getByRole("table", { name: "Reconciling items" }).getByRole("row", { name: new RegExp(credit) }))
+    .toContainText(/Done /);
+  await expectAccessible(page);
+});
+
 // Stage 8c-2: the supporting-balances job runs on the stack, so this takes the time a Spark job does.
 test("the controller computes the supporting balances, and a computed reconciliation reads them", async ({
   page,

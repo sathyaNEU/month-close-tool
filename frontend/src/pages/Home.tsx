@@ -5,7 +5,7 @@ import { Anchor, Grid, Group, Progress, SimpleGrid, Stack, Table, Text } from "@
 import { Link } from "react-router";
 
 import { isApiError } from "../api/problem";
-import type { CloseTask, WhoAmI } from "../api/types";
+import type { CloseTask, Notification, WhoAmI } from "../api/types";
 import { useChecklist, useJournalCount, useNotifications, usePeriods } from "../api/queries";
 import { currentPeriod, useWorkspace } from "../app/workspace";
 import { Loading, ProblemNotice } from "../components/common";
@@ -260,16 +260,12 @@ function Reminders() {
           {unread.map((n) => (
             <Stack key={n.notification_id} gap={2} py={10} className="cw-row">
               <Text size="sm">
-                {n.journal_id !== null || n.batch_id !== null ? (
-                  <Anchor
-                    component={Link}
-                    to={n.journal_id !== null ? `/journals/${n.journal_id}` : `/batches/${n.batch_id ?? ""}`}
-                    size="sm"
-                  >
+                {noticeLink(n) === null ? (
+                  n.message
+                ) : (
+                  <Anchor component={Link} to={noticeLink(n) ?? ""} size="sm">
                     {n.message}
                   </Anchor>
-                ) : (
-                  n.message
                 )}
               </Text>
               <Text size="xs" c="dimmed">
@@ -281,6 +277,14 @@ function Reminders() {
       )}
     </Panel>
   );
+}
+
+/** Where a notification leads: its journal or batch, or (Stage 17c-1) the reconciliation an action plan is on. */
+export function noticeLink(n: Pick<Notification, "kind" | "journal_id" | "batch_id" | "task_ref">): string | null {
+  if (n.journal_id !== null) return `/journals/${n.journal_id}`;
+  if (n.batch_id !== null) return `/batches/${n.batch_id}`;
+  if (n.kind === "action_plan" && n.task_ref !== null) return `/reconciliations/${n.task_ref}`;
+  return null;
 }
 
 /** Stage 13a: where each of a person's roles comes from: granted to them, through groups they are in, or both. */

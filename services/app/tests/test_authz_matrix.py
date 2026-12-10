@@ -219,6 +219,7 @@ QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need 
     RC: "entity_id=US01&period=2026-09",
     "/api/v1/evidence-packs": "entity_id=US01&period=2026-09",  # Stage 11a
     RC + "/summary": "entity_id=US01&period=2026-09",
+    RC + "/action-plans": "entity_id=US01",  # Stage 17c-1
     SR: "entity_id=US01",
     "/api/v1/gl/balances": "entity_id=US01&period=2026-09",
     "/api/v1/gl/roll-forward": "entity_id=US01&from=2026-08&to=2026-09",
@@ -382,6 +383,7 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
 FLUX_LINE = {"entity_id": "US01", "period": "2026-09", "account": "1110", "explanation": "matrix"}
 RECONCILING_ITEM = {"kind": "list_component", "description": "matrix", "amount_minor": 1, "arose_on": "2026-09-01"}
 SCHEDULE_LINE = {"description": "matrix", "amount_minor": 1, "starts": "2026-09", "expected_by": "2026-10"}
+ACTION_PLAN = {"owner": "matrix-owner", "due_on": "2026-10-15", "action": "matrix"}
 CLOSE_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8b: on an automatic task, so assignees never matter
     ("GET", "/api/v1/close/checklists", in_us01(READERS), None),
     ("POST", "/api/v1/close/checklists", in_us01(CONTROLLERS), {"entity_id": "US01", "period": "2026-09"}),
@@ -427,6 +429,9 @@ RECONCILIATION_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8c: assigned 
     ("POST", RCO + "/schedule", in_us01(CLOSE_PREPARERS), SCHEDULE_LINE),  # Stage 17b
     ("POST", RCO + "/schedule/{line_id}:remove", in_us01(CLOSE_PREPARERS), None),
     ("POST", RCO + "/schedule/{line_id}:settle", in_us01(CLOSE_PREPARERS), {"settled_in": "2026-09"}),
+    ("POST", RCO + "/items/{item_id}/plan", in_us01(CLOSE_PREPARERS), ACTION_PLAN),  # Stage 17c-1
+    ("POST", RCO + "/plans/{plan_id}:done", in_us01(CLOSE_PREPARERS), {"note": "matrix"}),
+    ("GET", RC + "/action-plans", in_us01(READERS), None),
     ("POST", RCO + ":prepare", in_us01(CLOSE_PREPARERS), None),
     ("POST", RCO + ":review", in_us01(CLOSE_REVIEWERS), None),
     ("POST", RCO + ":approve", in_us01(CLOSE_REVIEWERS), None),
@@ -740,7 +745,7 @@ def _ledger_world(engine: Engine) -> dict[str, str]:
 
 def _close_world(engine: Engine) -> dict[str, str]:
     """Stage 8b: US01's September checklist with one automatic task, written directly; and (8c) a reconciliation."""
-    item_id, supporting_run, erasure_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    item_id, supporting_run, erasure_id, plan_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     with engine.begin() as tx:
         tx.execute(
             text(
@@ -772,6 +777,14 @@ def _close_world(engine: Engine) -> dict[str, str]:
             ),
             {"id": item_id},
         )
+        tx.execute(  # Stage 17c-1: an action plan on the item, owned by someone outside the matrix
+            text(
+                "INSERT INTO reconciliation_action_plans (plan_id, item_id, entity_id, period, profile_id, owner, "
+                "due_on, action, created_by) VALUES (:id, :item, 'US01', '2026-09', 'matrix_rec', 'matrix-owner', "
+                "'2026-10-15', 'matrix', 'matrix')"
+            ),
+            {"id": plan_id, "item": item_id},
+        )
         tx.execute(  # Stage 8c-2: a settled supporting-balances run
             text(
                 "INSERT INTO supporting_runs (run_id, entity_id, through, requested_by, status, inputs_digest, "
@@ -791,6 +804,7 @@ def _close_world(engine: Engine) -> dict[str, str]:
         "profile_id": "matrix_rec",
         "item_id": str(item_id),
         "line_id": str(uuid.UUID(int=17)),  # Stage 17b: the preparer's refusal comes before the line is looked for
+        "plan_id": str(plan_id),  # Stage 17c-1
         "supporting_run_id": str(supporting_run),
         "erasure_id": str(erasure_id),
     }

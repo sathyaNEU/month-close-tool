@@ -22,7 +22,7 @@ import {
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 
-import type { NewReconItem, ReconVerb } from "../../api/endpoints";
+import type { NewActionPlan, NewReconItem, ReconVerb } from "../../api/endpoints";
 import {
   useReconciliation,
   useReconciliationChanges,
@@ -44,7 +44,9 @@ import { PeoplePicker } from "../../components/PeoplePicker";
 import { formatDate, formatDateTime, formatMoney, formatPeriod, parseAmount } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import { Empty, Facts, Notice, Panel, RecordTable, type Fact, type TableColumn } from "../../ui/page";
+import { DoneForm, PlanForm, PlanSummary } from "./ReconciliationPlans";
 import { AddLine, BankPanel, SchedulePanel } from "./ReconciliationSchedule";
+import { finishable, plannable, planOf } from "./plans";
 import { AGE_BUCKETS, ITEM_KINDS, RISK_COLOR, STATUS_COLOR, differenceState } from "./recs";
 
 type Asking = "send-back" | "reopen" | null;
@@ -53,6 +55,7 @@ export function ReconciliationPage() {
   const { entityId = "", period = "", profileId = "" } = useParams();
   const rec = useReconciliation(entityId, period, profileId);
   const setup = useSetup(entityId);
+  const workspace = useWorkspace();
   const changes = useReconciliationChanges(entityId, period);
   const [asking, setAsking] = useState<Asking>(null);
   const [reason, setReason] = useState("");
@@ -67,7 +70,9 @@ export function ReconciliationPage() {
     changes.addItem.isPending ||
     changes.moveItem.isPending ||
     changes.addLine.isPending ||
-    changes.moveLine.isPending;
+    changes.moveLine.isPending ||
+    changes.setPlan.isPending ||
+    changes.completePlan.isPending;
   // Stage 15e-3: a refresh of a reconciliation supported by a match set reads its items too, and says so
   const fromMatching = r.supporting_source === "match_set";
   const move = (verb: ReconVerb, body?: object) => {
@@ -220,6 +225,17 @@ export function ReconciliationPage() {
                 }}
                 onLink={(itemId, journalId) => {
                   changes.moveItem.mutate({ profileId, itemId, verb: "link", body: { journal_id: journalId } });
+                }}
+                plans={{
+                  me: workspace.me.user_id,
+                  setError: changes.setPlan.error,
+                  doneError: changes.completePlan.error,
+                  onSet: (itemId, plan, done) => {
+                    changes.setPlan.mutate({ profileId, itemId, plan }, { onSuccess: done });
+                  },
+                  onDone: (planId, note, done) => {
+                    changes.completePlan.mutate({ profileId, planId, note }, { onSuccess: done });
+                  },
                 }}
               />
               {changes.moveItem.error !== null && <ProblemNotice error={changes.moveItem.error} issues />}
@@ -488,16 +504,29 @@ function Support({ rec, exponent, busy, onSupport }: {
   );
 }
 
-function Items({ rec, exponent, editable, busy, onRemove, onLink }: {
+/** Stage 17c-1: what the items table needs for its adjustments' action plans. */
+interface PlanMoves {
+  me: string;
+  setError: Error | null;
+  doneError: Error | null;
+  onSet: (itemId: string, plan: NewActionPlan, done: () => void) => void;
+  onDone: (planId: string, note: string, done: () => void) => void;
+}
+
+function Items({ rec, exponent, editable, busy, onRemove, onLink, plans }: {
   rec: ReconciliationDetail;
   exponent: number;
   editable: boolean;
   busy: boolean;
   onRemove: (itemId: string) => void;
   onLink: (itemId: string, journalId: string) => void;
+  plans: PlanMoves;
 }) {
   const [linking, setLinking] = useState<string | null>(null);
   const [journal, setJournal] = useState("");
+  const [planning, setPlanning] = useState<string | null>(null); // an item's id
+  const [finishing, setFinishing] = useState<string | null>(null); // a plan's id
+  const finishes = rec.plans.some((plan) => finishable(plan, rec.preparer, plans.me));
   const columns: TableColumn<ReconItem>[] = [
     { key: "kind", header: t("recs.item.kind"), cell: (item) => t(`recs.kind.${item.kind}`) },
     {
@@ -546,39 +575,88 @@ function Items({ rec, exponent, editable, busy, onRemove, onLink }: {
         ),
     },
   ];
-  if (editable) {
+  if (rec.items.some((item) => item.kind === "adjustment")) {
+    columns.push({
+      key: "plan",
+      header: t("recs.plan.column"),
+      cell: (item) => {
+        const plan = planOf(rec.plans, item.item_id);
+        return plan === undefined ? null : <PlanSummary plan={plan} />;
+      },
+    });
+  }
+  if (editable || finishes) {
     columns.push({
       key: "actions",
       header: t("recs.item.actions"),
-      cell: (item) =>
-        !item.removed && (
+      cell: (item) => {
+        if (item.removed) return null;
+        const plan = planOf(rec.plans, item.item_id);
+        return (
           <Stack gap={2} align="flex-start">
-            <Button
-              variant="subtle"
-              color="red"
-              size="compact-xs"
-              disabled={busy}
-              onClick={() => {
-                onRemove(item.item_id);
-              }}
-            >
-              {t("recs.action.remove")}
-            </Button>
-            <Button
-              variant="subtle"
-              size="compact-xs"
-              disabled={busy}
-              onClick={() => {
-                setLinking(item.item_id);
-                setJournal("");
-              }}
-            >
-              {t("recs.action.link")}
-            </Button>
+            {editable && (
+              <Button
+                variant="subtle"
+                color="red"
+                size="compact-xs"
+                disabled={busy}
+                onClick={() => {
+                  onRemove(item.item_id);
+                }}
+              >
+                {t("recs.action.remove")}
+              </Button>
+            )}
+            {editable && (
+              <Button
+                variant="subtle"
+                size="compact-xs"
+                disabled={busy}
+                onClick={() => {
+                  setLinking(item.item_id);
+                  setJournal("");
+                }}
+              >
+                {t("recs.action.link")}
+              </Button>
+            )}
+            {editable && plannable(item) && (
+              <Button
+                variant="subtle"
+                size="compact-xs"
+                disabled={busy}
+                aria-label={t(plan?.status === "open" ? "recs.plan.replaceFor" : "recs.plan.setShortFor", {
+                  item: item.description,
+                })}
+                onClick={() => {
+                  setPlanning(item.item_id);
+                  setFinishing(null);
+                }}
+              >
+                {t(plan?.status === "open" ? "recs.plan.replace" : "recs.plan.setShort")}
+              </Button>
+            )}
+            {plan !== undefined && finishable(plan, rec.preparer, plans.me) && (
+              <Button
+                variant="subtle"
+                size="compact-xs"
+                disabled={busy}
+                aria-label={t("recs.plan.markDoneFor", { item: item.description })}
+                onClick={() => {
+                  setFinishing(plan.plan_id);
+                  setPlanning(null);
+                }}
+              >
+                {t("recs.plan.markDoneShort")}
+              </Button>
+            )}
           </Stack>
-        ),
+        );
+      },
     });
   }
+  const planningItem = rec.items.find((item) => item.item_id === planning);
+  const finishingPlan = rec.plans.find((plan) => plan.plan_id === finishing);
   return (
     <Panel title={t("recs.itemsTitle")}>
       <Stack gap="sm">
@@ -631,6 +709,37 @@ function Items({ rec, exponent, editable, busy, onRemove, onLink }: {
               {t("journal.confirm.back")}
             </Button>
           </Group>
+        )}
+        {planningItem !== undefined && (
+          <PlanForm
+            item={planningItem}
+            busy={busy}
+            error={plans.setError}
+            onSet={(plan) => {
+              plans.onSet(planningItem.item_id, plan, () => {
+                setPlanning(null);
+              });
+            }}
+            onCancel={() => {
+              setPlanning(null);
+            }}
+          />
+        )}
+        {finishingPlan !== undefined && (
+          <DoneForm
+            plan={finishingPlan}
+            item={rec.items.find((item) => item.item_id === finishingPlan.item_id)?.description ?? ""}
+            busy={busy}
+            error={plans.doneError}
+            onDone={(note) => {
+              plans.onDone(finishingPlan.plan_id, note, () => {
+                setFinishing(null);
+              });
+            }}
+            onCancel={() => {
+              setFinishing(null);
+            }}
+          />
         )}
       </Stack>
     </Panel>

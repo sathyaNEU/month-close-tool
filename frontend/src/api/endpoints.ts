@@ -31,6 +31,8 @@ import type {
   HistoryEntry,
   ItemAdded,
   LineAdded,
+  PlanSet,
+  ReconActionPlanPage,
   Journal,
   JournalComment,
   JournalCommentList,
@@ -322,6 +324,26 @@ export const api = {
         ...(body === undefined ? {} : { body }),
       }),
     ),
+  // Stage 17c-1: required adjustments' action plans
+  setActionPlan: (entityId: string, period: string, profileId: string, itemId: string, plan: NewActionPlan,
+    key: string) =>
+    data(
+      request<PlanSet>(`${RC}/${entityId}/${period}/${profileId}/items/${itemId}/plan`, {
+        method: "POST",
+        body: plan,
+        idempotencyKey: key,
+      }),
+    ),
+  completeActionPlan: (entityId: string, period: string, profileId: string, planId: string, note: string, key: string) =>
+    data(
+      request<Reconciliation>(`${RC}/${entityId}/${period}/${profileId}/plans/${planId}:done`, {
+        method: "POST",
+        body: { note },
+        idempotencyKey: key,
+      }),
+    ),
+  actionPlans: (query: ActionPlanQuery, signal?: AbortSignal) =>
+    data(request<ReconActionPlanPage>(`${RC}/action-plans`, { query: { ...query }, signal })),
   // Stage 15: matching runs, of one match set or of every one, and what the builders offer.
   matchingRuns: (query: { entity_id: string; match_set_id?: string; cursor?: string }, signal?: AbortSignal) =>
     data(request<MatchingRunList>("/api/v1/matching/runs", { query, signal })),
@@ -850,6 +872,19 @@ export interface NewReconItem {
   arose_on: string;
   expected_clear_on?: string;
   journal_id?: string;
+}
+/** Stage 17c-1: a required adjustment's action plan: who books it, by when, and what they will do. */
+export interface NewActionPlan {
+  owner: string;
+  due_on: string;
+  action: string;
+}
+export interface ActionPlanQuery {
+  entity_id: string;
+  state?: "open" | "overdue" | "done" | "all";
+  mine?: boolean;
+  cursor?: string;
+  limit?: number;
 }
 /** Stage 17b: a schedule line. A prepaid line has a term in months from its first month (`starts`); an accrual was
  * accrued in `starts` and is expected to settle in `expected_by`. */

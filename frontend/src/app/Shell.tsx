@@ -131,7 +131,10 @@ function Frame() {
     {
       label: "nav.module.reconciliations",
       icon: DocumentTasks,
-      entries: [{ to: "/reconciliations", label: "nav.reconciliations", shown: reads }],
+      entries: [
+        { to: "/reconciliations", label: "nav.reconciliations", shown: reads },
+        { to: "/action-plans", label: "nav.actionPlans", shown: reads }, // Stage 17c-1
+      ],
     },
     {
       label: "nav.module.matching", // Stage 15c

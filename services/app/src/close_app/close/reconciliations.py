@@ -160,6 +160,18 @@ _TOUCH: Final = text(  # its items changed
     "UPDATE reconciliations SET row_version = row_version + 1 WHERE entity_id = :e AND period = :p AND profile_id = :r"
 )
 _JOURNAL: Final = text("SELECT entity_id, number, status, period FROM journals WHERE journal_id = :j")
+_CARRY_PLANS: Final = text(  # Stage 17c-1: the open plans of the items just carried in, each onto its new item
+    "INSERT INTO reconciliation_action_plans (plan_id, item_id, entity_id, period, profile_id, owner, due_on, action, "
+    "carried_from, created_by) "
+    "SELECT gen_random_uuid(), n.item_id, n.entity_id, n.period, n.profile_id, a.owner, a.due_on, a.action, "
+    "a.plan_id, :by FROM reconciliation_items n "
+    "JOIN reconciliation_action_plans a ON a.item_id = n.carried_from AND a.status = 'open' "
+    "WHERE n.entity_id = :e AND n.period = :p AND n.profile_id = :r RETURNING carried_from"
+)
+_PLANS_CARRIED: Final = text(
+    "UPDATE reconciliation_action_plans SET status = 'carried', closed_by = :by, closed_at = clock_timestamp(), "
+    "closed_note = 'carried to ' || :p WHERE plan_id = ANY (:ids)"
+)
 _LINES: Final = text(  # Stage 17b: a reconciliation's schedule, removed lines included
     "SELECT * FROM reconciliation_schedule_lines WHERE entity_id = :e AND period = :p AND profile_id = :r "
     "ORDER BY starts, created_at, line_id"
@@ -258,10 +270,14 @@ _REASSIGNED: Final = text(
     "WHERE entity_id = :e AND period = :p AND profile_id = :r"
 )
 _LIST: Final = text(
-    "SELECT r.*, coalesce(s.total, 0) AS items_minor, coalesce(s.n, 0) AS item_count, s.oldest "
+    "SELECT r.*, coalesce(s.total, 0) AS items_minor, coalesce(s.n, 0) AS item_count, s.oldest, "
+    "coalesce(a.open, 0) AS open_plans, coalesce(a.overdue, 0) AS overdue_plans "
     "FROM reconciliations r LEFT JOIN LATERAL (SELECT sum(i.amount_minor) AS total, count(*) AS n, "
     "min(i.arose_on) AS oldest FROM reconciliation_items i WHERE i.entity_id = r.entity_id AND i.period = r.period "
     "AND i.profile_id = r.profile_id AND i.removed_at IS NULL) s ON true "
+    "LEFT JOIN LATERAL (SELECT count(*) AS open, count(*) FILTER (WHERE x.due_on < current_date) AS overdue "
+    "FROM reconciliation_action_plans x WHERE x.entity_id = r.entity_id AND x.period = r.period "
+    "AND x.profile_id = r.profile_id AND x.status = 'open') a ON true "
     "WHERE r.entity_id = :e AND r.period = :p "
     "AND (CAST(:st AS text) IS NULL OR r.status = :st) "
     "AND (CAST(:risk AS text) IS NULL OR r.risk = :risk) "
@@ -483,6 +499,7 @@ def page(
     for r in rows[:limit]:
         out = as_json(r, items_minor=int(r["items_minor"]), item_count=int(r["item_count"]), p=p, at=at)
         out["oldest_item_days"] = None if r["oldest"] is None else age_days(r["oldest"], end)
+        out["open_plans"], out["overdue_plans"] = int(r["open_plans"]), int(r["overdue_plans"])  # Stage 17c-1
         items.append(out)
     last = rows[limit - 1] if len(rows) > limit else None
     return items, (None if last is None else (str(last["account"]), str(last["profile_id"])))
@@ -637,6 +654,12 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
         previous = tx.execute(_PREVIOUS, key).mappings().first()
         n = 0 if previous is None else tx.execute(_CARRY, key | {"prev": previous["period"], "by": p.user_id}).rowcount
         carried += n
+        plans = 0
+        if n:  # Stage 17c-1: the carried adjustments' open plans go with them
+            earlier = [r[0] for r in tx.execute(_CARRY_PLANS, key | {"by": p.user_id})]
+            if earlier:
+                tx.execute(_PLANS_CARRIED, {"by": p.user_id, "p": period, "ids": earlier})
+            plans = len(earlier)
         lines = 0
         if profile.template in SCHEDULED:  # Stage 17b: its schedule, and the balance it gives
             if previous is not None:
@@ -649,6 +672,7 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
             "version": version,
             "carried_items": n,
             "carried_lines": lines,
+            "carried_plans": plans,
             "carried_from": None if previous is None else previous["period"],
         }
         _event(

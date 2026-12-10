@@ -11894,26 +11894,6 @@
         "title": "NewViewBody",
         "type": "object"
       },
-      "NoteBody": {
-        "additionalProperties": false,
-        "properties": {
-          "note": {
-            "anyOf": [
-              {
-                "maxLength": 4000,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          }
-        },
-        "title": "NoteBody",
-        "type": "object"
-      },
       "Notification": {
         "additionalProperties": false,
         "properties": {
@@ -12472,6 +12452,505 @@
         "title": "PiiErasureList",
         "type": "object"
       },
+      "PlanBody": {
+        "additionalProperties": false,
+        "description": "A required adjustment's action plan (Stage 17c-1).",
+        "properties": {
+          "action": {
+            "description": "What will be done.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Action",
+            "type": "string"
+          },
+          "due_on": {
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "owner": {
+            "description": "Who will book it: someone with close.prepare in the entity.",
+            "pattern": "^[A-Za-z0-9._@-]{1,128}$",
+            "title": "Owner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "due_on",
+          "action"
+        ],
+        "title": "PlanBody",
+        "type": "object"
+      },
+      "PlanSet": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "activity_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Minor"
+          },
+          "allowance_from": {
+            "enum": [
+              "amount",
+              "percentage"
+            ],
+            "title": "Allowance From",
+            "type": "string"
+          },
+          "allowance_minor": {
+            "title": "Allowance Minor",
+            "type": "integer"
+          },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "refresh",
+                "edit",
+                "prepare",
+                "review",
+                "approve",
+                "send_back",
+                "reopen",
+                "reassign"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "approver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver"
+          },
+          "auto_evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Evidence"
+          },
+          "auto_rule": {
+            "anyOf": [
+              {
+                "enum": [
+                  "zero_balance",
+                  "no_activity",
+                  "within_tolerance_of_last",
+                  "matched"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Rule"
+          },
+          "certified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certified At"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "frequency": {
+            "enum": [
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Frequency",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "generated_by": {
+            "title": "Generated By",
+            "type": "string"
+          },
+          "gl_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Lines"
+          },
+          "gl_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Minor"
+          },
+          "gl_read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Read At"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "items_minor": {
+            "title": "Items Minor",
+            "type": "integer"
+          },
+          "matching_read": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconMatchingRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matching_support": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconMatchingSupport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "prepared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared By"
+          },
+          "preparer": {
+            "title": "Preparer",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "profiles_id": {
+            "title": "Profiles Id",
+            "type": "string"
+          },
+          "profiles_version": {
+            "title": "Profiles Version",
+            "type": "integer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "reviewer": {
+            "title": "Reviewer",
+            "type": "string"
+          },
+          "risk": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Risk",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "stale_after_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale After Days"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "reviewed",
+              "certified"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "supporting_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Minor"
+          },
+          "supporting_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Note"
+          },
+          "supporting_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Run Id"
+          },
+          "supporting_source": {
+            "enum": [
+              "entered",
+              "stored_value",
+              "seller_payables",
+              "psp_balance",
+              "match_set",
+              "schedule"
+            ],
+            "title": "Supporting Source",
+            "type": "string"
+          },
+          "template": {
+            "enum": [
+              "standard",
+              "bank",
+              "prepaid",
+              "accrual"
+            ],
+            "title": "Template",
+            "type": "string"
+          },
+          "tolerance_bps": {
+            "title": "Tolerance Bps",
+            "type": "integer"
+          },
+          "tolerance_minor": {
+            "title": "Tolerance Minor",
+            "type": "integer"
+          },
+          "unexplained_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unexplained Minor"
+          },
+          "within_tolerance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Tolerance"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "profile_id",
+          "profiles_id",
+          "profiles_version",
+          "name",
+          "account",
+          "risk",
+          "frequency",
+          "preparer",
+          "reviewer",
+          "approver",
+          "supporting_source",
+          "template",
+          "currency",
+          "tolerance_minor",
+          "tolerance_bps",
+          "auto_rule",
+          "stale_after_days",
+          "instructions",
+          "status",
+          "gl_minor",
+          "activity_minor",
+          "gl_lines",
+          "gl_read_at",
+          "supporting_minor",
+          "supporting_note",
+          "supporting_run_id",
+          "prepared_by",
+          "prepared_at",
+          "reviewed_by",
+          "reviewed_at",
+          "approved_by",
+          "approved_at",
+          "certified_at",
+          "auto_evidence",
+          "generated_by",
+          "generated_at",
+          "row_version",
+          "items_minor",
+          "item_count",
+          "unexplained_minor",
+          "allowance_minor",
+          "allowance_from",
+          "within_tolerance",
+          "current",
+          "allowed_actions",
+          "plan_id"
+        ],
+        "title": "PlanSet",
+        "type": "object"
+      },
       "PostingRun": {
         "additionalProperties": false,
         "description": "A posting run (Stage 7b): an entity's approved journals written to the Delta ledger, whole batches only.",
@@ -12849,6 +13328,307 @@
         "title": "ReassignBody",
         "type": "object"
       },
+      "ReconActionPlan": {
+        "additionalProperties": false,
+        "description": "A required adjustment's action plan (Stage 17c-1): who books it, by when, and what they will do. It is open\nuntil it is done, withdrawn (another replaced it) or carried (its item carried to the next period, with a new\nplan naming it).",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "carried_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried From"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "closed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed By"
+          },
+          "closed_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Note"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "due_on": {
+            "title": "Due On",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "done",
+              "withdrawn",
+              "carried"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "item_id",
+          "entity_id",
+          "period",
+          "profile_id",
+          "owner",
+          "due_on",
+          "action",
+          "status",
+          "carried_from",
+          "created_by",
+          "created_at",
+          "closed_by",
+          "closed_at",
+          "closed_note",
+          "overdue"
+        ],
+        "title": "ReconActionPlan",
+        "type": "object"
+      },
+      "ReconActionPlanPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReconActionPlanRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ReconActionPlanPage",
+        "type": "object"
+      },
+      "ReconActionPlanRow": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "carried_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried From"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "closed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed By"
+          },
+          "closed_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Note"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "due_on": {
+            "title": "Due On",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "item_description": {
+            "title": "Item Description",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_minor": {
+            "title": "Item Minor",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "done",
+              "withdrawn",
+              "carried"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "item_id",
+          "entity_id",
+          "period",
+          "profile_id",
+          "owner",
+          "due_on",
+          "action",
+          "status",
+          "carried_from",
+          "created_by",
+          "created_at",
+          "closed_by",
+          "closed_at",
+          "closed_note",
+          "overdue",
+          "name",
+          "account",
+          "currency",
+          "item_description",
+          "item_minor"
+        ],
+        "title": "ReconActionPlanRow",
+        "type": "object"
+      },
       "ReconEvent": {
         "additionalProperties": false,
         "properties": {
@@ -12869,7 +13649,9 @@
               "reassign",
               "add_line",
               "remove_line",
-              "settle_line"
+              "settle_line",
+              "set_plan",
+              "plan_done"
             ],
             "title": "Action",
             "type": "string"
@@ -14371,6 +15153,13 @@
             "title": "Period End",
             "type": "string"
           },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/ReconActionPlan"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
           "prepared_at": {
             "anyOf": [
               {
@@ -14628,6 +15417,7 @@
           "items",
           "ages",
           "schedule",
+          "plans",
           "history"
         ],
         "title": "ReconciliationDetail",
@@ -14896,6 +15686,14 @@
             ],
             "title": "Oldest Item Days"
           },
+          "open_plans": {
+            "title": "Open Plans",
+            "type": "integer"
+          },
+          "overdue_plans": {
+            "title": "Overdue Plans",
+            "type": "integer"
+          },
           "period": {
             "title": "Period",
             "type": "string"
@@ -15132,7 +15930,9 @@
           "within_tolerance",
           "current",
           "allowed_actions",
-          "oldest_item_days"
+          "oldest_item_days",
+          "open_plans",
+          "overdue_plans"
         ],
         "title": "ReconciliationRow",
         "type": "object"
@@ -17283,6 +18083,26 @@
         "title": "WorkspaceDirectory",
         "type": "object"
       },
+      "close_app__routers__close__NoteBody": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "title": "NoteBody",
+        "type": "object"
+      },
       "close_app__routers__journal_rules__RunBody": {
         "additionalProperties": false,
         "properties": {
@@ -17436,6 +18256,22 @@
           "journal_id"
         ],
         "title": "LinkBody",
+        "type": "object"
+      },
+      "close_app__routers__reconciliations__NoteBody": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "NoteBody",
         "type": "object"
       }
     }
@@ -22310,7 +23146,7 @@
               "schema": {
                 "anyOf": [
                   {
-                    "$ref": "#/components/schemas/NoteBody"
+                    "$ref": "#/components/schemas/close_app__routers__close__NoteBody"
                   },
                   {
                     "type": "null"
@@ -40050,6 +40886,107 @@
         "x-close-access": "period.manage"
       }
     },
+    "/api/v1/reconciliations/action-plans": {
+      "get": {
+        "description": "An entity's action plans by due date (Stage 17c-1), of every period: open ones by default, or the overdue,\nthe done, or all. A page holds ``limit``; ``next_cursor``, sent back as ``cursor`` with the same filters, gives the\nnext one.",
+        "operationId": "list_reconciliation_action_plans_api_v1_reconciliations_action_plans_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{2,16}$",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "open",
+              "enum": [
+                "open",
+                "overdue",
+                "done",
+                "all"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the plans the caller owns.",
+            "in": "query",
+            "name": "mine",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only the plans the caller owns.",
+              "title": "Mine",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconActionPlanPage",
+                  "title": "Response List Reconciliation Action Plans Api V1 Reconciliations Action Plans Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reconciliation Action Plans",
+        "x-close-access": "journal.read"
+      }
+    },
     "/api/v1/reconciliations/summary": {
       "get": {
         "operationId": "summarize_reconciliations_api_v1_reconciliations_summary_get",
@@ -40245,6 +41182,102 @@
           }
         },
         "summary": "Add Reconciliation Item",
+        "x-close-access": "close.prepare"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}/items/{item_id}/plan": {
+      "post": {
+        "description": "Its preparer sets a required adjustment's action plan (Stage 17c-1), withdrawing the one it had; the owner is\ntold.",
+        "operationId": "set_reconciliation_action_plan_api_v1_reconciliations__entity_id___period___profile_id__items__item_id__plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanSet",
+                  "title": "Response Set Reconciliation Action Plan Api V1 Reconciliations  Entity Id   Period   Profile Id  Items  Item Id  Plan Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Reconciliation Action Plan",
         "x-close-access": "close.prepare"
       }
     },
@@ -40518,6 +41551,102 @@
         },
         "summary": "List Reconciliation Matching Items",
         "x-close-access": "journal.read"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}/plans/{plan_id}:done": {
+      "post": {
+        "description": "Its owner, or the reconciliation's preparer, marks an action plan done, with what was done.",
+        "operationId": "complete_reconciliation_action_plan_api_v1_reconciliations__entity_id___period___profile_id__plans__plan_id__done_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/close_app__routers__reconciliations__NoteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Complete Reconciliation Action Plan Api V1 Reconciliations  Entity Id   Period   Profile Id  Plans  Plan Id  Done Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Reconciliation Action Plan",
+        "x-close-access": "close.prepare"
       }
     },
     "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}/schedule": {

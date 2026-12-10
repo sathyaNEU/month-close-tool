@@ -57,6 +57,7 @@ export function recOf(fields: Partial<ReconciliationDetail> = {}): Reconciliatio
     items: [],
     ages: {},
     schedule: null,
+    plans: [],
     history: [],
     ...fields,
   };

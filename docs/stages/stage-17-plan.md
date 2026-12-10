@@ -108,7 +108,7 @@ What's missing is mostly around that core:
 **17c-1, action plans.**
 
 - **A plan** belongs to a required adjustment listed on a reconciliation and not yet linked to its journal. It names:
-  - an owner, someone who holds `journal.prepare` in the entity, since they will book it;
+  - an owner, someone who holds `close.prepare` in the entity (as built: every role that books journals holds it, and so do controllers);
   - a due date, on or after the day the item arose;
   - what will be done, 1 to 2,000 characters.
 
@@ -120,7 +120,7 @@ What's missing is mostly around that core:
   - each move is audited and in the reconciliation's history. The owner is notified when a plan is set (in the app; by email once an email service is chosen).
 - **Overdue:** a plan still open after its due date is flagged on the reconciliation and counted in the period's list.
 - **Carried forward:** an adjustment carried to the next period carries its open plan, naming the plan it came from. The earlier plan is marked carried.
-- **Lists:** a reconciliation's detail shows each adjustment's plan. `GET /reconciliations/action-plans?entity_id=` lists an entity's plans by due date (open, overdue, mine, or all), paged, for those who read the entity.
+- **Lists:** a reconciliation's detail shows each adjustment's plan. `GET /reconciliations/action-plans?entity_id=` lists an entity's plans by due date (open, overdue, done, or all; the caller's own), paged, for those who read the entity.
 - **The evidence pack** carries `reconciliation_action_plans.csv`.
 - **On screen:** an adjustment's plan on the reconciliation, with a form to set one and to mark it done; and an Action plans page under Reconciliations.
 - **Tests:** the app (set, withdrawn, done, refused, carried, overdue, listed, notified, evidence pack); Vitest; a browser test with axe; gate 17c1.
