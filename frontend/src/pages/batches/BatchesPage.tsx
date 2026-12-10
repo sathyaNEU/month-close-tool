@@ -1,23 +1,8 @@
-// Journal batches (Stage 9b): journals submitted, approved and rejected together. The list pages through the working
-// entity's batches, newest first, and a preparer starts a new one here.
+// Journal batches (Stage 9b; Closewise's design since Stage 14): journals submitted, approved and rejected together.
+// The list pages through the working entity's batches, newest first, and a preparer starts a new one here.
 
-import {
-  Button,
-  Modal,
-  Select,
-  SelectItem,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableHeader,
-  TableRow,
-  TableToolbar,
-  TableToolbarContent,
-  TextInput,
-} from "@carbon/react";
 import { Add } from "@carbon/icons-react";
+import { Anchor, Button, Group, Modal, Paper, Select, Stack, Text, TextInput } from "@mantine/core";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 
@@ -28,8 +13,11 @@ import { useWorkingContext, useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice, StatusTag } from "../../components/common";
 import { formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
+import { DataGrid, type GridColumn } from "../../ui/DataGrid";
+import { Empty, type Crumb } from "../../ui/page";
 
 const STATUSES: BatchStatus[] = ["draft", "pending_approval", "approved", "cancelled"];
+const CRUMBS: Crumb[] = [{ label: t("nav.module.journals") }, { label: t("batches.title") }];
 
 export function BatchesPage() {
   const workspace = useWorkspace();
@@ -39,21 +27,29 @@ export function BatchesPage() {
   const [cursors, setCursors] = useState<string[]>([]); // the cursor of each page after the first
   const cursor = cursors.at(-1);
   const batches = useBatches(
-    { ...(entity === undefined ? {} : { entity_id: entity }), ...(status === "" ? {} : { status }), ...(cursor === undefined ? {} : { cursor }) },
+    {
+      ...(entity === undefined ? {} : { entity_id: entity }),
+      ...(status === "" ? {} : { status }),
+      ...(cursor === undefined ? {} : { cursor }),
+    },
     entity !== undefined,
   );
   const [creating, setCreating] = useState(false);
-  if (entity === undefined) return <PageHeader title={t("batches.title")} subtitle={t("context.pickEntity")} />;
+  if (entity === undefined) {
+    return <PageHeader title={t("batches.title")} subtitle={t("context.pickEntity")} crumbs={CRUMBS} />;
+  }
   const canPrepare = workspace.can("journal.prepare", entity);
+  const next = batches.data?.next_cursor ?? null;
   return (
     <>
       <PageHeader
         title={t("batches.title")}
         subtitle={t("batches.intro")}
+        crumbs={CRUMBS}
         actions={
           canPrepare && (
             <Button
-              renderIcon={Add}
+              leftSection={<Add size={16} />}
               onClick={() => {
                 setCreating(true);
               }}
@@ -63,61 +59,67 @@ export function BatchesPage() {
           )
         }
       />
-      <TableContainer aria-busy={batches.isFetching}>
-        <TableToolbar aria-label={t("batches.title")}>
-          <TableToolbarContent className="journal-filters">
+      <Stack gap="md">
+        <Paper withBorder radius="md" p="md" aria-label={t("journals.filters")} component="section">
+          <Group gap="lg" align="flex-end">
             <Select
               id="batch-status"
-              labelText={t("batches.filter.status")}
-              inline
-              size="sm"
+              label={t("batches.filter.status")}
+              w={220}
+              allowDeselect={false}
+              data={[
+                { value: "", label: t("batches.filter.any") },
+                ...STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) })),
+              ]}
               value={status}
-              onChange={(e) => {
-                setStatus(e.target.value as BatchStatus | "");
+              onChange={(value) => {
+                setStatus(value ?? "");
                 setCursors([]);
               }}
+            />
+          </Group>
+        </Paper>
+        <div aria-busy={batches.isFetching}>
+          {batches.isPending ? (
+            <Loading />
+          ) : batches.isError ? (
+            <ProblemNotice error={batches.error} onRetry={() => void batches.refetch()} />
+          ) : batches.data.items.length === 0 ? (
+            <Paper withBorder radius="md" p="xl">
+              <Empty>{t("batches.empty")}</Empty>
+            </Paper>
+          ) : (
+            <BatchGrid items={batches.data.items} />
+          )}
+        </div>
+        {(cursors.length > 0 || next !== null) && (
+          <Group component="nav" aria-label={t("journals.page", { page: cursors.length + 1 })} justify="flex-end" gap="xs">
+            <Button
+              variant="subtle"
+              size="xs"
+              disabled={cursors.length === 0}
+              onClick={() => {
+                setCursors((list) => list.slice(0, -1));
+              }}
             >
-              <SelectItem value="" text={t("batches.filter.any")} />
-              {STATUSES.map((s) => (
-                <SelectItem key={s} value={s} text={t(`status.${s}`)} />
-              ))}
-            </Select>
-          </TableToolbarContent>
-        </TableToolbar>
-        {batches.isPending ? (
-          <Loading />
-        ) : batches.isError ? (
-          <ProblemNotice error={batches.error} onRetry={() => void batches.refetch()} />
-        ) : batches.data.items.length === 0 ? (
-          <p className="empty-state">{t("batches.empty")}</p>
-        ) : (
-          <BatchTable items={batches.data.items} />
+              {t("journals.previous")}
+            </Button>
+            <Text size="sm" c="dimmed">
+              {t("journals.page", { page: cursors.length + 1 })}
+            </Text>
+            <Button
+              variant="subtle"
+              size="xs"
+              disabled={next === null}
+              onClick={() => {
+                if (next !== null) setCursors((list) => [...list, next]);
+              }}
+            >
+              {t("journals.next")}
+            </Button>
+          </Group>
         )}
-      </TableContainer>
-      <div className="pager">
-        <Button
-          kind="ghost"
-          size="sm"
-          disabled={cursors.length === 0}
-          onClick={() => {
-            setCursors((list) => list.slice(0, -1));
-          }}
-        >
-          {t("journals.previous")}
-        </Button>
-        <span className="muted">{t("journals.page", { page: cursors.length + 1 })}</span>
-        <Button
-          kind="ghost"
-          size="sm"
-          disabled={(batches.data?.next_cursor ?? null) === null}
-          onClick={() => {
-            const next = batches.data?.next_cursor ?? null;
-            if (next !== null) setCursors((list) => [...list, next]);
-          }}
-        >
-          {t("journals.next")}
-        </Button>
-      </div>
+      </Stack>
       {creating && (
         <NewBatch
           entity={entity}
@@ -130,45 +132,61 @@ export function BatchesPage() {
   );
 }
 
-function BatchTable({ items }: { items: BatchSummary[] }) {
-  return (
-    <div className="table-scroll" role="region" aria-label={t("batches.title")} tabIndex={0}>
-      <Table size="md" aria-label={t("batches.title")}>
-        <TableHead>
-          <TableRow>
-            <TableHeader>{t("batches.col.description")}</TableHeader>
-            <TableHeader>{t("journals.col.status")}</TableHeader>
-            <TableHeader className="cell-number">{t("batches.col.journals")}</TableHeader>
-            <TableHeader>{t("batches.col.approval")}</TableHeader>
-            <TableHeader>{t("batches.col.createdBy")}</TableHeader>
-            <TableHeader>{t("batches.col.created")}</TableHeader>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {items.map((b) => (
-            <TableRow key={b.batch_id}>
-              <TableCell>
-                <Link to={`/batches/${b.batch_id}`}>{b.description}</Link>
-              </TableCell>
-              <TableCell>
-                <StatusTag status={b.status} />
-              </TableCell>
-              <TableCell className="cell-number">{b.journal_count}</TableCell>
-              <TableCell>
-                {b.status === "pending_approval" && b.current_level !== null && b.required_levels !== null
-                  ? t("journals.level", { level: b.current_level, levels: b.required_levels })
-                  : ""}
-              </TableCell>
-              <TableCell>
-                <PersonName id={b.created_by} />
-              </TableCell>
-              <TableCell>{formatDateTime(b.created_at)}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
-  );
+function BatchGrid({ items }: { items: BatchSummary[] }) {
+  const columns: GridColumn<BatchSummary>[] = [
+    {
+      colId: "description",
+      headerName: t("batches.col.description"),
+      field: "description",
+      flex: 2,
+      minWidth: 260,
+      pinned: "left",
+      cellRenderer: ({ data }: { data?: BatchSummary }) =>
+        data && (
+          <Anchor component={Link} to={`/batches/${data.batch_id}`} fw={600} size="sm">
+            {data.description}
+          </Anchor>
+        ),
+    },
+    {
+      colId: "status",
+      headerName: t("journals.col.status"),
+      field: "status",
+      width: 170,
+      cellRenderer: ({ data }: { data?: BatchSummary }) => data && <StatusTag status={data.status} />,
+    },
+    {
+      colId: "journals",
+      headerName: t("batches.col.journals"),
+      field: "journal_count",
+      type: "rightAligned",
+      width: 120,
+    },
+    {
+      colId: "approval",
+      headerName: t("batches.col.approval"),
+      width: 150,
+      valueGetter: ({ data }) =>
+        data?.status === "pending_approval" && data.current_level !== null && data.required_levels !== null
+          ? t("journals.level", { level: data.current_level, levels: data.required_levels })
+          : "",
+    },
+    {
+      colId: "createdBy",
+      headerName: t("batches.col.createdBy"),
+      field: "created_by",
+      width: 170,
+      cellRenderer: ({ data }: { data?: BatchSummary }) => data && <PersonName id={data.created_by} />,
+    },
+    {
+      colId: "created",
+      headerName: t("batches.col.created"),
+      field: "created_at",
+      width: 190,
+      valueFormatter: ({ value }: { value?: string }) => (value === undefined ? "" : formatDateTime(value)),
+    },
+  ];
+  return <DataGrid rows={items} columns={columns} label={t("batches.title")} rowId={(b) => b.batch_id} />;
 }
 
 function NewBatch({ entity, onClose }: { entity: string; onClose: () => void }) {
@@ -176,36 +194,54 @@ function NewBatch({ entity, onClose }: { entity: string; onClose: () => void }) 
   const create = useCreateBatch();
   const [description, setDescription] = useState("");
   const [key] = useState(newId); // one key for this dialog: sending again can't make a second batch
+  const ready = description.trim() !== "" && !create.isPending;
+  const submit = () => {
+    create.mutate(
+      { entityId: entity, description: description.trim(), key },
+      {
+        onSuccess: (batch) => {
+          void navigate(`/batches/${batch.batch_id}`);
+        },
+      },
+    );
+  };
   return (
     <Modal
-      open
-      modalHeading={t("batches.create.title", { entity })}
-      primaryButtonText={t("batches.create.submit")}
-      secondaryButtonText={t("batches.create.back")}
-      primaryButtonDisabled={description.trim() === "" || create.isPending}
-      onRequestClose={onClose}
-      onRequestSubmit={() => {
-        create.mutate(
-          { entityId: entity, description: description.trim(), key },
-          {
-            onSuccess: (batch) => {
-              void navigate(`/batches/${batch.batch_id}`);
-            },
-          },
-        );
-      }}
+      opened
+      onClose={onClose}
+      title={t("batches.create.title", { entity })}
+      closeButtonProps={{ "aria-label": t("app.close") }}
+      size="lg"
     >
-      <TextInput
-        id="batch-description"
-        labelText={t("batches.create.description")}
-        helperText={t("batches.create.help")}
-        value={description}
-        maxLength={500}
-        onChange={(e) => {
-          setDescription(e.target.value);
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) submit();
         }}
-      />
-      {create.isError && <ProblemNotice error={create.error} lowContrast />}
+      >
+        <Stack gap="md">
+          <TextInput
+            id="batch-description"
+            label={t("batches.create.description")}
+            description={t("batches.create.help")}
+            value={description}
+            maxLength={500}
+            data-autofocus
+            onChange={(event) => {
+              setDescription(event.currentTarget.value);
+            }}
+          />
+          {create.isError && <ProblemNotice error={create.error} />}
+          <Group justify="flex-end" gap="sm">
+            <Button variant="default" onClick={onClose}>
+              {t("batches.create.back")}
+            </Button>
+            <Button type="submit" disabled={!ready} loading={create.isPending}>
+              {t("batches.create.submit")}
+            </Button>
+          </Group>
+        </Stack>
+      </form>
     </Modal>
   );
 }

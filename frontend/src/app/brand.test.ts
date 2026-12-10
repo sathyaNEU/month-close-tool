@@ -3,11 +3,10 @@
 import { DEFAULT_THEME, mergeMantineTheme } from "@mantine/core";
 import { describe, expect, it } from "vitest";
 
-import { contrast, cssVariables, readableOn, statusColour, STATUS_COLOURS, theme } from "./brand";
+import { CANVAS, contrast, cssVariables, readableOn, statusColour, STATUS_COLOURS, theme } from "./brand";
 
 const full = mergeMantineTheme(DEFAULT_THEME, theme);
 const variables = cssVariables(full);
-const CANVAS = { light: "#f5f7f9", dark: "#0f1418" }; // closewise.css's --cw-canvas
 
 describe("the theme's contrast", () => {
   it("reads at AA on every light tint", () => {
@@ -34,9 +33,31 @@ describe("the theme's contrast", () => {
     expect(contrast(dimmed, CANVAS.dark)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it("reads white text on every filled colour, and outline text on the canvas", () => {
+    const shade = { light: 7, dark: 5 }; // the theme's primary shades
+    for (const [name, shades] of Object.entries(full.colors)) {
+      for (const scheme of ["light", "dark"] as const) {
+        const filled = variables[scheme][`--mantine-color-${name}-filled`] ?? shades[shade[scheme]] ?? "";
+        expect(contrast(filled, "#ffffff"), `${name} filled, ${scheme}`).toBeGreaterThanOrEqual(4.5);
+      }
+      const outline = variables.light[`--mantine-color-${name}-outline`] ?? shades[shade.light] ?? "";
+      expect(contrast(outline, CANVAS.light), `${name} outline`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("reads error text on both schemes' backgrounds", () => {
+    const lightError = variables.light["--mantine-color-error"] ?? "";
+    expect(contrast(lightError, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(lightError, CANVAS.light)).toBeGreaterThanOrEqual(4.5);
+    const darkError = variables.dark["--mantine-color-error"] ?? "";
+    expect(contrast(darkError, full.colors.dark[7])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(darkError, CANVAS.dark)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("leaves a readable colour as it is", () => {
     expect(readableOn("#000000", "#ffffff")).toBe("#000000");
     expect(contrast(readableOn("#ffd43b", "#ffffff"), "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(readableOn("#e03131", "#242424"), "#242424")).toBeGreaterThanOrEqual(4.5); // lightened on dark
   });
 });
 

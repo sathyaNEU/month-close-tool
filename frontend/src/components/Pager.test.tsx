@@ -5,7 +5,16 @@ import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { MantineProvider } from "@mantine/core";
+import type { ReactNode } from "react";
+
+import { theme } from "../app/brand";
 import { Pager, usePager } from "./Pager";
+
+/** The UI's components are Mantine's (Stage 14): they read the theme from its provider. */
+function wrapper({ children }: { children: ReactNode }) {
+  return <MantineProvider theme={theme}>{children}</MantineProvider>;
+}
 
 describe("usePager", () => {
   it("moves forward on each next cursor and back through them", () => {
@@ -39,14 +48,15 @@ describe("usePager", () => {
 describe("Pager", () => {
   it("shows nothing for a list that fits on one page", () => {
     const { result } = renderHook(() => usePager({}));
-    const { container } = render(<Pager pager={result.current} nextCursor={null} />);
-    expect(container).toBeEmptyDOMElement();
+    render(<Pager pager={result.current} nextCursor={null} />, { wrapper });
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("offers the next page while there is one, and the previous one after the first", async () => {
     const user = userEvent.setup();
     const { result } = renderHook(() => usePager({}));
-    const { rerender } = render(<Pager pager={result.current} nextCursor="c1" />);
+    const { rerender } = render(<Pager pager={result.current} nextCursor="c1" />, { wrapper });
     expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Next page" }));
     rerender(<Pager pager={result.current} nextCursor={null} />);

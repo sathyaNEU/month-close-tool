@@ -1,34 +1,30 @@
-// A journal's editor (Stage 9a): the template decides its header fields, the accounts it may use and the columns of
-// its lines. Debits and credits are typed in their own columns; the totals show whether it balances.
+// A journal's editor (Stage 9a; Closewise's design since Stage 14): the template decides its header fields, the
+// accounts it may use and the columns of its lines. Debits and credits are typed in their own columns; the totals
+// show whether it balances.
 
-import { newId } from "../../api/ids";
+import { Add, TrashCan } from "@carbon/icons-react";
 import {
-  Breadcrumb,
-  BreadcrumbItem,
+  ActionIcon,
+  Alert,
+  Badge,
+  Box,
   Button,
-  ComboBox,
-  IconButton,
-  InlineNotification,
-  Layer,
+  Grid,
+  Group,
   Modal,
   Select,
-  SelectItem,
+  Stack,
   Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  Tag,
-  TextArea,
+  Text,
+  Textarea,
   TextInput,
-  Tile,
-} from "@carbon/react";
-import { Add, TrashCan } from "@carbon/icons-react";
+  VisuallyHidden,
+} from "@mantine/core";
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useBlocker, useNavigate, useParams } from "react-router";
+import { useBlocker, useNavigate, useParams } from "react-router";
 
 import { api } from "../../api/endpoints";
+import { newId } from "../../api/ids";
 import { isApiError, type Issue } from "../../api/problem";
 import { useJournal, useSaveDraft, useSetup } from "../../api/queries";
 import type { Account, Column, Journal, JournalSetup } from "../../api/types";
@@ -36,6 +32,7 @@ import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, ProblemNotice } from "../../components/common";
 import { formatAmount, formatMoney } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
+import { Panel, type Crumb } from "../../ui/page";
 import {
   allowedAccounts,
   blankForm,
@@ -65,12 +62,20 @@ function today(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
+const crumbs = (existing?: Journal): Crumb[] => [
+  { label: t("nav.module.journals") },
+  { label: t("journals.title"), to: "/journals" },
+  ...(existing === undefined ? [] : [{ label: journalNumber(existing), to: `/journals/${existing.journal_id}` }]),
+];
+
 export function NewJournal() {
   const workspace = useWorkspace();
   const preparable = workspace.entitiesWhere("journal.prepare");
   const entity = workspace.entity !== undefined && preparable.includes(workspace.entity) ? workspace.entity : preparable[0];
   const setup = useSetup(entity);
-  if (entity === undefined) return <PageHeader title={t("editor.newTitle")} subtitle={t("problem.forbidden.detail")} />;
+  if (entity === undefined) {
+    return <PageHeader title={t("editor.newTitle")} subtitle={t("problem.forbidden.detail")} crumbs={crumbs()} />;
+  }
   if (setup.isPending) return <Loading />;
   if (setup.isError) return <ProblemNotice error={setup.error} onRetry={() => void setup.refetch()} />;
   const first = setup.data.templates[0]?.template.template_id ?? "";
@@ -87,9 +92,13 @@ export function EditJournal() {
   if (!setup.data) return <Loading />;
   if (!journal.data.allowed_actions.includes("edit")) {
     return (
-      <PageHeader title={t("editor.editTitle", { entity: journal.data.entity_id, number: journal.data.number })}>
-        <InlineNotification kind="info" title={t("problem.forbidden.title")} hideCloseButton lowContrast />
-      </PageHeader>
+      <>
+        <PageHeader
+          title={t("editor.editTitle", { entity: journal.data.entity_id, number: journal.data.number })}
+          crumbs={crumbs(journal.data)}
+        />
+        <Alert color="blue" variant="light" title={t("problem.forbidden.title")} />
+      </>
     );
   }
   const exponent = setup.data.currency_exponents[journal.data.currency] ?? 2;
@@ -176,297 +185,324 @@ function Editor({ setup, initial, entities, existing }: {
   const err = (key: string) => shown[key];
   const title =
     existing === undefined ? t("editor.newTitle") : t("editor.editTitle", { entity: existing.entity_id, number: existing.number });
+  const busy = save.isPending || submitting;
+  const unprocessable = save.error !== null && isApiError(save.error) && save.error.status === 422;
 
   return (
     <>
-      <PageHeader title={title}>
-        <Breadcrumb noTrailingSlash>
-          <BreadcrumbItem>
-            <Link to="/journals">{t("journals.title")}</Link>
-          </BreadcrumbItem>
-          {existing !== undefined && (
-            <BreadcrumbItem>
-              <Link to={`/journals/${existing.journal_id}`}>{journalNumber(existing)}</Link>
-            </BreadcrumbItem>
-          )}
-        </Breadcrumb>
-      </PageHeader>
+      <PageHeader title={title} crumbs={crumbs(existing)} />
       <form
-        className="journal-form"
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void run(false);
         }}
       >
-        <Tile className="journal-section">
-          <h2 className="section-title">{t("editor.header")}</h2>
-          <Layer>
-            <div className="form-grid">
-              <Select
-                id="editor-entity"
-                labelText={t("editor.entity")}
-                value={form.entity}
-                disabled={existing !== undefined || entities.length === 1}
-                onChange={(e) => {
-                  update((f) => ({ ...f, entity: e.target.value }));
-                }}
-              >
-                {entities.map((e) => (
-                  <SelectItem key={e} value={e} text={e} />
-                ))}
-              </Select>
-              <Select
-                id="editor-template"
-                labelText={t("editor.template")}
-                value={form.template}
-                invalid={err("template_id") !== undefined}
-                invalidText={err("template_id")}
-                helperText={template?.description}
-                onChange={(e) => {
-                  update((f) => ({ ...f, template: e.target.value, header: {}, currency: "" }));
-                }}
-              >
-                {setup.templates.map((tv) => (
-                  <SelectItem key={tv.template.template_id} value={tv.template.template_id} text={tv.template.name} />
-                ))}
-              </Select>
-              <TextInput
-                id="editor-date"
-                type="date"
-                labelText={t("editor.date")}
-                value={form.date}
-                invalid={err("accounting_date") !== undefined}
-                invalidText={err("accounting_date")}
-                onChange={(e) => {
-                  update((f) => ({ ...f, date: e.target.value }));
-                }}
-              />
-              {(template?.currencies.length ?? 0) > 0 && (
-                <Select
-                  id="editor-currency"
-                  labelText={t("editor.currency")}
-                  value={form.currency}
-                  onChange={(e) => {
-                    update((f) => ({ ...f, currency: e.target.value }));
-                  }}
-                >
-                  <SelectItem value="" text={functional} />
-                  {template?.currencies
-                    .filter((c) => c !== functional)
-                    .map((c) => <SelectItem key={c} value={c} text={c} />)}
-                </Select>
-              )}
-              {template?.header_columns.map((column) => (
-                <ColumnField
-                  key={column.column_id}
-                  id={`header-${column.column_id}`}
-                  column={column}
-                  label={column.label}
-                  value={form.header[column.column_id] ?? column.default ?? ""}
-                  error={err(`header.${column.column_id}`)}
-                  onChange={(value) => {
-                    update((f) => ({ ...f, header: { ...f.header, [column.column_id]: value } }));
-                  }}
-                />
-              ))}
-            </div>
-            <TextArea
-              id="editor-description"
-              labelText={t("editor.description")}
-              helperText={t("editor.descriptionHelp", { min: template?.min_description_length ?? 1 })}
-              value={form.description}
-              maxLength={1000}
-              rows={2}
-              invalid={err("description") !== undefined}
-              invalidText={err("description")}
-              onChange={(e) => {
-                update((f) => ({ ...f, description: e.target.value }));
-              }}
-            />
-          </Layer>
-        </Tile>
-
-        <section aria-labelledby="editor-lines" className="journal-section">
-          <h2 id="editor-lines" className="section-title">
-            {t("editor.lines")} ({currency})
-          </h2>
-          {err("lines") !== undefined && (
-            <InlineNotification kind="error" title={err("lines") ?? ""} hideCloseButton lowContrast />
-          )}
-          <div className="lines-grid">
-            <Table size="sm" aria-labelledby="editor-lines">
-              <TableHead>
-                <TableRow>
-                  <TableHeader>#</TableHeader>
-                  <TableHeader>{t("journal.account")}</TableHeader>
-                  <TableHeader>{t("journal.description")}</TableHeader>
-                  <TableHeader>{t("journal.dimensions")}</TableHeader>
-                  {template?.line_columns.map((c) => <TableHeader key={c.column_id}>{c.label}</TableHeader>)}
-                  <TableHeader className="cell-number">{t("journal.debit")}</TableHeader>
-                  <TableHeader className="cell-number">{t("journal.credit")}</TableHeader>
-                  <TableHeader>
-                    <span className="cds--visually-hidden">{t("editor.removeLine", { line: "" })}</span>
-                  </TableHeader>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {form.lines.map((line, index) => (
-                  <LineRow
-                    key={line.key}
-                    index={index}
-                    line={line}
-                    setup={setup}
-                    accounts={accounts}
-                    account={byCode.get(line.account)}
-                    lineColumns={template?.line_columns ?? []}
-                    errors={shown}
-                    canRemove={form.lines.length > 2}
-                    onChange={(change) => {
-                      setLine(index, change);
-                    }}
-                    onRemove={() => {
-                      update((f) => ({ ...f, lines: f.lines.filter((_, i) => i !== index) }));
+        <Stack gap="lg">
+          <Panel title={t("editor.header")}>
+            <Stack gap="md">
+              <Grid gap="md" align="flex-end">
+                <Grid.Col span={{ base: 12, sm: 6, lg: 3 }}>
+                  <Select
+                    id="editor-entity"
+                    label={t("editor.entity")}
+                    data={entities}
+                    value={form.entity}
+                    allowDeselect={false}
+                    disabled={existing !== undefined || entities.length === 1}
+                    onChange={(value) => {
+                      if (value !== null) update((f) => ({ ...f, entity: value }));
                     }}
                   />
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, sm: 6, lg: 3 }}>
+                  <Select
+                    id="editor-template"
+                    label={t("editor.template")}
+                    data={setup.templates.map((tv) => ({ value: tv.template.template_id, label: tv.template.name }))}
+                    value={form.template === "" ? null : form.template}
+                    allowDeselect={false}
+                    error={err("template_id")}
+                    description={template?.description}
+                    onChange={(value) => {
+                      if (value !== null) update((f) => ({ ...f, template: value, header: {}, currency: "" }));
+                    }}
+                  />
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, sm: 6, lg: 3 }}>
+                  <TextInput
+                    id="editor-date"
+                    type="date"
+                    label={t("editor.date")}
+                    value={form.date}
+                    error={err("accounting_date")}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value;
+                      update((f) => ({ ...f, date: value }));
+                    }}
+                  />
+                </Grid.Col>
+                {(template?.currencies.length ?? 0) > 0 && (
+                  <Grid.Col span={{ base: 12, sm: 6, lg: 3 }}>
+                    <Select
+                      id="editor-currency"
+                      label={t("editor.currency")}
+                      allowDeselect={false}
+                      data={[
+                        { value: "", label: functional },
+                        ...(template?.currencies ?? []).filter((c) => c !== functional).map((c) => ({ value: c, label: c })),
+                      ]}
+                      value={form.currency}
+                      onChange={(value) => {
+                        update((f) => ({ ...f, currency: value ?? "" }));
+                      }}
+                    />
+                  </Grid.Col>
+                )}
+                {template?.header_columns.map((column) => (
+                  <Grid.Col key={column.column_id} span={{ base: 12, sm: 6, lg: 3 }}>
+                    <ColumnField
+                      id={`header-${column.column_id}`}
+                      column={column}
+                      label={column.label}
+                      value={form.header[column.column_id] ?? column.default ?? ""}
+                      error={err(`header.${column.column_id}`)}
+                      onChange={(value) => {
+                        update((f) => ({ ...f, header: { ...f.header, [column.column_id]: value } }));
+                      }}
+                    />
+                  </Grid.Col>
                 ))}
-              </TableBody>
-            </Table>
-          </div>
-          <Button
-            kind="ghost"
-            size="sm"
-            renderIcon={Add}
-            disabled={form.lines.length >= (template?.max_lines ?? 500)}
-            onClick={() => {
-              update((f) => ({ ...f, lines: [...f.lines, blankLine()] }));
-            }}
-          >
-            {t("editor.addLine")}
-          </Button>
-          <div className="totals-bar" aria-live="polite">
-            <dl className="totals-bar__figures">
-              <Total label={t("editor.totalDebits")}>{formatAmount(sums.debits, exponent)}</Total>
-              <Total label={t("editor.totalCredits")}>{formatAmount(sums.credits, exponent)}</Total>
-              <Total label={t("editor.difference")}>{formatAmount(sums.debits - sums.credits, exponent)}</Total>
-            </dl>
-            <Tag type={balanced ? "green" : "red"} size="sm">
-              {balanced ? t("editor.balanced") : t("editor.unbalanced")}
-            </Tag>
-          </div>
-          {template?.attachment_required_from_minor !== undefined &&
-            template.attachment_required_from_minor !== null &&
-            sums.debits >= template.attachment_required_from_minor && (
-              <InlineNotification
-                kind="info"
-                lowContrast
-                hideCloseButton
-                title={t("editor.attachmentNeeded", {
-                  amount: formatMoney(template.attachment_required_from_minor, functional, setup.currency_exponents[functional] ?? 2),
-                })}
+              </Grid>
+              <Textarea
+                id="editor-description"
+                label={t("editor.description")}
+                description={t("editor.descriptionHelp", { min: template?.min_description_length ?? 1 })}
+                value={form.description}
+                maxLength={1000}
+                autosize
+                minRows={2}
+                error={err("description")}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  update((f) => ({ ...f, description: value }));
+                }}
               />
-            )}
-        </section>
+            </Stack>
+          </Panel>
 
-        {other.map((message) => (
-          <InlineNotification key={message} kind="error" title={message} hideCloseButton lowContrast />
-        ))}
-        {save.error !== null && !(isApiError(save.error) && save.error.status === 422) && <ProblemNotice error={save.error} />}
-        {save.error !== null && isApiError(save.error) && save.error.status === 422 && other.length === 0 && (
-          <InlineNotification kind="error" title={t("problem.invalid.title")} subtitle={t("problem.invalid.detail")} hideCloseButton lowContrast />
-        )}
-        {submitError !== null && <ProblemNotice error={submitError} />}
+          <Panel title={`${t("editor.lines")} (${currency})`}>
+            <Stack gap="sm">
+              {err("lines") !== undefined && (
+                <Alert color="red" variant="light">
+                  {err("lines")}
+                </Alert>
+              )}
+              <Box className="table-scroll" role="region" aria-label={t("editor.lines")} tabIndex={0}>
+                <Table aria-label={t("editor.lines")} verticalSpacing={6} className="cw-table cw-lines">
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th w={36}>#</Table.Th>
+                      <Table.Th miw={260}>{t("journal.account")}</Table.Th>
+                      <Table.Th miw={200}>{t("journal.description")}</Table.Th>
+                      <Table.Th miw={160}>{t("journal.dimensions")}</Table.Th>
+                      {template?.line_columns.map((c) => (
+                        <Table.Th key={c.column_id} miw={140}>
+                          {c.label}
+                        </Table.Th>
+                      ))}
+                      <Table.Th w={150} ta="right">
+                        {t("journal.debit")}
+                      </Table.Th>
+                      <Table.Th w={150} ta="right">
+                        {t("journal.credit")}
+                      </Table.Th>
+                      <Table.Th w={44}>
+                        <VisuallyHidden>{t("editor.removeLine", { line: "" })}</VisuallyHidden>
+                      </Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {form.lines.map((line, index) => (
+                      <LineRow
+                        key={line.key}
+                        index={index}
+                        line={line}
+                        setup={setup}
+                        accounts={accounts}
+                        account={byCode.get(line.account)}
+                        lineColumns={template?.line_columns ?? []}
+                        errors={shown}
+                        canRemove={form.lines.length > 2}
+                        onChange={(change) => {
+                          setLine(index, change);
+                        }}
+                        onRemove={() => {
+                          update((f) => ({ ...f, lines: f.lines.filter((_, i) => i !== index) }));
+                        }}
+                      />
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Box>
+              <Group justify="space-between" align="center" wrap="wrap" gap="md">
+                <Button
+                  variant="subtle"
+                  size="sm"
+                  leftSection={<Add size={16} />}
+                  disabled={form.lines.length >= (template?.max_lines ?? 500)}
+                  onClick={() => {
+                    update((f) => ({ ...f, lines: [...f.lines, blankLine()] }));
+                  }}
+                >
+                  {t("editor.addLine")}
+                </Button>
+                <Group gap="xl" aria-live="polite" wrap="wrap">
+                  <dl className="cw-totals">
+                    <Total label={t("editor.totalDebits")}>{formatAmount(sums.debits, exponent)}</Total>
+                    <Total label={t("editor.totalCredits")}>{formatAmount(sums.credits, exponent)}</Total>
+                    <Total label={t("editor.difference")}>{formatAmount(sums.debits - sums.credits, exponent)}</Total>
+                  </dl>
+                  <Badge color={balanced ? "teal" : "red"} variant="light" radius="sm" size="lg" tt="none" fw={600}>
+                    {balanced ? t("editor.balanced") : t("editor.unbalanced")}
+                  </Badge>
+                </Group>
+              </Group>
+              {template?.attachment_required_from_minor !== undefined &&
+                template.attachment_required_from_minor !== null &&
+                sums.debits >= template.attachment_required_from_minor && (
+                  <Alert color="blue" variant="light">
+                    {t("editor.attachmentNeeded", {
+                      amount: formatMoney(
+                        template.attachment_required_from_minor,
+                        functional,
+                        setup.currency_exponents[functional] ?? 2,
+                      ),
+                    })}
+                  </Alert>
+                )}
+            </Stack>
+          </Panel>
 
-        <div className="form-actions">
-          <Button type="submit" disabled={save.isPending || submitting}>
-            {t("editor.save")}
-          </Button>
-          <Button
-            kind="secondary"
-            disabled={save.isPending || submitting}
-            onClick={() => {
-              void run(true);
-            }}
-          >
-            {t("editor.saveAndSubmit")}
-          </Button>
-          <Button
-            kind="ghost"
-            onClick={() => {
-              void navigate(existing === undefined ? "/journals" : `/journals/${existing.journal_id}`);
-            }}
-          >
-            {t("editor.discard")}
-          </Button>
-        </div>
+          {other.map((message) => (
+            <Alert key={message} color="red" variant="light">
+              {message}
+            </Alert>
+          ))}
+          {save.error !== null && !unprocessable && <ProblemNotice error={save.error} />}
+          {unprocessable && other.length === 0 && (
+            <Alert color="red" variant="light" title={t("problem.invalid.title")}>
+              {t("problem.invalid.detail")}
+            </Alert>
+          )}
+          {submitError !== null && <ProblemNotice error={submitError} />}
+
+          <Group gap="sm">
+            <Button type="submit" disabled={busy} loading={save.isPending && !submitting}>
+              {t("editor.save")}
+            </Button>
+            <Button
+              variant="default"
+              disabled={busy}
+              onClick={() => {
+                void run(true);
+              }}
+            >
+              {t("editor.saveAndSubmit")}
+            </Button>
+            <Button
+              variant="subtle"
+              color="gray"
+              onClick={() => {
+                void navigate(existing === undefined ? "/journals" : `/journals/${existing.journal_id}`);
+              }}
+            >
+              {t("editor.discard")}
+            </Button>
+          </Group>
+        </Stack>
       </form>
       <Modal
-        open={blocker.state === "blocked"}
-        modalHeading={t("editor.unsaved")}
-        primaryButtonText={t("editor.leave")}
-        secondaryButtonText={t("editor.stay")}
-        danger
-        onRequestClose={() => {
+        opened={blocker.state === "blocked"}
+        onClose={() => {
           blocker.reset?.();
         }}
-        onRequestSubmit={() => {
-          blocker.proceed?.();
-        }}
-      />
+        title={t("editor.unsaved")}
+        closeButtonProps={{ "aria-label": t("app.close") }}
+      >
+        <Group justify="flex-end" gap="sm">
+          <Button
+            variant="default"
+            onClick={() => {
+              blocker.reset?.();
+            }}
+          >
+            {t("editor.stay")}
+          </Button>
+          <Button
+            color="red"
+            onClick={() => {
+              blocker.proceed?.();
+            }}
+          >
+            {t("editor.leave")}
+          </Button>
+        </Group>
+      </Modal>
     </>
   );
 }
 
 function Total({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="totals-bar__item">
+    <div className="cw-totals__item">
       <dt>{label}</dt>
-      <dd className="money">{children}</dd>
+      <dd>{children}</dd>
     </div>
   );
 }
 
-function ColumnField({ id, column, label, value, error, onChange }: {
+function ColumnField({ id, column, label, value, error, onChange, compact = false }: {
   id: string;
   column: Column;
   label: string;
   value: string;
   error: string | undefined;
   onChange: (value: string) => void;
+  compact?: boolean;
 }) {
+  // In a line, the column's header names the field and the label is for screen readers.
+  const naming = compact ? { "aria-label": label } : { label };
   if (column.allowed_values.length > 0) {
     return (
       <Select
         id={id}
-        labelText={label}
+        {...naming}
+        size={compact ? "xs" : "sm"}
+        data={[{ value: "", label: t("editor.choose") }, ...column.allowed_values.map((v) => ({ value: v, label: v }))]}
         value={value}
+        allowDeselect={false}
         disabled={column.read_only}
-        invalid={error !== undefined}
-        invalidText={error}
-        onChange={(e) => {
-          onChange(e.target.value);
+        error={error}
+        onChange={(next) => {
+          onChange(next ?? "");
         }}
-      >
-        <SelectItem value="" text={t("editor.choose")} />
-        {column.allowed_values.map((v) => (
-          <SelectItem key={v} value={v} text={v} />
-        ))}
-      </Select>
+      />
     );
   }
   return (
     <TextInput
       id={id}
-      labelText={label}
+      {...naming}
+      size={compact ? "xs" : "sm"}
       value={value}
       type={column.data_type === "date" ? "date" : "text"}
       inputMode={column.data_type === "decimal" || column.data_type === "integer" ? "decimal" : undefined}
       readOnly={column.read_only}
       maxLength={column.max_length}
-      invalid={error !== undefined}
-      invalidText={error}
-      onChange={(e) => {
-        onChange(e.target.value);
+      error={error}
+      onChange={(event) => {
+        onChange(event.currentTarget.value);
       }}
     />
   );
@@ -475,6 +511,8 @@ function ColumnField({ id, column, label, value, error, onChange }: {
 function accountLabel(a: Account | null | undefined): string {
   return a ? `${a.code} ${a.name}` : "";
 }
+
+const AMOUNT_STYLES = { input: { textAlign: "right" as const, fontVariantNumeric: "tabular-nums" } };
 
 function LineRow({ index, line, setup, accounts, account, lineColumns, errors, canRemove, onChange, onRemove }: {
   index: number;
@@ -489,143 +527,145 @@ function LineRow({ index, line, setup, accounts, account, lineColumns, errors, c
   onRemove: () => void;
 }) {
   const n = index + 1;
-  const [typed, setTyped] = useState("");
-  const needle = typed.trim().toLowerCase();
-  const matches = (needle === "" ? accounts : accounts.filter((a) => accountLabel(a).toLowerCase().includes(needle))).slice(0, MATCHES);
-  const items = account !== undefined && !matches.includes(account) ? [account, ...matches] : matches;
+  // The account chosen stays a choice even when the template's list no longer has it, so the field still shows it.
+  const choices = useMemo(() => {
+    const listed = account !== undefined && !accounts.includes(account) ? [account, ...accounts] : accounts;
+    return listed.map((a) => ({ value: a.code, label: accountLabel(a) }));
+  }, [accounts, account]);
   const err = (field: string) => errors[`lines.${index}.${field}`];
   return (
-    <TableRow>
-      <TableCell>{n}</TableCell>
-      <TableCell className="cell-account">
-        <ComboBox
+    <Table.Tr>
+      <Table.Td>
+        <Text size="sm" c="dimmed">
+          {n}
+        </Text>
+      </Table.Td>
+      <Table.Td>
+        <Select
           id={`line-${line.key}-account`}
-          titleText={<span className="cds--visually-hidden">{t("editor.account", { line: n })}</span>}
+          aria-label={t("editor.account", { line: n })}
           placeholder={t("editor.chooseAccount")}
-          size="sm"
-          items={items}
-          itemToString={accountLabel}
-          selectedItem={account ?? null}
-          shouldFilterItem={() => true}
-          onInputChange={setTyped}
-          invalid={err("account") !== undefined}
-          invalidText={err("account")}
-          onChange={({ selectedItem }) => {
-            onChange((l) => ({ ...l, account: selectedItem?.code ?? "", dimensions: {} }));
+          size="xs"
+          searchable
+          limit={MATCHES}
+          data={choices}
+          value={line.account === "" ? null : line.account}
+          nothingFoundMessage={t("editor.noAccount")}
+          error={err("account")}
+          comboboxProps={{ withinPortal: true }}
+          onChange={(code) => {
+            onChange((l) => ({ ...l, account: code ?? "", dimensions: {} }));
           }}
         />
-      </TableCell>
-      <TableCell>
+      </Table.Td>
+      <Table.Td>
         <TextInput
           id={`line-${line.key}-description`}
-          labelText={t("editor.lineDescription", { line: n })}
-          hideLabel
-          size="sm"
+          aria-label={t("editor.lineDescription", { line: n })}
+          size="xs"
           maxLength={500}
           value={line.description}
-          onChange={(e) => {
-            onChange((l) => ({ ...l, description: e.target.value }));
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            onChange((l) => ({ ...l, description: value }));
           }}
         />
-      </TableCell>
-      <TableCell className="cell-dimensions">
-        {requiredDimensions(setup, account).map((d) =>
-          d.open_values ? (
-            <TextInput
-              key={d.code}
-              id={`line-${line.key}-dim-${d.code}`}
-              labelText={t("editor.dimension", { dimension: d.name, line: n })}
-              hideLabel
-              placeholder={d.name}
-              size="sm"
-              value={line.dimensions[d.code] ?? ""}
-              invalid={err(`dimensions.${d.code}`) !== undefined}
-              invalidText={err(`dimensions.${d.code}`)}
-              onChange={(e) => {
-                onChange((l) => ({ ...l, dimensions: { ...l.dimensions, [d.code]: e.target.value } }));
-              }}
-            />
-          ) : (
-            <Select
-              key={d.code}
-              id={`line-${line.key}-dim-${d.code}`}
-              labelText={t("editor.dimension", { dimension: d.name, line: n })}
-              hideLabel
-              size="sm"
-              value={line.dimensions[d.code] ?? ""}
-              invalid={err(`dimensions.${d.code}`) !== undefined}
-              invalidText={err(`dimensions.${d.code}`)}
-              onChange={(e) => {
-                onChange((l) => ({ ...l, dimensions: { ...l.dimensions, [d.code]: e.target.value } }));
-              }}
-            >
-              <SelectItem value="" text={d.name} />
-              {d.values
-                .filter((v) => v.status === "active")
-                .map((v) => (
-                  <SelectItem key={v.code} value={v.code} text={`${v.code} ${v.name}`} />
-                ))}
-            </Select>
-          ),
-        )}
-      </TableCell>
+      </Table.Td>
+      <Table.Td>
+        <Stack gap={4}>
+          {requiredDimensions(setup, account).map((d) =>
+            d.open_values ? (
+              <TextInput
+                key={d.code}
+                id={`line-${line.key}-dim-${d.code}`}
+                aria-label={t("editor.dimension", { dimension: d.name, line: n })}
+                placeholder={d.name}
+                size="xs"
+                value={line.dimensions[d.code] ?? ""}
+                error={err(`dimensions.${d.code}`)}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  onChange((l) => ({ ...l, dimensions: { ...l.dimensions, [d.code]: value } }));
+                }}
+              />
+            ) : (
+              <Select
+                key={d.code}
+                id={`line-${line.key}-dim-${d.code}`}
+                aria-label={t("editor.dimension", { dimension: d.name, line: n })}
+                placeholder={d.name}
+                size="xs"
+                searchable
+                data={d.values.filter((v) => v.status === "active").map((v) => ({ value: v.code, label: `${v.code} ${v.name}` }))}
+                value={line.dimensions[d.code] ?? null}
+                error={err(`dimensions.${d.code}`)}
+                comboboxProps={{ withinPortal: true }}
+                onChange={(value) => {
+                  onChange((l) => ({ ...l, dimensions: { ...l.dimensions, [d.code]: value ?? "" } }));
+                }}
+              />
+            ),
+          )}
+        </Stack>
+      </Table.Td>
       {lineColumns.map((column) => (
-        <TableCell key={column.column_id}>
+        <Table.Td key={column.column_id}>
           <ColumnField
             id={`line-${line.key}-col-${column.column_id}`}
             column={column}
             label={t("editor.column", { column: column.label, line: n })}
             value={line.values[column.column_id] ?? column.default ?? ""}
             error={err(`values.${column.column_id}`)}
+            compact
             onChange={(value) => {
               onChange((l) => ({ ...l, values: { ...l.values, [column.column_id]: value } }));
             }}
           />
-        </TableCell>
+        </Table.Td>
       ))}
-      <TableCell className="cell-number">
+      <Table.Td>
         <TextInput
           id={`line-${line.key}-debit`}
-          labelText={t("editor.debit", { line: n })}
-          hideLabel
-          size="sm"
+          aria-label={t("editor.debit", { line: n })}
+          size="xs"
           inputMode="decimal"
           autoComplete="off"
+          styles={AMOUNT_STYLES}
           value={line.debit}
-          invalid={err("debit") !== undefined}
-          invalidText={err("debit")}
-          onChange={(e) => {
-            onChange((l) => ({ ...l, debit: e.target.value }));
+          error={err("debit")}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            onChange((l) => ({ ...l, debit: value }));
           }}
         />
-      </TableCell>
-      <TableCell className="cell-number">
+      </Table.Td>
+      <Table.Td>
         <TextInput
           id={`line-${line.key}-credit`}
-          labelText={t("editor.credit", { line: n })}
-          hideLabel
-          size="sm"
+          aria-label={t("editor.credit", { line: n })}
+          size="xs"
           inputMode="decimal"
           autoComplete="off"
+          styles={AMOUNT_STYLES}
           value={line.credit}
-          invalid={err("credit") !== undefined}
-          invalidText={err("credit")}
-          onChange={(e) => {
-            onChange((l) => ({ ...l, credit: e.target.value }));
+          error={err("credit")}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            onChange((l) => ({ ...l, credit: value }));
           }}
         />
-      </TableCell>
-      <TableCell>
-        <IconButton
-          kind="ghost"
-          size="sm"
-          label={t("editor.removeLine", { line: n })}
+      </Table.Td>
+      <Table.Td>
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          aria-label={t("editor.removeLine", { line: n })}
           disabled={!canRemove}
           onClick={onRemove}
         >
-          <TrashCan />
-        </IconButton>
-      </TableCell>
-    </TableRow>
+          <TrashCan size={16} />
+        </ActionIcon>
+      </Table.Td>
+    </Table.Tr>
   );
 }

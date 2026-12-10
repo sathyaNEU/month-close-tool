@@ -1,23 +1,9 @@
-// One batch (Stage 9b): its journals, what the caller may do to it now, and the caller's own drafts to add. Every
-// move answers with the batch, so the page always shows what the server holds; a batch someone changed first is a
-// 412, and the page offers to load it again.
+// One batch (Stage 9b; Closewise's design since Stage 14): its journals, what the caller may do to it now, and the
+// caller's own drafts to add. Every move answers with the batch, so the page always shows what the server holds; a
+// batch someone changed first is a 412, and the page offers to load it again.
 
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  Button,
-  InlineNotification,
-  Modal,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  TextArea,
-  Tile,
-} from "@carbon/react";
-import { useState } from "react";
+import { Anchor, Button, Group, Modal, Stack, Text, Textarea, VisuallyHidden } from "@mantine/core";
+import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 
 import type { BatchVerb } from "../../api/endpoints";
@@ -28,6 +14,7 @@ import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice, StatusTag } from "../../components/common";
 import { formatDate, formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
+import { Empty, Facts, Notice, Panel, RecordTable, type Fact, type TableColumn } from "../../ui/page";
 import { JournalAmount, journalNumber, useExponents } from "../journals/shared";
 
 const DONE: Record<BatchVerb | "add" | "remove", string> = {
@@ -65,11 +52,36 @@ function BatchView({ batch, reload }: { batch: Batch; reload: () => void }) {
     setDone(DONE[what]);
   };
   const mine = (j: JournalSummary) => j.created_by === workspace.me.user_id;
+  const level =
+    batch.status === "pending_approval" && batch.current_level !== null && batch.required_levels !== null
+      ? t("journals.level", { level: batch.current_level, levels: batch.required_levels })
+      : null;
+  const facts: Fact[] = [
+    {
+      label: t("journals.col.status"),
+      value: (
+        <Group gap="xs">
+          <StatusTag status={batch.status} />
+          {level !== null && (
+            <Text span size="sm" c="dimmed">
+              {level}
+            </Text>
+          )}
+        </Group>
+      ),
+    },
+    { label: t("batch.createdBy"), value: <PersonName id={batch.created_by} /> },
+    { label: t("batch.created"), value: formatDateTime(batch.created_at) },
+  ];
+  if (batch.submitted_at !== null) facts.push({ label: t("batch.submitted"), value: formatDateTime(batch.submitted_at) });
+  if (batch.approved_at !== null) facts.push({ label: t("batch.approved"), value: formatDateTime(batch.approved_at) });
+  if (batch.cancelled_at !== null) facts.push({ label: t("batch.cancelled"), value: formatDateTime(batch.cancelled_at) });
   return (
     <>
       <PageHeader
         title={t("batch.title", { description: batch.description })}
         subtitle={t("batch.intro", { entity: batch.entity_id, count: batch.journal_count })}
+        crumbs={[{ label: t("nav.module.journals") }, { label: t("batches.title"), to: "/batches" }]}
         actions={
           <BatchActions
             allowed={allowed}
@@ -80,25 +92,16 @@ function BatchView({ batch, reload }: { batch: Batch; reload: () => void }) {
             }}
           />
         }
-      >
-        <Breadcrumb noTrailingSlash>
-          <BreadcrumbItem>
-            <Link to="/batches">{t("batches.title")}</Link>
-          </BreadcrumbItem>
-        </Breadcrumb>
-      </PageHeader>
-      <div aria-live="polite" className="journal-actions__status">
-        {done !== null && (
-          <InlineNotification
-            kind="success"
-            title={done}
-            lowContrast
-            onClose={() => {
-              setDone(null);
-            }}
-          />
-        )}
-      </div>
+      />
+      {done !== null && (
+        <Notice
+          onClose={() => {
+            setDone(null);
+          }}
+        >
+          {done}
+        </Notice>
+      )}
       {error !== null && (
         <ProblemNotice
           error={error}
@@ -112,78 +115,52 @@ function BatchView({ batch, reload }: { batch: Batch; reload: () => void }) {
             : {})}
         />
       )}
-      <Tile className="journal-section">
-        <dl className="facts">
-          <div className="facts__row">
-            <dt>{t("journals.col.status")}</dt>
-            <dd>
-              <StatusTag status={batch.status} />
-              {batch.status === "pending_approval" && batch.current_level !== null && batch.required_levels !== null && (
-                <span className="muted"> {t("journals.level", { level: batch.current_level, levels: batch.required_levels })}</span>
-              )}
-            </dd>
-          </div>
-          <Fact label={t("batch.createdBy")}>
-            <PersonName id={batch.created_by} />
-          </Fact>
-          <Fact label={t("batch.created")}>{formatDateTime(batch.created_at)}</Fact>
-          {batch.submitted_at !== null && <Fact label={t("batch.submitted")}>{formatDateTime(batch.submitted_at)}</Fact>}
-          {batch.approved_at !== null && <Fact label={t("batch.approved")}>{formatDateTime(batch.approved_at)}</Fact>}
-          {batch.cancelled_at !== null && <Fact label={t("batch.cancelled")}>{formatDateTime(batch.cancelled_at)}</Fact>}
-        </dl>
-      </Tile>
-      <section aria-labelledby="batch-journals" className="journal-section">
-        <h2 id="batch-journals" className="section-title">
-          {t("batch.journals")}
-        </h2>
-        {batch.journals.length === 0 ? (
-          <p className="muted">{t("batch.journals.none")}</p>
-        ) : (
-          <JournalRows
-            label={t("batch.journals")}
-            journals={batch.journals}
-            action={
-              allowed.has("add")
-                ? (j) =>
-                    mine(j) && (
-                      <Button
-                        kind="ghost"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => {
-                          setDone(null);
-                          changes.remove.mutate(j.journal_id, { onSuccess: succeeded("remove") });
-                        }}
-                      >
-                        {t("batch.remove")}
-                        <span className="cds--visually-hidden"> {journalNumber(j)}</span>
-                      </Button>
-                    )
-                : undefined
-            }
+      <Stack gap="lg">
+        <Panel>
+          <Facts items={facts} />
+        </Panel>
+        <Panel title={t("batch.journals")}>
+          {batch.journals.length === 0 ? (
+            <Empty>{t("batch.journals.none")}</Empty>
+          ) : (
+            <JournalRows
+              label={t("batch.journals")}
+              journals={batch.journals}
+              action={
+                allowed.has("add")
+                  ? (j) =>
+                      mine(j) && (
+                        <Button
+                          variant="subtle"
+                          color="red"
+                          size="xs"
+                          disabled={busy}
+                          onClick={() => {
+                            setDone(null);
+                            changes.remove.mutate(j.journal_id, { onSuccess: succeeded("remove") });
+                          }}
+                        >
+                          {t("batch.remove")}
+                          <VisuallyHidden> {journalNumber(j)}</VisuallyHidden>
+                        </Button>
+                      )
+                  : undefined
+              }
+            />
+          )}
+        </Panel>
+        {allowed.has("add") && (
+          <Candidates
+            batch={batch}
+            busy={busy}
+            onAdd={(journalId) => {
+              setDone(null);
+              changes.add.mutate(journalId, { onSuccess: succeeded("add") });
+            }}
           />
         )}
-      </section>
-      {allowed.has("add") && (
-        <Candidates
-          batch={batch}
-          busy={busy}
-          onAdd={(journalId) => {
-            setDone(null);
-            changes.add.mutate(journalId, { onSuccess: succeeded("add") });
-          }}
-        />
-      )}
+      </Stack>
     </>
-  );
-}
-
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="facts__row">
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </div>
   );
 }
 
@@ -204,63 +181,66 @@ function Candidates({ batch, busy, onAdd }: { batch: Batch; busy: boolean; onAdd
   const free = drafts.data?.items ?? [];
   const next = drafts.data?.next_cursor ?? null;
   return (
-    <section aria-labelledby="batch-candidates" className="journal-section">
-      <h2 id="batch-candidates" className="section-title">
-        {t("batch.add.title")}
-      </h2>
-      <p className="muted helper-block">{t("batch.add.intro", { entity: batch.entity_id })}</p>
-      {drafts.isPending ? (
-        <Loading />
-      ) : drafts.isError ? (
-        <ProblemNotice error={drafts.error} onRetry={() => void drafts.refetch()} lowContrast />
-      ) : free.length === 0 ? (
-        <p className="empty-state">{t("batch.add.none", { entity: batch.entity_id })}</p>
-      ) : (
-        <JournalRows
-          label={t("batch.add.title")}
-          journals={free}
-          compact
-          action={(j) => (
+    <Panel title={t("batch.add.title")}>
+      <Stack gap="sm">
+        <Text size="sm" c="dimmed">
+          {t("batch.add.intro", { entity: batch.entity_id })}
+        </Text>
+        {drafts.isPending ? (
+          <Loading />
+        ) : drafts.isError ? (
+          <ProblemNotice error={drafts.error} onRetry={() => void drafts.refetch()} />
+        ) : free.length === 0 ? (
+          <Empty>{t("batch.add.none", { entity: batch.entity_id })}</Empty>
+        ) : (
+          <JournalRows
+            label={t("batch.add.title")}
+            journals={free}
+            compact
+            action={(j) => (
+              <Button
+                variant="light"
+                size="xs"
+                disabled={busy}
+                onClick={() => {
+                  onAdd(j.journal_id);
+                }}
+              >
+                {t("batch.add")}
+                <VisuallyHidden> {journalNumber(j)}</VisuallyHidden>
+              </Button>
+            )}
+          />
+        )}
+        {(cursors.length > 0 || next !== null) && (
+          <Group component="nav" aria-label={t("journals.page", { page: cursors.length + 1 })} justify="flex-end" gap="xs">
             <Button
-              kind="tertiary"
-              size="sm"
-              disabled={busy}
+              variant="subtle"
+              size="xs"
+              disabled={cursors.length === 0}
               onClick={() => {
-                onAdd(j.journal_id);
+                setCursors((list) => list.slice(0, -1));
               }}
             >
-              {t("batch.add")}
-              <span className="cds--visually-hidden"> {journalNumber(j)}</span>
+              {t("journals.previous")}
             </Button>
-          )}
-        />
-      )}
-      {(cursors.length > 0 || next !== null) && (
-        <div className="pager">
-          <Button
-            kind="ghost"
-            size="sm"
-            disabled={cursors.length === 0}
-            onClick={() => {
-              setCursors((list) => list.slice(0, -1));
-            }}
-          >
-            {t("journals.previous")}
-          </Button>
-          <span className="muted">{t("journals.page", { page: cursors.length + 1 })}</span>
-          <Button
-            kind="ghost"
-            size="sm"
-            disabled={next === null}
-            onClick={() => {
-              if (next !== null) setCursors((list) => [...list, next]);
-            }}
-          >
-            {t("journals.next")}
-          </Button>
-        </div>
-      )}
-    </section>
+            <Text size="sm" c="dimmed">
+              {t("journals.page", { page: cursors.length + 1 })}
+            </Text>
+            <Button
+              variant="subtle"
+              size="xs"
+              disabled={next === null}
+              onClick={() => {
+                if (next !== null) setCursors((list) => [...list, next]);
+              }}
+            >
+              {t("journals.next")}
+            </Button>
+          </Group>
+        )}
+      </Stack>
+    </Panel>
   );
 }
 
@@ -268,54 +248,35 @@ function Candidates({ batch, busy, onAdd }: { batch: Batch; busy: boolean; onAdd
 function JournalRows({ label, journals, action, compact = false }: {
   label: string;
   journals: JournalSummary[];
-  action?: ((j: JournalSummary) => React.ReactNode) | undefined;
+  action?: ((j: JournalSummary) => ReactNode) | undefined;
   compact?: boolean;
 }) {
   const exponent = useExponents(journals[0]?.entity_id);
-  return (
-    <div className="table-scroll" role="region" aria-label={label} tabIndex={0}>
-      <Table size="md" aria-label={label}>
-        <TableHead>
-          <TableRow>
-            <TableHeader>{t("journals.col.number")}</TableHeader>
-            <TableHeader>{t("journals.col.date")}</TableHeader>
-            <TableHeader>{t("journals.col.description")}</TableHeader>
-            {!compact && <TableHeader>{t("journals.col.status")}</TableHeader>}
-            <TableHeader className="cell-number">{t("journals.col.amount")}</TableHeader>
-            {!compact && <TableHeader>{t("journals.col.preparedBy")}</TableHeader>}
-            {action !== undefined && <TableHeader>{""}</TableHeader>}
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {journals.map((j) => (
-            <TableRow key={j.journal_id}>
-              <TableCell>
-                <Link to={`/journals/${j.journal_id}`}>{journalNumber(j)}</Link>
-              </TableCell>
-              <TableCell className="cell-date">{formatDate(j.accounting_date)}</TableCell>
-              <TableCell>
-                <span className="cell-description">{j.description}</span>
-              </TableCell>
-              {!compact && (
-                <TableCell>
-                  <StatusTag status={j.status} />
-                </TableCell>
-              )}
-              <TableCell className="cell-number">
-                <JournalAmount journal={j} exponent={exponent} />
-              </TableCell>
-              {!compact && (
-                <TableCell>
-                  <PersonName id={j.created_by} />
-                </TableCell>
-              )}
-              {action !== undefined && <TableCell>{action(j)}</TableCell>}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
-  );
+  const columns: TableColumn<JournalSummary>[] = [
+    {
+      key: "number",
+      header: t("journals.col.number"),
+      cell: (j) => (
+        <Anchor component={Link} to={`/journals/${j.journal_id}`} fw={600} size="sm">
+          {journalNumber(j)}
+        </Anchor>
+      ),
+    },
+    { key: "date", header: t("journals.col.date"), cell: (j) => formatDate(j.accounting_date) },
+    { key: "description", header: t("journals.col.description"), cell: (j) => j.description },
+  ];
+  if (!compact) columns.push({ key: "status", header: t("journals.col.status"), cell: (j) => <StatusTag status={j.status} /> });
+  columns.push({
+    key: "amount",
+    header: t("journals.col.amount"),
+    numeric: true,
+    cell: (j) => <JournalAmount journal={j} exponent={exponent} />,
+  });
+  if (!compact) {
+    columns.push({ key: "preparedBy", header: t("journals.col.preparedBy"), cell: (j) => <PersonName id={j.created_by} /> });
+  }
+  if (action !== undefined) columns.push({ key: "action", header: "", cell: action, width: 140 });
+  return <RecordTable label={label} rows={journals} columns={columns} rowKey={(j) => j.journal_id} />;
 }
 
 function BatchActions({ allowed, busy, onMove }: {
@@ -328,74 +289,138 @@ function BatchActions({ allowed, busy, onMove }: {
   const [reason, setReason] = useState("");
   return (
     <>
-      {allowed.has("submit") && (
-        <Button disabled={busy} onClick={() => { onMove("submit"); }}>
-          {t("batch.action.submit")}
+      {allowed.has("cancel") && (
+        <Button
+          variant="subtle"
+          color="gray"
+          disabled={busy}
+          onClick={() => {
+            setCancelling(true);
+          }}
+        >
+          {t("batch.action.cancel")}
         </Button>
       )}
       {allowed.has("recall") && (
-        <Button kind="secondary" disabled={busy} onClick={() => { onMove("recall"); }}>
+        <Button
+          variant="default"
+          disabled={busy}
+          onClick={() => {
+            onMove("recall");
+          }}
+        >
           {t("batch.action.recall")}
         </Button>
       )}
       {allowed.has("reject") && (
-        <Button kind="danger--tertiary" disabled={busy} onClick={() => { setRejecting(true); }}>
+        <Button
+          variant="outline"
+          color="red"
+          disabled={busy}
+          onClick={() => {
+            setRejecting(true);
+          }}
+        >
           {t("batch.action.reject")}
         </Button>
       )}
+      {allowed.has("submit") && (
+        <Button
+          disabled={busy}
+          onClick={() => {
+            onMove("submit");
+          }}
+        >
+          {t("batch.action.submit")}
+        </Button>
+      )}
       {allowed.has("approve") && (
-        <Button disabled={busy} onClick={() => { onMove("approve"); }}>
+        <Button
+          disabled={busy}
+          onClick={() => {
+            onMove("approve");
+          }}
+        >
           {t("batch.action.approve")}
         </Button>
       )}
-      {allowed.has("cancel") && (
-        <Button kind="ghost" disabled={busy} onClick={() => { setCancelling(true); }}>
-          {t("batch.action.cancel")}
-        </Button>
-      )}
       <Modal
-        open={rejecting}
-        danger
-        modalHeading={t("batch.reject.title")}
-        primaryButtonText={t("batch.action.reject")}
-        secondaryButtonText={t("journal.confirm.back")}
-        primaryButtonDisabled={reason.trim() === ""}
-        onRequestClose={() => {
+        opened={rejecting}
+        onClose={() => {
           setRejecting(false);
         }}
-        onRequestSubmit={() => {
-          setRejecting(false);
-          onMove("reject", reason.trim());
-          setReason("");
-        }}
+        title={t("batch.reject.title")}
+        closeButtonProps={{ "aria-label": t("app.close") }}
+        size="lg"
       >
-        <p className="helper-block">{t("batch.reject.detail")}</p>
-        <TextArea
-          id="batch-reject-reason"
-          labelText={t("journal.reject.reason")}
-          helperText={t("journal.reject.reasonHelp")}
-          value={reason}
-          maxLength={2000}
-          onChange={(e) => {
-            setReason(e.target.value);
-          }}
-        />
+        <Stack gap="md">
+          <Text size="sm">{t("batch.reject.detail")}</Text>
+          <Textarea
+            id="batch-reject-reason"
+            label={t("journal.reject.reason")}
+            description={t("journal.reject.reasonHelp")}
+            value={reason}
+            maxLength={2000}
+            autosize
+            minRows={3}
+            data-autofocus
+            onChange={(event) => {
+              setReason(event.currentTarget.value);
+            }}
+          />
+          <Group justify="flex-end" gap="sm">
+            <Button
+              variant="default"
+              onClick={() => {
+                setRejecting(false);
+              }}
+            >
+              {t("journal.confirm.back")}
+            </Button>
+            <Button
+              color="red"
+              disabled={reason.trim() === ""}
+              onClick={() => {
+                setRejecting(false);
+                onMove("reject", reason.trim());
+                setReason("");
+              }}
+            >
+              {t("batch.action.reject")}
+            </Button>
+          </Group>
+        </Stack>
       </Modal>
       <Modal
-        open={cancelling}
-        danger
-        modalHeading={t("batch.cancel.title")}
-        primaryButtonText={t("batch.action.cancel")}
-        secondaryButtonText={t("journal.confirm.back")}
-        onRequestClose={() => {
+        opened={cancelling}
+        onClose={() => {
           setCancelling(false);
         }}
-        onRequestSubmit={() => {
-          setCancelling(false);
-          onMove("cancel");
-        }}
+        title={t("batch.cancel.title")}
+        closeButtonProps={{ "aria-label": t("app.close") }}
       >
-        <p>{t("batch.cancel.detail")}</p>
+        <Stack gap="md">
+          <Text size="sm">{t("batch.cancel.detail")}</Text>
+          <Group justify="flex-end" gap="sm">
+            <Button
+              variant="default"
+              onClick={() => {
+                setCancelling(false);
+              }}
+            >
+              {t("journal.confirm.back")}
+            </Button>
+            <Button
+              color="red"
+              onClick={() => {
+                setCancelling(false);
+                onMove("cancel");
+              }}
+            >
+              {t("batch.action.cancel")}
+            </Button>
+          </Group>
+        </Stack>
       </Modal>
     </>
   );

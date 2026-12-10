@@ -2,7 +2,7 @@
 // cursor for the next; the pager keeps the cursors that led to the page shown, so it can go back, and starts again at
 // page one when the list's filters change.
 
-import { Button } from "@carbon/react";
+import { Button, Group, Text } from "@mantine/core";
 import { useEffect, useState } from "react";
 
 import { t } from "../i18n/i18n";
@@ -39,14 +39,23 @@ export function Pager({ pager, nextCursor, busy = false }: {
 }) {
   if (pager.page === 1 && !nextCursor) return null;
   return (
-    <nav className="pager" aria-label={t("pager.label", { page: pager.page })}>
-      <Button kind="ghost" size="sm" disabled={pager.page === 1} onClick={pager.previous}>
+    <Group
+      component="nav"
+      aria-label={t("pager.label", { page: pager.page })}
+      justify="flex-end"
+      gap="xs"
+      mt="sm"
+      className="pager"
+    >
+      <Button variant="subtle" size="xs" disabled={pager.page === 1} onClick={pager.previous}>
         {t("pager.previous")}
       </Button>
-      <span className="pager__page">{t("pager.page", { page: pager.page })}</span>
+      <Text size="sm" c="dimmed">
+        {t("pager.page", { page: pager.page })}
+      </Text>
       <Button
-        kind="ghost"
-        size="sm"
+        variant="subtle"
+        size="xs"
         disabled={!nextCursor || busy}
         onClick={() => {
           if (nextCursor) pager.next(nextCursor);
@@ -54,7 +63,7 @@ export function Pager({ pager, nextCursor, busy = false }: {
       >
         {t("pager.next")}
       </Button>
-    </nav>
+    </Group>
   );
 }
 

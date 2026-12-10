@@ -7,6 +7,8 @@ export const en = {
   "app.reference": "Reference {reference}",
   "app.retry": "Try again",
   "app.reload": "Reload",
+  "app.close": "Close",
+  "app.closeNotice": "Close notification",
 
   "nav.label": "Main navigation",
   "nav.home": "Home",
@@ -974,6 +976,7 @@ export const en = {
   "editor.dimension": "{dimension} for line {line}",
   "editor.column": "{column} for line {line}",
   "editor.chooseAccount": "Choose an account",
+  "editor.noAccount": "No account matches",
   "editor.choose": "Choose",
   "editor.totalDebits": "Total debits",
   "editor.totalCredits": "Total credits",

@@ -1,25 +1,9 @@
-// Journal imports (Stage 9b): a CSV file or an Excel workbook of journals, created together or not at all. A file with
-// problems creates nothing, and the page lists each problem where the file has it, by line and column. Every import
-// is recorded, rejected ones too, and its record has a page of its own.
+// Journal imports (Stage 9b; Closewise's design since Stage 14): a CSV file or an Excel workbook of journals, created
+// together or not at all. A file with problems creates nothing, and the page lists each problem where the file has
+// it, by line and column. Every import is recorded, rejected ones too, and its record has a page of its own.
 
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  Button,
-  FileUploaderButton,
-  InlineNotification,
-  Select,
-  SelectItem,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableHeader,
-  TableRow,
-  Tag,
-  Tile,
-} from "@carbon/react";
+import { Download } from "@carbon/icons-react";
+import { Alert, Anchor, Badge, Button, Group, Select, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 
@@ -31,9 +15,12 @@ import { useWorkingContext, useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
 import { formatDateTime } from "../../i18n/format";
 import { t, type MessageKey } from "../../i18n/i18n";
+import { Facts, FilePicker, Panel, RecordTable, type Crumb } from "../../ui/page";
 import { columnsFor, inFileOrder, MAX_BYTES, OPTIONAL, REQUIRED, sameFile, startingFile } from "./importModel";
 import { JournalTable } from "./JournalTable";
 import { journalNumber } from "./shared";
+
+const CRUMBS: Crumb[] = [{ label: t("nav.module.journals") }, { label: t("journals.title"), to: "/journals" }];
 
 interface Chosen {
   file: File;
@@ -50,9 +37,11 @@ export function ImportPage() {
   const workspace = useWorkspace();
   const periods = usePeriods();
   const { entity } = useWorkingContext(periods.data?.items ?? []);
-  if (entity === undefined) return <PageHeader title={t("imports.title")} subtitle={t("context.pickEntity")} />;
+  if (entity === undefined) {
+    return <PageHeader title={t("imports.title")} subtitle={t("context.pickEntity")} crumbs={CRUMBS} />;
+  }
   if (!workspace.can("journal.prepare", entity)) {
-    return <PageHeader title={t("imports.title")} subtitle={t("imports.notAllowed", { entity })} />;
+    return <PageHeader title={t("imports.title")} subtitle={t("imports.notAllowed", { entity })} crumbs={CRUMBS} />;
   }
   return <Importer key={entity} entity={entity} />;
 }
@@ -72,87 +61,89 @@ function Importer({ entity }: { entity: string }) {
   const rejected = rejectedImport(importing.error);
   return (
     <>
-      <PageHeader
-        title={t("imports.title")}
-        subtitle={t("imports.intro", { entity })}
-        actions={
-          <Link to="/journals" className="page-header__link">
-            {t("imports.toJournals")}
-          </Link>
-        }
-      />
-      <Tile className="import-form">
-        <div className="import-form__row">
-          <FileUploaderButton
-            labelText={t("imports.choose")}
-            buttonKind="tertiary"
-            size="md"
-            accept={[".csv", ".xlsx"]}
-            disableLabelChanges
-            disabled={importing.isPending}
-            onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-              choose(event.target.files?.[0]);
-            }}
+      <PageHeader title={t("imports.title")} subtitle={t("imports.intro", { entity })} crumbs={CRUMBS} />
+      <Stack gap="lg">
+        <Panel>
+          <Stack gap="sm">
+            <Group gap="sm">
+              <FilePicker
+                id="import-file"
+                label={t("imports.choose")}
+                accept=".csv,.xlsx"
+                disabled={importing.isPending}
+                onFile={choose}
+              />
+              <Button
+                disabled={chosen === null || importing.isPending}
+                loading={importing.isPending}
+                onClick={() => {
+                  if (chosen === null) return;
+                  importing.mutate(chosen, {
+                    onSuccess: () => {
+                      setImported((files) => [...files, chosen.file]);
+                    },
+                  });
+                }}
+              >
+                {t("imports.import")}
+              </Button>
+            </Group>
+            <Text size="sm" c="dimmed" aria-live="polite">
+              {chosen === null
+                ? t("imports.chooseHelp")
+                : t("imports.chosen", { name: chosen.file.name, size: Math.max(1, Math.ceil(chosen.file.size / 1024)) })}
+            </Text>
+            {tooBig && (
+              <Alert color="red" variant="light">
+                {t("imports.tooBig")}
+              </Alert>
+            )}
+            {again && !importing.isSuccess && (
+              <Alert color="yellow" variant="light">
+                {t("imports.again")}
+              </Alert>
+            )}
+          </Stack>
+        </Panel>
+        {importing.isSuccess && <Created entity={entity} result={importing.data} />}
+        {rejected !== undefined ? (
+          <Issues
+            title={t("imports.rejected.title")}
+            detail={t("imports.rejected.detail")}
+            issues={rejected.issues ?? []}
+            importId={rejected.import_id}
           />
-          <Button
-            disabled={chosen === null || importing.isPending}
-            onClick={() => {
-              if (chosen === null) return;
-              importing.mutate(chosen, {
-                onSuccess: () => {
-                  setImported((files) => [...files, chosen.file]);
-                },
-              });
-            }}
-          >
-            {importing.isPending ? t("imports.importing") : t("imports.import")}
-          </Button>
-        </div>
-        <p className="helper" aria-live="polite">
-          {chosen === null
-            ? t("imports.chooseHelp")
-            : t("imports.chosen", { name: chosen.file.name, size: Math.max(1, Math.ceil(chosen.file.size / 1024)) })}
-        </p>
-        {tooBig && <InlineNotification kind="error" title={t("imports.tooBig")} hideCloseButton lowContrast />}
-        {again && !importing.isSuccess && (
-          <InlineNotification kind="warning" title={t("imports.again")} hideCloseButton lowContrast />
+        ) : (
+          importing.isError && <ProblemNotice error={importing.error} />
         )}
-      </Tile>
-      {importing.isSuccess && <Created entity={entity} result={importing.data} />}
-      {rejected !== undefined ? (
-        <Issues title={t("imports.rejected.title")} detail={t("imports.rejected.detail")} issues={rejected.issues ?? []} importId={rejected.import_id} />
-      ) : (
-        importing.isError && <ProblemNotice error={importing.error} />
-      )}
-      <FileHelp entity={entity} />
+        <FileHelp entity={entity} />
+      </Stack>
     </>
   );
 }
 
 function Created({ entity, result }: { entity: string; result: JournalImport }) {
   return (
-    <section aria-labelledby="import-created" className="import-result">
-      <InlineNotification
-        kind="success"
-        title={t("imports.created.title", { count: result.journals.length })}
-        subtitle={t("imports.created.detail")}
-        hideCloseButton
-        lowContrast
-      />
-      <h2 id="import-created" className="section-title">
-        {t("imports.created.list")}
-      </h2>
-      <ul className="import-result__journals">
-        {result.journals.map((j) => (
-          <li key={j.journal_id}>
-            <Link to={`/journals/${j.journal_id}`}>{journalNumber({ entity_id: entity, number: j.number })}</Link>
-          </li>
-        ))}
-      </ul>
-      <p className="muted">
-        <Link to={`/journals/imports/${result.import_id}`}>{t("imports.record.link")}</Link>
-      </p>
-    </section>
+    <Alert color="teal" variant="light" title={t("imports.created.title", { count: result.journals.length })}>
+      <Stack gap="xs">
+        <Text size="sm">{t("imports.created.detail")}</Text>
+        <Text size="sm" fw={600} component="h2" m={0}>
+          {t("imports.created.list")}
+        </Text>
+        <Group gap="sm" component="ul" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          {result.journals.map((j) => (
+            <li key={j.journal_id}>
+              <Anchor component={Link} to={`/journals/${j.journal_id}`} size="sm" fw={600}>
+                {journalNumber({ entity_id: entity, number: j.number })}
+              </Anchor>
+            </li>
+          ))}
+        </Group>
+        <Anchor component={Link} to={`/journals/imports/${result.import_id}`} size="sm">
+          {t("imports.record.link")}
+        </Anchor>
+      </Stack>
+    </Alert>
   );
 }
 
@@ -164,42 +155,47 @@ function Issues({ title, detail, issues, importId }: {
   importId?: string | undefined;
 }) {
   const ordered = inFileOrder(issues);
+  const label = t("imports.issues", { count: ordered.length });
   return (
-    <section aria-labelledby="import-issues" className="import-result">
-      <InlineNotification kind="error" title={title} subtitle={detail} hideCloseButton lowContrast />
-      <h2 id="import-issues" className="section-title">
-        {t("imports.issues", { count: ordered.length })}
-      </h2>
-      <TableContainer>
-        <div className="table-scroll" role="region" aria-labelledby="import-issues" tabIndex={0}>
-          <Table size="sm" aria-labelledby="import-issues">
-            <TableHead>
-              <TableRow>
-                <TableHeader className="cell-number">{t("imports.col.line")}</TableHeader>
-                <TableHeader>{t("imports.col.column")}</TableHeader>
-                <TableHeader>{t("imports.col.problem")}</TableHeader>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {ordered.map((issue, i) => (
-                <TableRow key={`${issue.path}-${issue.code}-${String(i)}`}>
-                  <TableCell className="cell-number">{issue.line ?? t("imports.wholeFile")}</TableCell>
-                  <TableCell>
-                    {issue.column === null ? "" : <code className="column-name">{issue.column}</code>}
-                  </TableCell>
-                  <TableCell className="prewrap">{issue.message}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </TableContainer>
-      {importId !== undefined && (
-        <p className="muted">
-          <Link to={`/journals/imports/${importId}`}>{t("imports.record.link")}</Link>
-        </p>
-      )}
-    </section>
+    <Stack gap="sm">
+      <Alert color="red" variant="light" title={title}>
+        <Text size="sm">{detail}</Text>
+      </Alert>
+      <Panel title={label}>
+        <Stack gap="sm">
+          <RecordTable
+            label={label}
+            rows={ordered.map((issue, i) => ({ issue, key: `${issue.path}-${issue.code}-${String(i)}` }))}
+            rowKey={(row) => row.key}
+            columns={[
+              {
+                key: "line",
+                header: t("imports.col.line"),
+                numeric: true,
+                width: 80,
+                cell: ({ issue }) => issue.line ?? t("imports.wholeFile"),
+              },
+              {
+                key: "column",
+                header: t("imports.col.column"),
+                width: 200,
+                cell: ({ issue }) => (issue.column === null ? "" : <code className="column-name">{issue.column}</code>),
+              },
+              {
+                key: "problem",
+                header: t("imports.col.problem"),
+                cell: ({ issue }) => <span className="prewrap">{issue.message}</span>,
+              },
+            ]}
+          />
+          {importId !== undefined && (
+            <Anchor component={Link} to={`/journals/imports/${importId}`} size="sm">
+              {t("imports.record.link")}
+            </Anchor>
+          )}
+        </Stack>
+      </Panel>
+    </Stack>
   );
 }
 
@@ -209,69 +205,73 @@ function FileHelp({ entity }: { entity: string }) {
   const templates = setup.data?.templates.map((tv) => tv.template) ?? [];
   const [templateId, setTemplateId] = useState<string>("");
   const template = templates.find((tp) => tp.template_id === templateId) ?? templates[0];
-  const described: [string, boolean][] = [...REQUIRED.map((c) => [c, true] as [string, boolean]), ...OPTIONAL.map((c) => [c, false] as [string, boolean])];
+  const described: { column: string; required: boolean }[] = [
+    ...REQUIRED.map((column) => ({ column, required: true })),
+    ...OPTIONAL.map((column) => ({ column, required: false })),
+  ];
+  const title = t("imports.help.title");
   return (
-    <section aria-labelledby="import-help" className="import-help">
-      <h2 id="import-help" className="section-title">
-        {t("imports.help.title")}
-      </h2>
-      <p>{t("imports.help.intro")}</p>
-      <TableContainer>
-        <Table size="sm" aria-labelledby="import-help">
-          <TableHead>
-            <TableRow>
-              <TableHeader>{t("imports.help.column")}</TableHeader>
-              <TableHeader>{t("imports.help.needed")}</TableHeader>
-              <TableHeader>{t("imports.help.holds")}</TableHeader>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {described.map(([column, required]) => (
-              <TableRow key={column}>
-                <TableCell>
-                  <code className="column-name">{column}</code>
-                </TableCell>
-                <TableCell>{required ? t("imports.help.required") : t("imports.help.optional")}</TableCell>
-                <TableCell>{t(`imports.column.${column}` as MessageKey)}</TableCell>
-              </TableRow>
-            ))}
-            <TableRow>
-              <TableCell>
-                <code className="column-name">header:…, dim:…, value:…</code>
-              </TableCell>
-              <TableCell>{t("imports.help.byTemplate")}</TableCell>
-              <TableCell>{t("imports.column.prefixed")}</TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-      </TableContainer>
-      {templates.length > 0 && template !== undefined && (
-        <div className="import-help__start">
-          <Select
-            id="import-template"
-            labelText={t("imports.template")}
-            size="md"
-            value={template.template_id}
-            onChange={(e) => {
-              setTemplateId(e.target.value);
-            }}
-          >
-            {templates.map((tp) => (
-              <SelectItem key={tp.template_id} value={tp.template_id} text={tp.name} />
-            ))}
-          </Select>
-          <Button
-            kind="tertiary"
-            size="md"
-            onClick={() => {
-              download(`${entity}-${template.template_id}.csv`, startingFile(columnsFor(template, setup.data)));
-            }}
-          >
-            {t("imports.template.download")}
-          </Button>
-        </div>
-      )}
-    </section>
+    <Panel title={title}>
+      <Stack gap="md">
+        <Text size="sm">{t("imports.help.intro")}</Text>
+        <RecordTable
+          label={title}
+          rows={[...described, { column: "header:…, dim:…, value:…", required: false }]}
+          rowKey={(row) => row.column}
+          columns={[
+            {
+              key: "column",
+              header: t("imports.help.column"),
+              width: 260,
+              cell: (row) => <code className="column-name">{row.column}</code>,
+            },
+            {
+              key: "needed",
+              header: t("imports.help.needed"),
+              width: 160,
+              cell: (row) =>
+                row.column.startsWith("header:")
+                  ? t("imports.help.byTemplate")
+                  : row.required
+                    ? t("imports.help.required")
+                    : t("imports.help.optional"),
+            },
+            {
+              key: "holds",
+              header: t("imports.help.holds"),
+              cell: (row) =>
+                row.column.startsWith("header:")
+                  ? t("imports.column.prefixed")
+                  : t(`imports.column.${row.column}` as MessageKey),
+            },
+          ]}
+        />
+        {templates.length > 0 && template !== undefined && (
+          <Group gap="sm" align="flex-end">
+            <Select
+              id="import-template"
+              label={t("imports.template")}
+              w={300}
+              allowDeselect={false}
+              data={templates.map((tp) => ({ value: tp.template_id, label: tp.name }))}
+              value={template.template_id}
+              onChange={(value) => {
+                setTemplateId(value ?? "");
+              }}
+            />
+            <Button
+              variant="default"
+              leftSection={<Download size={16} />}
+              onClick={() => {
+                download(`${entity}-${template.template_id}.csv`, startingFile(columnsFor(template, setup.data)));
+              }}
+            >
+              {t("imports.template.download")}
+            </Button>
+          </Group>
+        )}
+      </Stack>
+    </Panel>
   );
 }
 
@@ -301,49 +301,29 @@ export function ImportRecordPage() {
       <PageHeader
         title={t("imports.record.title")}
         subtitle={t("imports.record.intro", { entity: r.entity_id, rows: r.row_count, journals: r.journal_count })}
-      >
-        <Breadcrumb noTrailingSlash>
-          <BreadcrumbItem>
-            <Link to="/journals">{t("journals.title")}</Link>
-          </BreadcrumbItem>
-          <BreadcrumbItem>
-            <Link to="/journals/import">{t("imports.title")}</Link>
-          </BreadcrumbItem>
-        </Breadcrumb>
-      </PageHeader>
-      <Tile className="journal-section">
-        <dl className="facts">
-          <div className="facts__row">
-            <dt>{t("imports.record.status")}</dt>
-            <dd>
-              <Tag type={created ? "green" : "red"} size="sm">
-                {created ? t("imports.status.created") : t("imports.status.rejected")}
-              </Tag>
-            </dd>
-          </div>
-          <div className="facts__row">
-            <dt>{t("imports.record.by")}</dt>
-            <dd>
-              <PersonName id={r.imported_by} />
-            </dd>
-          </div>
-          <div className="facts__row">
-            <dt>{t("imports.record.at")}</dt>
-            <dd>{formatDateTime(r.imported_at)}</dd>
-          </div>
-          <div className="facts__row">
-            <dt>{t("imports.record.sha256")}</dt>
-            <dd>
-              <code className="digest">{r.sha256}</code>
-            </dd>
-          </div>
-        </dl>
-      </Tile>
-      {created ? (
-        <ImportedJournals entity={r.entity_id} importId={r.import_id} />
-      ) : (
-        <Issues title={t("imports.rejected.title")} detail={t("imports.record.rejected")} issues={r.issues} />
-      )}
+        crumbs={[...CRUMBS, { label: t("imports.title"), to: "/journals/import" }]}
+        status={
+          <Badge color={created ? "teal" : "red"} variant="light" radius="sm" tt="none" fw={600}>
+            {created ? t("imports.status.created") : t("imports.status.rejected")}
+          </Badge>
+        }
+      />
+      <Stack gap="lg">
+        <Panel>
+          <Facts
+            items={[
+              { label: t("imports.record.by"), value: <PersonName id={r.imported_by} /> },
+              { label: t("imports.record.at"), value: formatDateTime(r.imported_at) },
+              { label: t("imports.record.sha256"), value: <code className="digest">{r.sha256}</code> },
+            ]}
+          />
+        </Panel>
+        {created ? (
+          <ImportedJournals entity={r.entity_id} importId={r.import_id} />
+        ) : (
+          <Issues title={t("imports.rejected.title")} detail={t("imports.record.rejected")} issues={r.issues} />
+        )}
+      </Stack>
     </>
   );
 }
@@ -353,15 +333,15 @@ function ImportedJournals({ entity, importId }: { entity: string; importId: stri
   if (journals.isPending) return <Loading />;
   if (journals.isError) return <ProblemNotice error={journals.error} onRetry={() => void journals.refetch()} />;
   return (
-    <section aria-labelledby="import-journals">
-      <h2 id="import-journals" className="section-title">
+    <Stack gap="sm">
+      <Text component="h2" fw={650} fz={16} m={0}>
         {t("imports.created.list")}
-      </h2>
+      </Text>
       <JournalTable
         journals={journals.data.items}
         columns={["number", "date", "description", "status", "amount"]}
         label={t("imports.created.list")}
       />
-    </section>
+    </Stack>
   );
 }

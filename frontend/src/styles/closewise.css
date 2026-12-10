@@ -77,3 +77,96 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Facts: label and value pairs on detail pages. One grid for the whole list, so the labels take the width of the
+   longest and the values the rest, in a wide page or a narrow side panel. */
+.cw-facts {
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  column-gap: 24px;
+  row-gap: 10px;
+  margin: 0;
+}
+.cw-facts__row {
+  display: contents;
+}
+.cw-facts dt {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+}
+.cw-facts dd {
+  margin: 0;
+  font-size: var(--mantine-font-size-sm);
+  overflow-wrap: break-word;
+}
+@media (max-width: 48em) {
+  .cw-facts {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .cw-facts dd {
+    margin-bottom: 8px;
+  }
+}
+
+/* Lists of cards: no bullets, the cards spaced. */
+.cw-card-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--mantine-spacing-md);
+}
+
+/* Plain tables (RecordTable): headers as quiet as the grid's. */
+.cw-table thead th {
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--mantine-color-dimmed);
+  text-transform: none;
+  white-space: nowrap;
+}
+.cw-table td {
+  font-size: var(--mantine-font-size-sm);
+}
+
+/* FilePicker: the input hidden from sight but not from the keyboard; its label shows the focus. */
+.cw-file-picker {
+  position: relative;
+  display: inline-flex;
+}
+.cw-file-picker__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.cw-file-picker:focus-within label {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+/* The editor's totals: figures in a row, each with its label above. */
+.cw-totals {
+  display: flex;
+  gap: var(--mantine-spacing-xl);
+  margin: 0;
+}
+.cw-totals__item dt {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+}
+.cw-totals__item dd {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+/* The editor's lines: inputs fill their cells. */
+.cw-lines td {
+  vertical-align: top;
+}

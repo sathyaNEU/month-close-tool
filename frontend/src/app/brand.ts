@@ -4,6 +4,8 @@
 import {
   createTheme,
   darken,
+  getPrimaryShade,
+  lighten,
   luminance,
   type CSSVariablesResolver,
   type MantineColorsTuple,
@@ -106,24 +108,48 @@ export function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** Text colour that reads on a background at WCAG AA (4.5:1, with a margin): the colour itself, or the colour
- * darkened in small steps until it does. */
+/** Text colour that reads on a background at WCAG AA (4.5:1, with a margin): the colour itself, or the colour moved
+ * in small steps until it does: darker on a light background, lighter on a dark one. */
 export function readableOn(colour: string, background: string): string {
+  const onDark = luminance(background) < 0.179; // below it, light text contrasts more than dark
   let ink = colour;
-  for (let step = 1; contrast(ink, background) < 4.6 && step <= 12; step += 1) ink = darken(colour, step * 0.05);
+  for (let step = 1; contrast(ink, background) < 4.6 && step <= 14; step += 1) {
+    ink = onDark ? lighten(colour, step * 0.06) : darken(colour, step * 0.05);
+  }
   return ink;
 }
 
-/** The colour variables Closewise sets over Mantine's, for contrast (WCAG AA) on every page:
- * - text on a light tint (badges, alerts) is shade 9 on shade 1, which falls short for some colours (Mantine's teal is
- *   4.3:1, its orange 3.6:1): each such colour's text is darkened until it reads;
+const WHITE = "#ffffff";
+export const CANVAS = { light: "#f5f7f9", dark: "#0f1418" }; // closewise.css's --cw-canvas
+
+/** The colour variables Closewise sets over Mantine's, so text meets WCAG AA wherever the theme puts it:
+ * - text on a light tint (badges, alerts): shade 9 on shade 1, which falls short for some colours (Mantine's teal is
+ *   4.3:1, its orange 3.6:1), is darkened until it reads;
+ * - white text on a filled colour (buttons, filled badges), and an outline button's text on the page, darken their
+ *   colour until they read (Mantine's red is 3.9:1; the brand's dark-scheme teal 3.0:1);
+ * - error text is red 6 on light pages, 3.3:1 on white, and red 8 on dark ones: each moves until it reads;
  * - dimmed text (subtitles, breadcrumbs, hints) is gray 6 on light pages, 3.3:1 on white, and dark 2 on dark ones,
  *   4.0:1: slate 8 (5.5:1) and dark 1 (7.7:1) instead. */
 export const cssVariables: CSSVariablesResolver = (current) => {
   const light: Record<string, string> = { "--mantine-color-dimmed": "var(--mantine-color-slate-8)" };
+  const dark: Record<string, string> = { "--mantine-color-dimmed": "var(--mantine-color-dark-1)" };
+  const shade = { light: getPrimaryShade(current, "light"), dark: getPrimaryShade(current, "dark") };
   for (const [name, shades] of Object.entries(current.colors)) {
-    const ink = readableOn(shades[9], shades[1]);
-    if (ink !== shades[9]) light[`--mantine-color-${name}-light-color`] = ink;
+    const tintInk = readableOn(shades[9], shades[1]);
+    if (tintInk !== shades[9]) light[`--mantine-color-${name}-light-color`] = tintInk;
+    for (const scheme of ["light", "dark"] as const) {
+      const target = scheme === "light" ? light : dark;
+      const base = shades[shade[scheme]];
+      const filled = readableOn(base, WHITE); // white text on it
+      if (filled !== base) {
+        target[`--mantine-color-${name}-filled`] = filled;
+        target[`--mantine-color-${name}-filled-hover`] = darken(filled, 0.1);
+      }
+    }
+    const outline = readableOn(shades[shade.light], CANVAS.light);
+    if (outline !== shades[shade.light]) light[`--mantine-color-${name}-outline`] = outline;
   }
-  return { variables: {}, light, dark: { "--mantine-color-dimmed": "var(--mantine-color-dark-1)" } };
+  light["--mantine-color-error"] = readableOn(current.colors.red[6], WHITE);
+  dark["--mantine-color-error"] = readableOn(current.colors.red[8], current.colors.dark[7]);
+  return { variables: {}, light, dark };
 };

@@ -146,8 +146,10 @@ export async function expectAccessible(page: Page): Promise<void> {
     await Promise.all(finite.map((a) => a.finished.catch(() => undefined)));
   });
   const builder = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]);
-  // With a dialog open, the page behind it is dimmed and out of reach: only the dialog is checked.
-  if ((await page.locator(".cds--modal.is-visible").count()) > 0) builder.include(".cds--modal.is-visible");
+  // With a dialog open, the page behind it is dimmed and out of reach: only the dialog is checked (Mantine's, and
+  // Carbon's on the pages not yet moved).
+  if ((await page.locator(".mantine-Modal-content").count()) > 0) builder.include(".mantine-Modal-content");
+  else if ((await page.locator(".cds--modal.is-visible").count()) > 0) builder.include(".cds--modal.is-visible");
   const results = await builder.analyze();
   const blocking = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(

@@ -1,23 +1,23 @@
-// One journal (Stage 9a): its lines, summary, approvals, history and documents, and what the caller may do to it.
+// One journal (Stage 9a; Closewise's design since Stage 14): its lines, summary, approvals, history and documents, and
+// what the caller may do to it.
 
+import { Attachment as AttachmentIcon, CheckmarkFilled } from "@carbon/icons-react";
 import {
-  Breadcrumb,
-  BreadcrumbItem,
+  Alert,
+  Anchor,
+  Blockquote,
+  Box,
   Button,
-  Column,
-  FileUploaderButton,
+  FileButton,
   Grid,
-  InlineNotification,
+  Group,
   Modal,
+  Stack,
   Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  TextArea,
-  Tile,
-} from "@carbon/react";
+  Text,
+  Textarea,
+  Timeline,
+} from "@mantine/core";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
@@ -28,10 +28,17 @@ import type { HistoryEntry, Journal, JournalAction } from "../../api/types";
 import { Loading, Money, PageHeader, PersonName, ProblemNotice, StatusTag } from "../../components/common";
 import { formatDate, formatDateTime, formatPeriod } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
+import { Empty, Facts, Notice, Panel, type Crumb, type Fact } from "../../ui/page";
 import { journalNumber } from "./shared";
 
-const ACCEPT = [".pdf", ".png", ".jpg", ".jpeg", ".csv", ".txt", ".eml", ".xls", ".xlsx", ".docx"];
+const ACCEPT = [".pdf", ".png", ".jpg", ".jpeg", ".csv", ".txt", ".eml", ".xls", ".xlsx", ".docx"].join(",");
 const MAX_BYTES = 10 * 1024 * 1024;
+
+const crumbs = (current?: string): Crumb[] => [
+  { label: t("nav.module.journals") },
+  { label: t("journals.title"), to: "/journals" },
+  ...(current === undefined ? [] : [{ label: current }]),
+];
 
 export function JournalDetail() {
   const { id = "" } = useParams();
@@ -40,9 +47,7 @@ export function JournalDetail() {
   if (journal.isError) {
     return (
       <>
-        <PageHeader title={t("journals.title")}>
-          <Crumbs />
-        </PageHeader>
+        <PageHeader title={t("journals.title")} crumbs={crumbs()} />
         <ProblemNotice error={journal.error} onRetry={() => void journal.refetch()} />
       </>
     );
@@ -50,130 +55,181 @@ export function JournalDetail() {
   return <Loaded journal={journal.data} />;
 }
 
-function Crumbs({ current }: { current?: string }) {
-  return (
-    <Breadcrumb noTrailingSlash>
-      <BreadcrumbItem>
-        <Link to="/journals">{t("journals.title")}</Link>
-      </BreadcrumbItem>
-      {current !== undefined && <BreadcrumbItem isCurrentPage>{current}</BreadcrumbItem>}
-    </Breadcrumb>
-  );
-}
+const DONE: Record<Verb | "reverse", string> = {
+  submit: t("journal.done.submit"),
+  approve: t("journal.done.approve"),
+  reject: t("journal.done.reject"),
+  recall: t("journal.done.recall"),
+  cancel: t("journal.done.cancel"),
+  reverse: t("journal.done.reverse"),
+};
 
 function Loaded({ journal }: { journal: Journal }) {
+  const navigate = useNavigate();
   const setup = useSetup(journal.entity_id);
+  const move = useMove(journal);
+  const reverse = useReverse(journal);
+  const [done, setDone] = useState<string | null>(null);
   const exponent = setup.data?.currency_exponents[journal.currency] ?? 2;
   const template = setup.data?.templates.find((tv) => tv.template.template_id === journal.template_id)?.template;
   const accounts = new Map((setup.data?.chart.accounts ?? []).map((a) => [a.code, a.name]));
-  const number = journalNumber(journal);
+  const act = (verb: Verb, why?: string) => {
+    setDone(null);
+    move.mutate(why === undefined ? { verb } : { verb, reason: why }, {
+      onSuccess: () => {
+        setDone(DONE[verb]);
+      },
+    });
+  };
+  const error = move.error ?? reverse.error;
+  const changed = isApiError(error) && error.status === 412;
   return (
     <>
       <PageHeader
         title={t("journal.title", { entity: journal.entity_id, number: journal.number })}
-        subtitle={
-          <span className="journal-subtitle">
-            <StatusTag status={journal.status} />
-            <span>{journal.description}</span>
-          </span>
+        subtitle={journal.description}
+        crumbs={crumbs(journalNumber(journal))}
+        status={<StatusTag status={journal.status} />}
+        actions={
+          <Actions
+            journal={journal}
+            busy={move.isPending || reverse.isPending}
+            onMove={act}
+            onReverse={() => {
+              setDone(null);
+              reverse.mutate(undefined, {
+                onSuccess: (created) => {
+                  void navigate(`/journals/${created.journal_id}`);
+                },
+              });
+            }}
+          />
         }
-        actions={<Actions journal={journal} />}
-      >
-        <Crumbs current={number} />
-      </PageHeader>
-      <Grid narrow className="journal-grid">
-        <Column sm={4} md={8} lg={11}>
-          <section aria-labelledby="journal-lines" className="journal-section">
-            <h2 id="journal-lines" className="section-title">
-              {t("journal.lines")}
-            </h2>
-            <div className="table-scroll" role="region" aria-labelledby="journal-lines" tabIndex={0}>
-            <Table size="sm" aria-labelledby="journal-lines">
-              <TableHead>
-                <TableRow>
-                  <TableHeader>{t("journal.line")}</TableHeader>
-                  <TableHeader>{t("journal.account")}</TableHeader>
-                  <TableHeader>{t("journal.description")}</TableHeader>
-                  <TableHeader>{t("journal.dimensions")}</TableHeader>
-                  <TableHeader className="cell-number">{t("journal.debit")}</TableHeader>
-                  <TableHeader className="cell-number">{t("journal.credit")}</TableHeader>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {journal.lines.map((line) => (
-                  <TableRow key={line.line_no}>
-                    <TableCell>{line.line_no}</TableCell>
-                    <TableCell>
-                      <span className="account-code">{line.account}</span> {accounts.get(line.account) ?? ""}
-                    </TableCell>
-                    <TableCell>{line.description}</TableCell>
-                    <TableCell>
-                      {Object.entries({ ...line.dimensions, ...line.values })
-                        .map(([k, v]) => `${k}: ${v}`)
-                        .join(", ")}
-                    </TableCell>
-                    <TableCell className="cell-number">
-                      {line.side === "DR" && <Money minor={line.amount_minor} currency={journal.currency} exponent={exponent} bare />}
-                    </TableCell>
-                    <TableCell className="cell-number">
-                      {line.side === "CR" && <Money minor={line.amount_minor} currency={journal.currency} exponent={exponent} bare />}
-                    </TableCell>
-                  </TableRow>
-                ))}
-                <TableRow className="totals-row">
-                  <TableCell colSpan={4}>
-                    {t("journal.totals")} ({journal.currency})
-                  </TableCell>
-                  <TableCell className="cell-number">
-                    <Money minor={journal.total_debit_minor} currency={journal.currency} exponent={exponent} bare />
-                  </TableCell>
-                  <TableCell className="cell-number">
-                    <Money minor={journal.total_credit_minor} currency={journal.currency} exponent={exponent} bare />
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            </Table>
-            </div>
-          </section>
-          <Attachments journal={journal} />
-        </Column>
-        <Column sm={4} md={8} lg={5}>
-          <Tile className="journal-section">
-            <h2 className="section-title">{t("journal.summary")}</h2>
-            <dl className="facts">
-              <Fact label={t("journal.entity")}>{journal.entity_id}</Fact>
-              <Fact label={t("journal.period")}>{formatPeriod(journal.period)}</Fact>
-              <Fact label={t("journal.date")}>{formatDate(journal.accounting_date)}</Fact>
-              <Fact label={t("journal.template")}>{template?.name ?? journal.template_id}</Fact>
-              <Fact label={t("journal.currency")}>{journal.currency}</Fact>
-              <Fact label={t("journal.source")}>
-                <Source journal={journal} />
-              </Fact>
-              {journal.batch_id !== null && (
-                <Fact label={t("journal.batch")}>
-                  <Link to={`/batches/${journal.batch_id}`}>{t("journal.batch.link")}</Link>
-                </Fact>
-              )}
-              <Fact label={t("journal.preparedBy")}>
-                <PersonName id={journal.created_by} />
-              </Fact>
-              {journal.submitted_at !== null && (
-                <Fact label={t("journal.submittedAt")}>{formatDateTime(journal.submitted_at)}</Fact>
-              )}
-              {journal.approved_at !== null && (
-                <Fact label={t("journal.approvedAt")}>{formatDateTime(journal.approved_at)}</Fact>
-              )}
-              {journal.required_levels !== null && <Fact label={t("journal.levels")}>{journal.required_levels}</Fact>}
-              {journal.risk_score !== null && <Fact label={t("journal.risk")}>{journal.risk_score}</Fact>}
-              {journal.auto_reverse && <Fact label={t("journal.autoReverse")}>✓</Fact>}
-            </dl>
-          </Tile>
-          <Approvals journal={journal} />
-          <History journalId={journal.journal_id} />
-        </Column>
+      />
+      {done !== null && (
+        <Notice
+          onClose={() => {
+            setDone(null);
+          }}
+        >
+          {done}
+        </Notice>
+      )}
+      {error !== null && (
+        <ProblemNotice
+          error={error}
+          {...(changed
+            ? {
+                onRetry: () => {
+                  move.reset();
+                  reverse.reset();
+                  window.location.reload();
+                },
+              }
+            : {})}
+        />
+      )}
+      <Grid gap="lg">
+        <Grid.Col span={{ base: 12, lg: 8 }}>
+          <Stack gap="lg">
+            <Panel title={t("journal.lines")}>
+              <Lines journal={journal} accounts={accounts} exponent={exponent} />
+            </Panel>
+            <Attachments journal={journal} />
+          </Stack>
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, lg: 4 }}>
+          <Stack gap="lg">
+            <Panel title={t("journal.summary")}>
+              <Facts items={summary(journal, template?.name)} />
+            </Panel>
+            <Approvals journal={journal} />
+            <History journalId={journal.journal_id} />
+          </Stack>
+        </Grid.Col>
       </Grid>
     </>
   );
+}
+
+function Lines({ journal, accounts, exponent }: { journal: Journal; accounts: Map<string, string>; exponent: number }) {
+  const label = t("journal.lines");
+  const amount = (minor: bigint) => <Money minor={minor} currency={journal.currency} exponent={exponent} bare />;
+  const numeric = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" } as const;
+  return (
+    <Box className="table-scroll" role="region" aria-label={label} tabIndex={0}>
+      <Table aria-label={label} verticalSpacing="sm" highlightOnHover className="cw-table">
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th w={56}>{t("journal.line")}</Table.Th>
+            <Table.Th>{t("journal.account")}</Table.Th>
+            <Table.Th>{t("journal.description")}</Table.Th>
+            <Table.Th>{t("journal.dimensions")}</Table.Th>
+            <Table.Th style={numeric}>{t("journal.debit")}</Table.Th>
+            <Table.Th style={numeric}>{t("journal.credit")}</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {journal.lines.map((line) => (
+            <Table.Tr key={line.line_no}>
+              <Table.Td>{line.line_no}</Table.Td>
+              <Table.Td>
+                <Text span size="sm" ff="monospace" fw={600}>
+                  {line.account}
+                </Text>{" "}
+                {accounts.get(line.account) ?? ""}
+              </Table.Td>
+              <Table.Td>{line.description}</Table.Td>
+              <Table.Td>
+                {Object.entries({ ...line.dimensions, ...line.values })
+                  .map(([k, v]) => `${k}: ${v}`)
+                  .join(", ")}
+              </Table.Td>
+              <Table.Td style={numeric}>{line.side === "DR" && amount(line.amount_minor)}</Table.Td>
+              <Table.Td style={numeric}>{line.side === "CR" && amount(line.amount_minor)}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+        <Table.Tfoot>
+          <Table.Tr fw={650}>
+            <Table.Td colSpan={4}>
+              {t("journal.totals")} ({journal.currency})
+            </Table.Td>
+            <Table.Td style={numeric}>{amount(journal.total_debit_minor)}</Table.Td>
+            <Table.Td style={numeric}>{amount(journal.total_credit_minor)}</Table.Td>
+          </Table.Tr>
+        </Table.Tfoot>
+      </Table>
+    </Box>
+  );
+}
+
+function summary(journal: Journal, templateName: string | undefined): Fact[] {
+  const facts: Fact[] = [
+    { label: t("journal.entity"), value: journal.entity_id },
+    { label: t("journal.period"), value: formatPeriod(journal.period) },
+    { label: t("journal.date"), value: formatDate(journal.accounting_date) },
+    { label: t("journal.template"), value: templateName ?? journal.template_id },
+    { label: t("journal.currency"), value: journal.currency },
+    { label: t("journal.source"), value: <Source journal={journal} /> },
+  ];
+  if (journal.batch_id !== null) {
+    facts.push({
+      label: t("journal.batch"),
+      value: (
+        <Anchor component={Link} to={`/batches/${journal.batch_id}`} size="sm">
+          {t("journal.batch.link")}
+        </Anchor>
+      ),
+    });
+  }
+  facts.push({ label: t("journal.preparedBy"), value: <PersonName id={journal.created_by} /> });
+  if (journal.submitted_at !== null) facts.push({ label: t("journal.submittedAt"), value: formatDateTime(journal.submitted_at) });
+  if (journal.approved_at !== null) facts.push({ label: t("journal.approvedAt"), value: formatDateTime(journal.approved_at) });
+  if (journal.required_levels !== null) facts.push({ label: t("journal.levels"), value: journal.required_levels });
+  if (journal.risk_score !== null) facts.push({ label: t("journal.risk"), value: journal.risk_score });
+  if (journal.auto_reverse) facts.push({ label: t("journal.autoReverse"), value: "✓" });
+  return facts;
 }
 
 /** Where a journal came from, with the way to what made it. */
@@ -186,13 +242,22 @@ function Source({ journal }: { journal: Journal }) {
           {journal.import_id !== null && (
             <>
               {" · "}
-              <Link to={`/journals/imports/${journal.import_id}`}>{t("journal.source.importLink")}</Link>
+              <Anchor component={Link} to={`/journals/imports/${journal.import_id}`} size="sm">
+                {t("journal.source.importLink")}
+              </Anchor>
             </>
           )}
         </>
       );
     case "recurring":
-      return <>{t("journal.source.recurring", { id: journal.recurring_id ?? "", period: formatPeriod(journal.recurring_period ?? journal.period) })}</>;
+      return (
+        <>
+          {t("journal.source.recurring", {
+            id: journal.recurring_id ?? "",
+            period: formatPeriod(journal.recurring_period ?? journal.period),
+          })}
+        </>
+      );
     case "reversal":
       return (
         <>
@@ -200,7 +265,9 @@ function Source({ journal }: { journal: Journal }) {
           {journal.reverses_journal_id !== null && (
             <>
               {" · "}
-              <Link to={`/journals/${journal.reverses_journal_id}`}>{t("journal.source.reversedLink")}</Link>
+              <Anchor component={Link} to={`/journals/${journal.reverses_journal_id}`} size="sm">
+                {t("journal.source.reversedLink")}
+              </Anchor>
             </>
           )}
         </>
@@ -210,39 +277,40 @@ function Source({ journal }: { journal: Journal }) {
   }
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="facts__row">
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </div>
-  );
-}
-
 function Approvals({ journal }: { journal: Journal }) {
   return (
-    <Tile className="journal-section">
-      <h2 className="section-title">{t("journal.approvals")}</h2>
+    <Panel title={t("journal.approvals")}>
       {journal.approvals.length === 0 ? (
-        <p className="muted">{t("journal.approvals.none")}</p>
+        <Empty>{t("journal.approvals.none")}</Empty>
       ) : (
-        <ol className="plain-list">
+        <Stack gap="xs" component="ol" style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {journal.approvals.map((a) => (
-            <li key={a.level}>
-              <strong>{t("journal.approval.level", { level: a.level })}</strong>: <PersonName id={a.approver} />
-              {a.on_behalf_of !== null && (
-                <>
+            <Group key={a.level} component="li" gap={8} wrap="nowrap" align="flex-start">
+              <Box c="teal.7" pt={2}>
+                <CheckmarkFilled size={16} aria-hidden />
+              </Box>
+              <Text size="sm">
+                <Text span fw={600} size="sm">
+                  {t("journal.approval.level", { level: a.level })}
+                </Text>
+                : <PersonName id={a.approver} />
+                {a.on_behalf_of !== null && (
+                  <>
+                    {" "}
+                    ({t("journal.approval.onBehalfOf", { name: "" })}
+                    <PersonName id={a.on_behalf_of} />)
+                  </>
+                )}
+                <Text span size="sm" c="dimmed">
                   {" "}
-                  ({t("journal.approval.onBehalfOf", { name: "" })}
-                  <PersonName id={a.on_behalf_of} />)
-                </>
-              )}
-              <span className="muted"> · {formatDateTime(a.approved_at)}</span>
-            </li>
+                  · {formatDateTime(a.approved_at)}
+                </Text>
+              </Text>
+            </Group>
           ))}
-        </ol>
+        </Stack>
       )}
-    </Tile>
+    </Panel>
   );
 }
 
@@ -267,24 +335,28 @@ function historyText(entry: HistoryEntry): string {
 function History({ journalId }: { journalId: string }) {
   const history = useHistory(journalId);
   return (
-    <Tile className="journal-section">
-      <h2 className="section-title">{t("journal.history")}</h2>
+    <Panel title={t("journal.history")}>
       {history.isPending ? (
         <Loading />
       ) : history.isError ? (
-        <ProblemNotice error={history.error} lowContrast />
+        <ProblemNotice error={history.error} />
       ) : (
-        <ol className="timeline">
+        <Timeline active={history.data.items.length} bulletSize={14} lineWidth={2} color="teal">
           {history.data.items.map((entry) => (
-            <li key={entry.history_id}>
-              <span className="timeline__what">{historyText(entry)}</span> <PersonName id={entry.actor} />
-              <span className="muted"> · {formatDateTime(entry.at)}</span>
-              {entry.reason !== null && <blockquote className="timeline__reason">{entry.reason}</blockquote>}
-            </li>
+            <Timeline.Item key={entry.history_id} title={<Text span size="sm" fw={600}>{historyText(entry)}</Text>}>
+              <Text size="sm" c="dimmed">
+                <PersonName id={entry.actor} /> · {formatDateTime(entry.at)}
+              </Text>
+              {entry.reason !== null && (
+                <Blockquote color="gray" p="xs" mt={6} fz="sm" radius="sm">
+                  {entry.reason}
+                </Blockquote>
+              )}
+            </Timeline.Item>
           ))}
-        </ol>
+        </Timeline>
       )}
-    </Tile>
+    </Panel>
   );
 }
 
@@ -308,51 +380,14 @@ function Attachments({ journal }: { journal: Journal }) {
   const [tooBig, setTooBig] = useState(false);
   const live = (attachments.data?.items ?? []).filter((a) => a.removed_at === null);
   return (
-    <section aria-labelledby="journal-attachments" className="journal-section">
-      <h2 id="journal-attachments" className="section-title">
-        {t("journal.attachments")}
-      </h2>
-      {attachments.isPending ? (
-        <Loading />
-      ) : attachments.isError ? (
-        <ProblemNotice error={attachments.error} lowContrast />
-      ) : live.length === 0 ? (
-        <p className="muted">{t("journal.attachments.none")}</p>
-      ) : (
-        <ul className="plain-list">
-          {live.map((a) => (
-            <li key={a.attachment_id}>
-              <a href={attachmentUrl(journal.journal_id, a.attachment_id)} download={a.file_name}>
-                {a.file_name}
-              </a>
-              <span className="muted"> · {Math.ceil(a.size_bytes / 1024)} KB · </span>
-              <PersonName id={a.uploaded_by} />
-              {canAttach && (
-                <Button
-                  kind="ghost"
-                  size="sm"
-                  onClick={() => {
-                    remove.mutate(a.attachment_id);
-                  }}
-                >
-                  {t("journal.attachments.remove")}
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {canAttach && (
-        <div className="attach">
-          <FileUploaderButton
-            labelText={t("journal.attachments.add")}
-            buttonKind="tertiary"
-            size="sm"
+    <Panel
+      title={t("journal.attachments")}
+      action={
+        canAttach && (
+          <FileButton
             accept={ACCEPT}
-            disableLabelChanges
-            onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-              const file = event.target.files?.[0];
-              if (file === undefined) return;
+            onChange={(file) => {
+              if (file === null) return;
               setTooBig(file.size > MAX_BYTES);
               if (file.size > MAX_BYTES) return;
               void readBase64(file).then((content) => {
@@ -363,174 +398,231 @@ function Attachments({ journal }: { journal: Journal }) {
                 });
               });
             }}
-          />
-          <p className="helper">{t("journal.attachments.addHelp")}</p>
-          {tooBig && <InlineNotification kind="error" title={t("journal.attachments.addHelp")} hideCloseButton lowContrast />}
-          {attach.isError && <ProblemNotice error={attach.error} lowContrast />}
-          {remove.isError && <ProblemNotice error={remove.error} lowContrast />}
-        </div>
-      )}
-    </section>
+          >
+            {(props) => (
+              <Button {...props} variant="light" size="xs" leftSection={<AttachmentIcon size={14} />} loading={attach.isPending}>
+                {t("journal.attachments.add")}
+              </Button>
+            )}
+          </FileButton>
+        )
+      }
+    >
+      <Stack gap="sm">
+        {attachments.isPending ? (
+          <Loading />
+        ) : attachments.isError ? (
+          <ProblemNotice error={attachments.error} />
+        ) : live.length === 0 ? (
+          <Empty>{t("journal.attachments.none")}</Empty>
+        ) : (
+          <Stack gap={6} component="ul" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {live.map((a) => (
+              <Group key={a.attachment_id} component="li" gap="xs" wrap="nowrap">
+                <Anchor href={attachmentUrl(journal.journal_id, a.attachment_id)} download={a.file_name} size="sm" fw={600}>
+                  {a.file_name}
+                </Anchor>
+                <Text size="sm" c="dimmed">
+                  · {Math.ceil(a.size_bytes / 1024)} KB ·
+                </Text>
+                <Text size="sm">
+                  <PersonName id={a.uploaded_by} />
+                </Text>
+                {canAttach && (
+                  <Button
+                    variant="subtle"
+                    color="red"
+                    size="compact-xs"
+                    ml="auto"
+                    onClick={() => {
+                      remove.mutate(a.attachment_id);
+                    }}
+                  >
+                    {t("journal.attachments.remove")}
+                  </Button>
+                )}
+              </Group>
+            ))}
+          </Stack>
+        )}
+        {canAttach && (
+          <Text size="xs" c="dimmed">
+            {t("journal.attachments.addHelp")}
+          </Text>
+        )}
+        {tooBig && (
+          <Alert color="red" variant="light">
+            {t("journal.attachments.addHelp")}
+          </Alert>
+        )}
+        {attach.isError && <ProblemNotice error={attach.error} />}
+        {remove.isError && <ProblemNotice error={remove.error} />}
+      </Stack>
+    </Panel>
   );
 }
 
-const DONE: Record<Verb | "reverse", string> = {
-  submit: t("journal.done.submit"),
-  approve: t("journal.done.approve"),
-  reject: t("journal.done.reject"),
-  recall: t("journal.done.recall"),
-  cancel: t("journal.done.cancel"),
-  reverse: t("journal.done.reverse"),
-};
-
-function Actions({ journal }: { journal: Journal }) {
+function Actions({ journal, busy, onMove, onReverse }: {
+  journal: Journal;
+  busy: boolean;
+  onMove: (verb: Verb, reason?: string) => void;
+  onReverse: () => void;
+}) {
   const navigate = useNavigate();
-  const move = useMove(journal);
-  const reverse = useReverse(journal);
   const [rejecting, setRejecting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState("");
-  const [done, setDone] = useState<string | null>(null);
   const allowed = new Set<JournalAction>(journal.allowed_actions);
-  const busy = move.isPending || reverse.isPending;
-  const act = (verb: Verb, why?: string) => {
-    setDone(null);
-    move.mutate(why === undefined ? { verb } : { verb, reason: why }, {
-      onSuccess: () => {
-        setDone(DONE[verb]);
-      },
-    });
-  };
-  const error = move.error ?? reverse.error;
-  const changed = isApiError(error) && error.status === 412;
   return (
-    <div className="journal-actions">
-      <div className="journal-actions__buttons">
-        {allowed.has("edit") && (
-          <Button
-            kind="secondary"
-            disabled={busy}
-            onClick={() => {
-              void navigate(`/journals/${journal.journal_id}/edit`);
-            }}
-          >
-            {t("journal.action.edit")}
-          </Button>
-        )}
-        {allowed.has("submit") && (
-          <Button disabled={busy} onClick={() => { act("submit"); }}>
-            {t("journal.action.submit")}
-          </Button>
-        )}
-        {allowed.has("recall") && (
-          <Button kind="secondary" disabled={busy} onClick={() => { act("recall"); }}>
-            {t("journal.action.recall")}
-          </Button>
-        )}
-        {allowed.has("reject") && (
-          <Button
-            kind="danger--tertiary"
-            disabled={busy}
-            onClick={() => {
-              setRejecting(true);
-            }}
-          >
-            {t("journal.action.reject")}
-          </Button>
-        )}
-        {allowed.has("approve") && (
-          <Button disabled={busy} onClick={() => { act("approve"); }}>
-            {t("journal.action.approve")}
-          </Button>
-        )}
-        {allowed.has("reverse") && (
-          <Button
-            kind="tertiary"
-            disabled={busy}
-            onClick={() => {
-              setDone(null);
-              reverse.mutate(undefined, {
-                onSuccess: (created) => {
-                  void navigate(`/journals/${created.journal_id}`);
-                },
-              });
-            }}
-          >
-            {t("journal.action.reverse")}
-          </Button>
-        )}
-        {allowed.has("cancel") && (
-          <Button
-            kind="ghost"
-            disabled={busy}
-            onClick={() => {
-              setCancelling(true);
-            }}
-          >
-            {t("journal.action.cancel")}
-          </Button>
-        )}
-      </div>
-      <div aria-live="polite" className="journal-actions__status">
-        {done !== null && <InlineNotification kind="success" title={done} lowContrast onClose={() => { setDone(null); }} />}
-      </div>
-      {error !== null && (
-        <ProblemNotice
-          error={error}
-          {...(changed
-            ? {
-                onRetry: () => {
-                  move.reset();
-                  reverse.reset();
-                  window.location.reload();
-                },
-              }
-            : {})}
-        />
+    <>
+      {allowed.has("cancel") && (
+        <Button
+          variant="subtle"
+          color="gray"
+          disabled={busy}
+          onClick={() => {
+            setCancelling(true);
+          }}
+        >
+          {t("journal.action.cancel")}
+        </Button>
+      )}
+      {allowed.has("reverse") && (
+        <Button variant="default" disabled={busy} onClick={onReverse}>
+          {t("journal.action.reverse")}
+        </Button>
+      )}
+      {allowed.has("edit") && (
+        <Button
+          variant="default"
+          disabled={busy}
+          onClick={() => {
+            void navigate(`/journals/${journal.journal_id}/edit`);
+          }}
+        >
+          {t("journal.action.edit")}
+        </Button>
+      )}
+      {allowed.has("recall") && (
+        <Button
+          variant="default"
+          disabled={busy}
+          onClick={() => {
+            onMove("recall");
+          }}
+        >
+          {t("journal.action.recall")}
+        </Button>
+      )}
+      {allowed.has("reject") && (
+        <Button
+          variant="outline"
+          color="red"
+          disabled={busy}
+          onClick={() => {
+            setRejecting(true);
+          }}
+        >
+          {t("journal.action.reject")}
+        </Button>
+      )}
+      {allowed.has("submit") && (
+        <Button
+          disabled={busy}
+          onClick={() => {
+            onMove("submit");
+          }}
+        >
+          {t("journal.action.submit")}
+        </Button>
+      )}
+      {allowed.has("approve") && (
+        <Button
+          disabled={busy}
+          onClick={() => {
+            onMove("approve");
+          }}
+        >
+          {t("journal.action.approve")}
+        </Button>
       )}
       <Modal
-        open={rejecting}
-        danger
-        modalHeading={t("journal.reject.title", { entity: journal.entity_id, number: journal.number })}
-        primaryButtonText={t("journal.action.reject")}
-        secondaryButtonText={t("journal.confirm.back")}
-        primaryButtonDisabled={reason.trim() === ""}
-        onRequestClose={() => {
+        opened={rejecting}
+        onClose={() => {
           setRejecting(false);
         }}
-        onRequestSubmit={() => {
-          setRejecting(false);
-          act("reject", reason.trim());
-          setReason("");
-        }}
+        title={t("journal.reject.title", { entity: journal.entity_id, number: journal.number })}
+        closeButtonProps={{ "aria-label": t("app.close") }}
+        size="lg"
       >
-        <TextArea
-          id="reject-reason"
-          labelText={t("journal.reject.reason")}
-          helperText={t("journal.reject.reasonHelp")}
-          value={reason}
-          maxLength={2000}
-          onChange={(e) => {
-            setReason(e.target.value);
-          }}
-        />
+        <Stack gap="md">
+          <Textarea
+            id="reject-reason"
+            label={t("journal.reject.reason")}
+            description={t("journal.reject.reasonHelp")}
+            value={reason}
+            maxLength={2000}
+            autosize
+            minRows={3}
+            data-autofocus
+            onChange={(event) => {
+              setReason(event.currentTarget.value);
+            }}
+          />
+          <Group justify="flex-end" gap="sm">
+            <Button
+              variant="default"
+              onClick={() => {
+                setRejecting(false);
+              }}
+            >
+              {t("journal.confirm.back")}
+            </Button>
+            <Button
+              color="red"
+              disabled={reason.trim() === ""}
+              onClick={() => {
+                setRejecting(false);
+                onMove("reject", reason.trim());
+                setReason("");
+              }}
+            >
+              {t("journal.action.reject")}
+            </Button>
+          </Group>
+        </Stack>
       </Modal>
       <Modal
-        open={cancelling}
-        danger
-        modalHeading={t("journal.cancel.title", { entity: journal.entity_id, number: journal.number })}
-        primaryButtonText={t("journal.action.cancel")}
-        secondaryButtonText={t("journal.confirm.back")}
-        onRequestClose={() => {
+        opened={cancelling}
+        onClose={() => {
           setCancelling(false);
         }}
-        onRequestSubmit={() => {
-          setCancelling(false);
-          act("cancel");
-        }}
+        title={t("journal.cancel.title", { entity: journal.entity_id, number: journal.number })}
+        closeButtonProps={{ "aria-label": t("app.close") }}
       >
-        <p>{t("journal.cancel.detail")}</p>
+        <Stack gap="md">
+          <Text size="sm">{t("journal.cancel.detail")}</Text>
+          <Group justify="flex-end" gap="sm">
+            <Button
+              variant="default"
+              onClick={() => {
+                setCancelling(false);
+              }}
+            >
+              {t("journal.confirm.back")}
+            </Button>
+            <Button
+              color="red"
+              onClick={() => {
+                setCancelling(false);
+                onMove("cancel");
+              }}
+            >
+              {t("journal.action.cancel")}
+            </Button>
+          </Group>
+        </Stack>
       </Modal>
-    </div>
+    </>
   );
 }

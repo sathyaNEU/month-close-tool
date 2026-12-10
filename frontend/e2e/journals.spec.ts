@@ -14,7 +14,7 @@ test("@smoke a preparer writes a journal in the editor, saves it and submits it"
   await signIn(page, "alice");
   await page.goto("/journals/new");
   await expect(page.getByRole("heading", { level: 1, name: "New journal" })).toBeVisible();
-  await page.getByLabel("Template").selectOption({ label: "Standard journal" });
+  await choose(page.getByRole("combobox", { name: "Template" }), "Standard journal");
   await page.getByLabel("Accounting date").fill("2026-12-15");
   await page.getByLabel("Description", { exact: true }).fill(description);
   await chooseAccount(page, 1, "6050");
@@ -37,7 +37,7 @@ test("@smoke a preparer writes a journal in the editor, saves it and submits it"
 test("the editor says what to fix, and the server's refusal shows on the page", async ({ page }) => {
   await signIn(page, "alice");
   await page.goto("/journals/new");
-  await page.getByLabel("Template").selectOption({ label: "Standard journal" });
+  await choose(page.getByRole("combobox", { name: "Template" }), "Standard journal");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByText("At least 10 characters", { exact: true })).toBeVisible();
   await expect(page.getByText("A journal needs at least two lines")).toBeVisible();
