@@ -602,6 +602,7 @@ class ReconMatchingRead(_Described):
     other_currencies: dict[str, int]
     latest_run_id: str
     latest_run_at: str
+    oldest_open_on: str | None = None  # Stage 17a: the oldest item still unmatched, in any currency
 
 
 class Reconciliation(_Described):
@@ -624,7 +625,9 @@ class Reconciliation(_Described):
     supporting_source: Literal["entered", "stored_value", "seller_payables", "psp_balance", "match_set"]
     currency: str
     tolerance_minor: int
-    auto_rule: Literal["zero_balance", "no_activity", "within_tolerance_of_last"] | None
+    tolerance_bps: int  # Stage 17a: of the GL balance; the larger of the two is allowed
+    auto_rule: Literal["zero_balance", "no_activity", "within_tolerance_of_last", "matched"] | None
+    stale_after_days: int | None  # the matched rule's: how old an item still open may be
     instructions: str
     status: ReconStatus
     gl_minor: int | None
@@ -648,6 +651,8 @@ class Reconciliation(_Described):
     items_minor: int
     item_count: int
     unexplained_minor: int | None
+    allowance_minor: int  # Stage 17a: the difference allowed now, the larger of the amount and the percentage
+    allowance_from: Literal["amount", "percentage"]
     within_tolerance: bool | None
     current: bool | None
     allowed_actions: list[ReconAction]

@@ -201,6 +201,12 @@ export const en = {
   "recs.rule.zero_balance": "Certified automatically at a zero balance",
   "recs.rule.no_activity": "Certified automatically without activity",
   "recs.rule.within_tolerance_of_last": "Certified automatically near the last certified balance",
+  "recs.rule.matched": "Certified automatically by its matching",
+  "recs.matchingEvidence": "What the matching showed",
+  "recs.matchedEvidence":
+    "The match set's latest run settled after the period ended, and the oldest item still open was {days} days old (the limit is {limit}).",
+  "recs.matchedNothingOpen": "The match set's latest run settled after the period ended, with nothing still open (the limit is {limit} days).",
+  "recs.toleranceBoth": "{amount}, or {percent} of the GL balance if more: {allowance} now",
   "recs.autoCertified": "Certified by",
   "recs.lastCertified": "Last certified",
   "recs.profile": "How it is reconciled",

@@ -58,7 +58,8 @@
               "enum": [
                 "zero_balance",
                 "no_activity",
-                "within_tolerance_of_last"
+                "within_tolerance_of_last",
+                "matched"
               ],
               "type": "string"
             },
@@ -135,6 +136,20 @@
           "title": "Risk",
           "type": "string"
         },
+        "stale_after_days": {
+          "anyOf": [
+            {
+              "maximum": 3650,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stale After Days"
+        },
         "supporting": {
           "default": "entered",
           "enum": [
@@ -146,6 +161,13 @@
           ],
           "title": "Supporting",
           "type": "string"
+        },
+        "tolerance_bps": {
+          "default": 0,
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Tolerance Bps",
+          "type": "integer"
         },
         "tolerance_minor": {
           "additionalProperties": {

@@ -323,11 +323,35 @@ function Balances({ rec, exponent }: { rec: ReconciliationDetail; exponent: numb
       {block(
         t("recs.unexplained"),
         rec.unexplained_minor,
-        t(`recs.difference.${state}`, { tolerance: formatMoney(rec.tolerance_minor, rec.currency, exponent) }),
+        t(`recs.difference.${state}`, { tolerance: formatMoney(rec.allowance_minor, rec.currency, exponent) }),
         tone,
       )}
     </SimpleGrid>
   );
+}
+
+/** Stage 17a: the amount, and the percentage of the GL balance where there is one, with the allowance now. */
+export function toleranceWords(
+  rec: Pick<ReconciliationDetail, "tolerance_minor" | "tolerance_bps" | "allowance_minor" | "currency">,
+  exponent: number,
+): string {
+  const amount = formatMoney(rec.tolerance_minor, rec.currency, exponent);
+  if (rec.tolerance_bps === 0) return amount;
+  return t("recs.toleranceBoth", {
+    amount,
+    percent: `${String(rec.tolerance_bps / 100)}%`,
+    allowance: formatMoney(rec.allowance_minor, rec.currency, exponent),
+  });
+}
+
+/** Stage 17a: what the matched rule found when it certified: the run, and the oldest item still open. */
+export function matchingEvidenceWords(evidence: Record<string, unknown>): string | null {
+  const limit = evidence.stale_after_days;
+  if (typeof limit !== "number") return null;
+  const oldest = evidence.oldest_open_days;
+  return typeof oldest === "number"
+    ? t("recs.matchedEvidence", { days: oldest, limit })
+    : t("recs.matchedNothingOpen", { limit });
 }
 
 function Profile({ rec, exponent }: { rec: ReconciliationDetail; exponent: number }) {
@@ -342,7 +366,7 @@ function Profile({ rec, exponent }: { rec: ReconciliationDetail; exponent: numbe
       ? []
       : [{ label: t("recs.matchSet"), value: <MatchSetName support={rec.matching_support} /> }]),
     { label: t("recs.frequency"), value: t(`recs.frequency.${rec.frequency}`) },
-    { label: t("recs.tolerance"), value: <Money minor={rec.tolerance_minor} currency={rec.currency} exponent={exponent} /> },
+    { label: t("recs.tolerance"), value: toleranceWords(rec, exponent) },
     { label: t("recs.version"), value: `${rec.profiles_id} v${String(rec.profiles_version)}` },
   );
   if (rec.previous !== null) {
@@ -360,6 +384,8 @@ function Profile({ rec, exponent }: { rec: ReconciliationDetail; exponent: numbe
   }
   if (rec.auto_evidence !== null && rec.auto_rule !== null) {
     facts.push({ label: t("recs.autoCertified"), value: t(`recs.rule.${rec.auto_rule}`) });
+    const matched = matchingEvidenceWords(rec.auto_evidence);
+    if (rec.auto_rule === "matched" && matched !== null) facts.push({ label: t("recs.matchingEvidence"), value: matched });
   }
   return (
     <Panel title={t("recs.profile")}>

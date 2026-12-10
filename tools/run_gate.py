@@ -6057,6 +6057,67 @@ def _gate_16e3() -> Gate:
 GATES["16e3"] = _gate_16e3()
 
 
+def _adr_17a(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0045-reconciliation-thresholds-and-matching.md"
+    content = adr.read_text(encoding="utf-8") if adr.exists() else ""
+    status = next((line for line in content.splitlines() if line.startswith("Status: proposed with Stage ")), "")
+    recorded = "17a" in status and "### The percentage tolerance and the matched rule (17a)" in content
+    return recorded, f"ADR-0045 {'records' if recorded else 'does not record'} 17a's decisions"
+
+
+_17A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The allowance is the larger of a reconciliation's amount and its percentage of the GL balance, rounded down "
+        "to a minor unit; the matched rule is only for a profile supported by a match set, never for high risk, "
+        "and its limit only with it; it needs a run after the period's end and no stale item still open",
+        lambda _: _combine(
+            _tests("unit", "test_reconciliation::test_the_allowance_is_the_larger_of_the_amount_and_the_percentage"),
+            _tests("unit", "test_reconciliation::test_the_matched_rule_is_for_a_reconciliation_supported_by_a"),
+            _tests("unit", "test_reconciliation::test_the_matched_rule_needs_a_run_after_the_period_and_no_stale"),
+        ),
+    ),
+    (
+        "A reconciliation shows its allowance and which of the two gives it; preparing is refused past it, naming "
+        "the percentage; the matching certifies a reconciliation it explains, with the run and the oldest open "
+        "item's age as evidence; it refuses a run before the period's end or a stale item, saying why; a reopened "
+        "reconciliation's rule is off",
+        lambda _: _combine(
+            _tests("app", "test_reconciliation_allowance::test_the_allowance_is_the_larger_of_the_amount_and_the"),
+            _tests("app", "test_reconciliation_allowance::test_the_matching_certifies_a_reconciliation_it_explains"),
+            _tests("app", "test_reconciliation_allowance::test_the_matching_rule_refuses_a_stale_item_or_a_run"),
+            _tests("app", "test_reconciliation_allowance::test_a_person_who_sends_it_back_turns_the_rule_off"),
+        ),
+    ),
+    (
+        "Every earlier reconciliation test still passes with the allowance in place of the amount; migration 0034 "
+        "goes down and up again; the page says the tolerance and the matching's evidence in words",
+        lambda r: _combine(
+            _tests("app", "test_reconciliations::", at_least=10),
+            _tests("app", "test_reconciliations_matching::", at_least=3),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+            _vitest_file(r, "src/pages/close/allowance.test.ts"),
+        ),
+    ),
+    ("ADR-0045 records 17a's decisions", _adr_17a),
+]
+
+
+def _gate_17a() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (16e-3): {name}", check)
+        for name, check in GATES["16e3"].criteria
+    ]
+    return Gate(
+        number="17a",
+        title="Stage 17a: a reconciliation's percentage tolerance, and certification by its matching",
+        steps=_12a_steps("17a"),
+        criteria=[*_17A_CRITERIA, *regression],
+    )
+
+
+GATES["17a"] = _gate_17a()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

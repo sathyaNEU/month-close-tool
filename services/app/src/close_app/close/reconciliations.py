@@ -56,8 +56,10 @@ from close_app.journals import periods, store
 from close_app.ledger.balances import balances
 from close_contracts.config.reconciliation import (
     AGE_BUCKETS,
+    STALE_AFTER_DAYS,
     age_bucket,
     age_days,
+    allowance,
     auto_certifies,
     unexplained,
     within,
@@ -72,7 +74,7 @@ FIELDS: Final = (
     "instructions", "status", "gl_minor", "activity_minor", "gl_lines", "gl_read_at", "supporting_minor",
     "supporting_note", "supporting_run_id", "prepared_by", "prepared_at", "reviewed_by", "reviewed_at", "approved_by",
     "approved_at", "certified_at", "auto_evidence", "generated_by", "generated_at", "row_version", "matching_support",
-    "matching_read",
+    "matching_read", "tolerance_bps", "stale_after_days",
 )  # fmt: skip
 ITEM_FIELDS: Final = (
     "item_id", "kind", "description", "reference", "amount_minor", "arose_on", "expected_clear_on", "journal_id",
@@ -98,8 +100,9 @@ _GENERATED: Final = text(
 _INSERT: Final = text(
     "INSERT INTO reconciliations (entity_id, period, profile_id, profiles_id, profiles_version, name, account, risk, "
     "frequency, preparer, reviewer, approver, supporting_source, currency, tolerance_minor, auto_rule, instructions, "
-    "status, generated_by, matching_support) VALUES (:e, :p, :r, :pid, :pv, :name, :account, :risk, :freq, :prep, "
-    ":rev, :appr, :src, :cur, :tol, :auto, :ins, 'open', :by, CAST(:ms AS jsonb)) "
+    "status, generated_by, matching_support, tolerance_bps, stale_after_days) VALUES (:e, :p, :r, :pid, :pv, :name, "
+    ":account, :risk, :freq, :prep, :rev, :appr, :src, :cur, :tol, :auto, :ins, 'open', :by, CAST(:ms AS jsonb), :bps, "
+    ":stale) "
     "ON CONFLICT (entity_id, period, profile_id) DO NOTHING RETURNING profile_id"
 )
 _PREVIOUS: Final = text(  # the latest earlier certified reconciliation of the profile
@@ -278,6 +281,12 @@ def moment(tx: Connection, entity_id: str, period: str) -> Moment:
     return Moment(status in store.TAKES_MANUAL, changed)
 
 
+def allowed(row: RowMapping) -> tuple[int, str]:
+    """The difference the reconciliation allows now (Stage 17a): the larger of its amount and its percentage of the
+    GL balance as last read; and which of the two it is."""
+    return allowance(row["gl_minor"], row["tolerance_minor"], row["tolerance_bps"])
+
+
 def as_json(
     row: RowMapping, *, items_minor: int, item_count: int, p: Principal | None = None, at: Moment | None = None
 ) -> dict[str, Any]:
@@ -285,11 +294,14 @@ def as_json(
     gl, supporting = row["gl_minor"], row["supporting_minor"]
     left = None if gl is None or supporting is None else unexplained(gl, supporting, [items_minor])
     read = row["gl_read_at"]
+    allows, allowed_from = allowed(row)
     out |= {
         "items_minor": items_minor,
         "item_count": item_count,
         "unexplained_minor": left,
-        "within_tolerance": None if left is None else within(left, row["tolerance_minor"]),
+        "allowance_minor": allows,
+        "allowance_from": allowed_from,
+        "within_tolerance": None if left is None else within(left, allows),
         "current": None if read is None or at is None else gate.read_current(read, at.ledger_changed),
     }
     if p is not None and at is not None:
@@ -311,7 +323,7 @@ def allowed_actions(p: Principal, row: RowMapping, left: int | None, at: Moment)
         out.append("refresh")
         if status == "open":
             out.append("edit")
-            if current and left is not None and within(left, row["tolerance_minor"]):
+            if current and left is not None and within(left, allowed(row)[0]):
                 out.append("prepare")
     if reviews and status == "prepared" and row["reviewer"] == me:
         out += [*(["review"] if current and row["prepared_by"] != me else []), "send_back"]
@@ -567,6 +579,8 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
                 "src": profile.supporting,
                 "cur": entity.functional_currency,
                 "tol": profile.tolerance(entity.functional_currency),
+                "bps": profile.tolerance_bps,  # Stage 17a
+                "stale": profile.stale_after(),
                 "auto": profile.auto_certify,
                 "ins": profile.instructions,
                 "by": p.user_id,
@@ -781,6 +795,7 @@ def _matched(tx: Connection, row: RowMapping, read: GlRead, detail: dict[str, An
         "other_currencies": others,
         "latest_run_id": str(latest["run_id"]),
         "latest_run_at": latest["settled_at"].isoformat(),
+        "oldest_open_on": None if found.oldest_open is None else found.oldest_open.isoformat(),  # Stage 17a
     }
     left_out = f"; {sum(others.values())} in other currencies left out" if others else ""
     note = f"match set {support['match_set_id']}, side {support['side']}: {n_open + n_cleared} items open at {end}"
@@ -788,6 +803,25 @@ def _matched(tx: Connection, row: RowMapping, read: GlRead, detail: dict[str, An
     tx.execute(_MATCHED, _key(row) | {"s": value, "n": note, "m": json.dumps(record)})
     detail |= {"supporting_minor": value, "matching_version": found.version, "matching_items": n_open + n_cleared}
     return row["supporting_minor"] is not None and value != row["supporting_minor"]
+
+
+def matching_evidence(row: RowMapping) -> dict[str, Any] | None:
+    """What the matched rule checks (Stage 17a), from the reconciliation's last read of its match set: the latest run,
+    whether it settled after the period's end, and the age then of the oldest item still open."""
+    read = row["matching_read"]
+    if not read or row["auto_rule"] != "matched":
+        return None
+    _, end = periods.bounds(row["period"])
+    oldest = read.get("oldest_open_on")
+    return {
+        "run_id": read.get("latest_run_id"),
+        "run_settled_at": read.get("latest_run_at"),
+        "after_period_end": datetime.fromisoformat(str(read["latest_run_at"])).date() > end,
+        "open_items": read.get("open_items"),
+        "oldest_open_on": oldest,
+        "oldest_open_days": None if oldest is None else age_days(date.fromisoformat(str(oldest)), end),
+        "stale_after_days": row["stale_after_days"] or STALE_AFTER_DAYS,
+    }
 
 
 def _try_rule(tx: Connection, row: RowMapping) -> tuple[bool, dict[str, Any]]:
@@ -803,21 +837,26 @@ def _try_rule(tx: Connection, row: RowMapping) -> tuple[bool, dict[str, Any]]:
     if supporting is None:
         return False, {"rule": rule, "reason": "no supporting balance is entered and no earlier one is certified"}
     left = unexplained(row["gl_minor"], supporting, [total])
+    allows, allowed_from = allowed(row)
     ok, evidence = auto_certifies(
         rule,
         gl_minor=row["gl_minor"],
         supporting_minor=supporting,
         unexplained_minor=left,
-        tolerance_minor=row["tolerance_minor"],
+        tolerance_minor=allows,
         activity_minor=row["activity_minor"],
         lines=row["gl_lines"],
         previous=None if previous is None else {"gl_minor": int(previous["gl_minor"])},
+        matching=matching_evidence(row),
     )
     evidence |= {
         "supporting_from": source,
         "items_minor": total,
         "unexplained_minor": left,
         "tolerance_minor": row["tolerance_minor"],
+        "tolerance_bps": row["tolerance_bps"],
+        "allowance_minor": allows,
+        "allowance_from": allowed_from,
         "previous_period": None if previous is None else previous["period"],
         "read_at": row["gl_read_at"].isoformat(),
     }
@@ -996,12 +1035,11 @@ def prepare(
     _current(tx, row)
     total, _ = _items_total(tx, row)
     left = unexplained(row["gl_minor"], row["supporting_minor"], [total])
-    if not within(left, row["tolerance_minor"]):
+    allows, allowed_from = allowed(row)
+    if not within(left, allows):
         currency = row["currency"]
-        why = (
-            f"{for_people(left, currency)} is unexplained; the tolerance is "
-            f"{for_people(row['tolerance_minor'], currency)}"
-        )
+        of = "" if allowed_from == "amount" else f" ({row['tolerance_bps'] / 100:g}% of the GL balance)"
+        why = f"{for_people(left, currency)} is unexplained; the tolerance is {for_people(allows, currency)}{of}"
         raise _conflict("The difference isn't explained", why)
     tx.execute(_PREPARED, _key(row) | {"by": p.user_id})
     new = _reload(tx, row)

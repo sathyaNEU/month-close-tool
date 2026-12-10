@@ -8,6 +8,8 @@ were open at the period's end, in the reconciliation's entity, read through the 
 - **One moment:** the still-open items and those cleared since are read by currency at the version of
   ``match.items`` the first read pins, and the reconciliation's list of them is read again at that version, a page at
   a time, so what the list shows is what the balance counted.
+- **The oldest still open** (Stage 17a): the transaction date of the oldest item still unmatched, in any currency, at
+  the same version: what the matched auto-certification rule checks against the profile's ``stale_after_days``.
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ class MatchingRead:
     version: int | None
     open: Mapping[str, tuple[int, int]] = field(default_factory=dict)
     cleared: Mapping[str, tuple[int, int]] = field(default_factory=dict)
+    oldest_open: date | None = None  # Stage 17a: the oldest item still unmatched, in any currency
 
     def counted(self, currency: str) -> tuple[int, int, int, int]:
         """The items still open and their total, and those cleared since and theirs, in ``currency``."""
@@ -95,13 +98,26 @@ def _by_currency(
     return found, page.version
 
 
+def _oldest(ctx: AppContext, p: Principal, entity_id: str, wanted: tuple[Filter, ...], version: int) -> date | None:
+    order = (Sort("transaction_date"), Sort("match_set_id"), Sort("item_id"))  # ends with the unique key
+    spec = QuerySpec(MATCH_ITEMS.key, ("transaction_date", "match_set_id", "item_id"), wanted, order, limit=1)
+    page = run_query(ctx, spec, p, [entity_id], version=version)
+    if not page.rows:
+        return None
+    found = page.rows[0]["transaction_date"]
+    return found if isinstance(found, date) else date.fromisoformat(str(found))
+
+
 def read(ctx: AppContext, p: Principal, entity_id: str, period_end: date, support: Mapping[str, Any]) -> MatchingRead:
-    """The side's items open at the period's end, by currency, at one version of ``match.items``."""
-    still_open, version = _by_currency(ctx, p, entity_id, filters(support, period_end, "open"), None)
+    """The side's items open at the period's end, by currency, at one version of ``match.items``, and the oldest still
+    unmatched."""
+    still = filters(support, period_end, "open")
+    still_open, version = _by_currency(ctx, p, entity_id, still, None)
     if version is None:  # no matching run has written the table yet
         return MatchingRead(None)
     cleared, _ = _by_currency(ctx, p, entity_id, filters(support, period_end, "cleared"), version)
-    return MatchingRead(version, still_open, cleared)
+    oldest = _oldest(ctx, p, entity_id, still, version) if any(n for n, _ in still_open.values()) else None
+    return MatchingRead(version, still_open, cleared, oldest)
 
 
 def items(

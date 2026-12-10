@@ -20,7 +20,9 @@
           "profile_id": "cash_operating",
           "reviewer": "1004",
           "risk": "high",
+          "stale_after_days": null,
           "supporting": "entered",
+          "tolerance_bps": 0,
           "tolerance_minor": {}
         },
         {
@@ -38,7 +40,9 @@
           "profile_id": "psp_clearing",
           "reviewer": "1004",
           "risk": "high",
+          "stale_after_days": null,
           "supporting": "psp_balance",
+          "tolerance_bps": 0,
           "tolerance_minor": {}
         },
         {
@@ -56,7 +60,9 @@
           "profile_id": "stored_value",
           "reviewer": "1004",
           "risk": "medium",
+          "stale_after_days": null,
           "supporting": "stored_value",
+          "tolerance_bps": 0,
           "tolerance_minor": {
             "USD": 100
           }
@@ -76,7 +82,9 @@
           "profile_id": "seller_payables",
           "reviewer": "1004",
           "risk": "medium",
+          "stale_after_days": null,
           "supporting": "seller_payables",
+          "tolerance_bps": 0,
           "tolerance_minor": {
             "USD": 100
           }
@@ -96,7 +104,9 @@
           "profile_id": "suspense",
           "reviewer": "1004",
           "risk": "low",
+          "stale_after_days": null,
           "supporting": "entered",
+          "tolerance_bps": 0,
           "tolerance_minor": {}
         },
         {
@@ -114,7 +124,9 @@
           "profile_id": "chargeback_reserve",
           "reviewer": "1004",
           "risk": "low",
+          "stale_after_days": null,
           "supporting": "entered",
+          "tolerance_bps": 0,
           "tolerance_minor": {
             "USD": 10000
           }

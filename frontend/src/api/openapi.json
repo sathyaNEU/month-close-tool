@@ -5040,6 +5040,18 @@
             ],
             "title": "Activity Minor"
           },
+          "allowance_from": {
+            "enum": [
+              "amount",
+              "percentage"
+            ],
+            "title": "Allowance From",
+            "type": "string"
+          },
+          "allowance_minor": {
+            "title": "Allowance Minor",
+            "type": "integer"
+          },
           "allowed_actions": {
             "items": {
               "enum": [
@@ -5107,7 +5119,8 @@
                 "enum": [
                   "zero_balance",
                   "no_activity",
-                  "within_tolerance_of_last"
+                  "within_tolerance_of_last",
+                  "matched"
                 ],
                 "type": "string"
               },
@@ -5317,6 +5330,17 @@
             "title": "Row Version",
             "type": "integer"
           },
+          "stale_after_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale After Days"
+          },
           "status": {
             "enum": [
               "open",
@@ -5371,6 +5395,10 @@
             "title": "Supporting Source",
             "type": "string"
           },
+          "tolerance_bps": {
+            "title": "Tolerance Bps",
+            "type": "integer"
+          },
           "tolerance_minor": {
             "title": "Tolerance Minor",
             "type": "integer"
@@ -5414,7 +5442,9 @@
           "supporting_source",
           "currency",
           "tolerance_minor",
+          "tolerance_bps",
           "auto_rule",
+          "stale_after_days",
           "instructions",
           "status",
           "gl_minor",
@@ -5438,6 +5468,8 @@
           "items_minor",
           "item_count",
           "unexplained_minor",
+          "allowance_minor",
+          "allowance_from",
           "within_tolerance",
           "current",
           "allowed_actions",
@@ -12655,6 +12687,17 @@
             "title": "Latest Run Id",
             "type": "string"
           },
+          "oldest_open_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Open On"
+          },
           "open_items": {
             "title": "Open Items",
             "type": "integer"
@@ -12790,6 +12833,18 @@
             ],
             "title": "Activity Minor"
           },
+          "allowance_from": {
+            "enum": [
+              "amount",
+              "percentage"
+            ],
+            "title": "Allowance From",
+            "type": "string"
+          },
+          "allowance_minor": {
+            "title": "Allowance Minor",
+            "type": "integer"
+          },
           "allowed_actions": {
             "items": {
               "enum": [
@@ -12857,7 +12912,8 @@
                 "enum": [
                   "zero_balance",
                   "no_activity",
-                  "within_tolerance_of_last"
+                  "within_tolerance_of_last",
+                  "matched"
                 ],
                 "type": "string"
               },
@@ -13063,6 +13119,17 @@
             "title": "Row Version",
             "type": "integer"
           },
+          "stale_after_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale After Days"
+          },
           "status": {
             "enum": [
               "open",
@@ -13117,6 +13184,10 @@
             "title": "Supporting Source",
             "type": "string"
           },
+          "tolerance_bps": {
+            "title": "Tolerance Bps",
+            "type": "integer"
+          },
           "tolerance_minor": {
             "title": "Tolerance Minor",
             "type": "integer"
@@ -13160,7 +13231,9 @@
           "supporting_source",
           "currency",
           "tolerance_minor",
+          "tolerance_bps",
           "auto_rule",
+          "stale_after_days",
           "instructions",
           "status",
           "gl_minor",
@@ -13184,6 +13257,8 @@
           "items_minor",
           "item_count",
           "unexplained_minor",
+          "allowance_minor",
+          "allowance_from",
           "within_tolerance",
           "current",
           "allowed_actions"
@@ -13237,6 +13312,18 @@
             },
             "title": "Ages",
             "type": "object"
+          },
+          "allowance_from": {
+            "enum": [
+              "amount",
+              "percentage"
+            ],
+            "title": "Allowance From",
+            "type": "string"
+          },
+          "allowance_minor": {
+            "title": "Allowance Minor",
+            "type": "integer"
           },
           "allowed_actions": {
             "items": {
@@ -13305,7 +13392,8 @@
                 "enum": [
                   "zero_balance",
                   "no_activity",
-                  "within_tolerance_of_last"
+                  "within_tolerance_of_last",
+                  "matched"
                 ],
                 "type": "string"
               },
@@ -13539,6 +13627,17 @@
             "title": "Row Version",
             "type": "integer"
           },
+          "stale_after_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale After Days"
+          },
           "status": {
             "enum": [
               "open",
@@ -13593,6 +13692,10 @@
             "title": "Supporting Source",
             "type": "string"
           },
+          "tolerance_bps": {
+            "title": "Tolerance Bps",
+            "type": "integer"
+          },
           "tolerance_minor": {
             "title": "Tolerance Minor",
             "type": "integer"
@@ -13636,7 +13739,9 @@
           "supporting_source",
           "currency",
           "tolerance_minor",
+          "tolerance_bps",
           "auto_rule",
+          "stale_after_days",
           "instructions",
           "status",
           "gl_minor",
@@ -13660,6 +13765,8 @@
           "items_minor",
           "item_count",
           "unexplained_minor",
+          "allowance_minor",
+          "allowance_from",
           "within_tolerance",
           "current",
           "allowed_actions",
@@ -13718,6 +13825,18 @@
               }
             ],
             "title": "Activity Minor"
+          },
+          "allowance_from": {
+            "enum": [
+              "amount",
+              "percentage"
+            ],
+            "title": "Allowance From",
+            "type": "string"
+          },
+          "allowance_minor": {
+            "title": "Allowance Minor",
+            "type": "integer"
           },
           "allowed_actions": {
             "items": {
@@ -13786,7 +13905,8 @@
                 "enum": [
                   "zero_balance",
                   "no_activity",
-                  "within_tolerance_of_last"
+                  "within_tolerance_of_last",
+                  "matched"
                 ],
                 "type": "string"
               },
@@ -14003,6 +14123,17 @@
             "title": "Row Version",
             "type": "integer"
           },
+          "stale_after_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale After Days"
+          },
           "status": {
             "enum": [
               "open",
@@ -14057,6 +14188,10 @@
             "title": "Supporting Source",
             "type": "string"
           },
+          "tolerance_bps": {
+            "title": "Tolerance Bps",
+            "type": "integer"
+          },
           "tolerance_minor": {
             "title": "Tolerance Minor",
             "type": "integer"
@@ -14100,7 +14235,9 @@
           "supporting_source",
           "currency",
           "tolerance_minor",
+          "tolerance_bps",
           "auto_rule",
+          "stale_after_days",
           "instructions",
           "status",
           "gl_minor",
@@ -14124,6 +14261,8 @@
           "items_minor",
           "item_count",
           "unexplained_minor",
+          "allowance_minor",
+          "allowance_from",
           "within_tolerance",
           "current",
           "allowed_actions",

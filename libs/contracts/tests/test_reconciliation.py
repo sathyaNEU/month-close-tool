@@ -14,6 +14,7 @@ from close_contracts.config.reconciliation import (
     ReconProfiles,
     age_bucket,
     age_days,
+    allowance,
     auto_certifies,
     unexplained,
     within,
@@ -133,3 +134,54 @@ def test_each_auto_certification_rule() -> None:
         "within_tolerance_of_last", gl_minor=706, supporting_minor=706, tolerance_minor=5, previous=previous
     )
     assert not certify("zero_balance", unexplained_minor=1)  # an unexplained difference certifies nothing
+
+
+def test_the_allowance_is_the_larger_of_the_amount_and_the_percentage() -> None:
+    """Stage 17a: a percentage of the GL balance's absolute value, rounded down to a minor unit, beside the amount."""
+    assert allowance(1_000_000, 500, 100) == (10_000, "percentage")  # 1%
+    assert allowance(-1_000_000, 500, 100) == (10_000, "percentage")  # of the absolute value
+    assert allowance(10_000, 500, 100) == (500, "amount")  # 1% is 100
+    assert allowance(999_999, 0, 1) == (99, "percentage")  # 0.01% of 999,999 is 99.9999: rounded down
+    assert allowance(50_000, 500, 100) == (500, "amount")  # a tie is the amount's
+    assert allowance(None, 500, 10_000) == (500, "amount")  # no GL balance read yet
+    assert allowance(7, 0, 0) == (0, "amount")
+    assert profile(tolerance_bps=10_000).tolerance_bps == 10_000
+    with pytest.raises(ValidationError):
+        profile(tolerance_bps=10_001)
+
+
+def test_the_matched_rule_is_for_a_reconciliation_supported_by_a_match_set() -> None:
+    support = {"match_set_id": "t3_stripe_bank_bai2_us01", "side": "a"}
+    found = profile(supporting="match_set", matching=support, auto_certify="matched")
+    assert (found.stale_after_days, found.stale_after()) == (None, 30)
+    assert (
+        profile(supporting="match_set", matching=support, auto_certify="matched", stale_after_days=5).stale_after() == 5
+    )
+    assert profile(auto_certify="zero_balance").stale_after() is None
+    for fields, message in (
+        ({"auto_certify": "matched"}, "supported by a match set"),
+        ({"supporting": "match_set", "matching": support, "stale_after_days": 5}, "matched rule's"),
+        ({"auto_certify": "zero_balance", "stale_after_days": 5}, "matched rule's"),
+        ({"risk": "high", "approver": "1005", "supporting": "match_set", "matching": support,
+          "auto_certify": "matched"}, "never certified automatically"),
+    ):  # fmt: skip
+        with pytest.raises(ValidationError, match=message):
+            profile(**fields)
+
+
+def test_the_matched_rule_needs_a_run_after_the_period_and_no_stale_item() -> None:
+    base: dict[str, Any] = {"gl_minor": 3_050, "supporting_minor": 3_050, "unexplained_minor": 0, "tolerance_minor": 0,
+                            "activity_minor": 3_050, "lines": 4, "previous": None}  # fmt: skip
+    read = {"run_id": "r1", "after_period_end": True, "oldest_open_days": 25, "stale_after_days": 30}
+    assert auto_certifies("matched", **base, matching=read)[0]
+    assert auto_certifies("matched", **base, matching=read | {"oldest_open_days": None})[0]  # nothing still open
+    for matching, reason in (
+        (None, "hasn't been read"),
+        (read | {"after_period_end": False}, "before the period ended"),
+        (read | {"stale_after_days": 20}, "25 days old"),
+    ):
+        ok, evidence = auto_certifies("matched", **base, matching=matching)
+        assert not ok
+        assert reason in evidence["reason"]
+    ok, evidence = auto_certifies("matched", **base | {"unexplained_minor": 1}, matching=read)
+    assert (ok, evidence["reason"]) == (False, "the difference isn't explained")

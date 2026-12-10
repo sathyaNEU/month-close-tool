@@ -1,5 +1,20 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, late night: Stage 17 planned, 17a built)
+
+- **Stage 17 planned** ([stage-17-plan.md](stage-17-plan.md), approved automatically): Account Reconciliations in four parts.
+  - 17a: a percentage tolerance, and certification by the matching.
+  - 17b: bank, prepaid and accrual templates with schedules.
+  - 17c: action plans, checklists and statements.
+  - 17d: account groups, daily and quantity reconciliations, and the profiles builder.
+- **17a built** ([stage-17a-summary.md](stage-17a-summary.md), [ADR-0045](../adr/0045-reconciliation-thresholds-and-matching.md)).
+  - A tolerance may be a percentage of the balance as well as an amount; the larger allowance wins.
+  - The `matched` rule certifies a reconciliation supported by a match set when the matching explains it.
+  - Migration 0034, gate 17a.
+- **Running now:** the shared gates run of 15e-2 to 16e-1 at 21affa2.
+- **Next:** that run's reports; a shared run of 16e2, 16e3 and 17a; 17b, planned in detail first.
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, late night: 16e-3 built, so 16e and Stage 16 are complete)
 
 - **16e-3 built** ([stage-16e3-summary.md](stage-16e3-summary.md), [ADR-0044](../adr/0044-journaling-builders.md)): automated journal definitions built on screen.
