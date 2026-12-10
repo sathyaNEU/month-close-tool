@@ -5959,6 +5959,56 @@ def _gate_16e1() -> Gate:
 GATES["16e1"] = _gate_16e1()
 
 
+def _adr_16e2(_: dict[str, StepResult]) -> tuple[bool, str]:
+    recorded = _adr_44_records("16e-2", "### The event type and account mapping builders (16e-2)")
+    return recorded, f"ADR-0044 {'records' if recorded else 'does not record'} 16e-2's decisions"
+
+
+_16E2_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The event type and account mapping builders lay out a sample and write it back unchanged; a new event type "
+        "starts with a source and says what the contract would refuse; a name taken out of its fields leaves every "
+        "mapping; a mapping's keys and rows stay in step, its filter finds rows, its rows come from a CSV file, a "
+        "file with swapped columns is refused, and an account that isn't in the chart is told as it is typed",
+        lambda r: _combine(
+            _vitest(r, at_least=149),
+            _vitest_file(r, "src/pages/journaling/builders.test.ts"),
+            _vitest_file(r, "src/pages/journaling/builders.render.test.tsx"),
+        ),
+    ),
+    (
+        "On the stack, in the browser with axe: an account mapping built on screen with its rows from a CSV file and "
+        "an account told as it is typed, and an event type built with a source, a lookup and its mapping, each saved "
+        "as a draft as its JSON shows",
+        lambda _: _browser_tests(
+            "@smoke an account mapping built on screen, its rows from a CSV file",
+            "an event type built on screen, with a source, a lookup and its mapping",
+        ),
+    ),
+    (
+        "A mapping naming an account the chart lacks is refused when it is saved, wherever its rows came from",
+        lambda _: _tests("app", "test_journaling_catalog::test_a_mapping_naming_an_account_the_chart_lacks_is_refused"),
+    ),
+    ("ADR-0044 records 16e-2's decisions", _adr_16e2),
+]
+
+
+def _gate_16e2() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (16e-1): {name}", check)
+        for name, check in GATES["16e1"].criteria
+    ]
+    return Gate(
+        number="16e2",
+        title="Stage 16e-2: the event type and account mapping builders",
+        steps=_12a_steps("16e2"),
+        criteria=[*_16E2_CRITERIA, *regression],
+    )
+
+
+GATES["16e2"] = _gate_16e2()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

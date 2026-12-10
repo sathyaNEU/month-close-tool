@@ -1,5 +1,15 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, late night: 16e-2 built)
+
+- **16e-2 built** ([stage-16e2-summary.md](stage-16e2-summary.md), [ADR-0044](../adr/0044-journaling-builders.md)): event types and account mappings built on screen.
+  - An event type's fields, sources, lookups, mapping and identities, with the catalog's tables and columns offered.
+  - A mapping's keys and default account, and its rows in a paged grid with a filter: imported from CSV, downloaded as CSV, with an account outside the chart pointed out as it is typed.
+  - T89, gate 16e2, a browser test with axe.
+- **Running now:** the shared gates run of 15e-2 to 16e-1 at 21affa2 (see below).
+- **Next:** 16e-3, the definition builder, the period in words, a Definitions page, and the stack and browser tests.
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, late night: 16e planned, 16e-1 built)
 
 - **16e planned** ([stage-16-plan.md](stage-16-plan.md), "16e decisions", detailed): the journaling definitions on screen, in three parts with a gate each.

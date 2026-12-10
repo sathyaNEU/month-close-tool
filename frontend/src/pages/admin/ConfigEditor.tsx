@@ -15,6 +15,8 @@ import type { ConfigVersion } from "../../api/types";
 import { Loading, PageHeader, ProblemNotice } from "../../components/common";
 import { t } from "../../i18n/i18n";
 import type { Crumb } from "../../ui/page";
+import { EventTypeBuilder } from "../journaling/EventTypeBuilder";
+import { MappingBuilder } from "../journaling/MappingBuilder";
 import { RuleBuilder } from "../journals/RuleBuilder";
 import { TemplateBuilder } from "../journals/TemplateBuilder";
 import { kindOf, type Kind } from "./kinds";
@@ -56,7 +58,8 @@ export function EditConfigVersion() {
   return <Editor kind={kind} configId={configId} editing={v} start={{ spec: v.spec, effective_from: v.effective_from }} />;
 }
 
-/** Stage 16a: the kinds with a builder of their own get it, with the JSON beside it; the others the JSON alone. */
+/** Stage 16a: the kinds with a builder of their own get it, with the JSON beside it; the others the JSON alone. Stage
+ * 16e adds the journaling definitions'. */
 function Editor(props: { kind: Kind; configId: string | undefined; editing?: ConfigVersion; start: { spec: unknown; effective_from: string } }) {
   const { kind, configId, editing, start } = props;
   const common = {
@@ -69,6 +72,8 @@ function Editor(props: { kind: Kind; configId: string | undefined; editing?: Con
   if (kind.resource === "journal-templates") return <TemplateBuilder {...common} />;
   if (kind.resource === "approval-matrices") return <MatrixBuilder {...common} />;
   if (kind.resource === "journal-rules") return <RuleBuilder {...common} />; // Stage 16b-3
+  if (kind.resource === "event-types") return <EventTypeBuilder {...common} />; // Stage 16e-2
+  if (kind.resource === "account-mappings") return <MappingBuilder {...common} />;
   return <SpecEditor {...props} />;
 }
 

@@ -31,3 +31,10 @@ if (typeof window.ResizeObserver !== "function") {
     disconnect = (): void => undefined;
   };
 }
+
+// jsdom has no document.fonts, whose loading Mantine's autosizing text areas listen for (Stage 16e's builders).
+if (!("fonts" in document)) {
+  Object.defineProperty(document, "fonts", {
+    value: { addEventListener: () => undefined, removeEventListener: () => undefined, ready: Promise.resolve() },
+  });
+}

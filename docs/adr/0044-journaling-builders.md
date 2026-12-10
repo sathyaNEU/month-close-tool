@@ -1,6 +1,6 @@
 # ADR-0044: the journaling definitions on screen
 
-Status: proposed with Stage 16e-1. Date: 2026-12-10. Implements 16e of [stage-16-plan.md](../stages/stage-16-plan.md) ("16e decisions", as detailed on 2026-12-10).
+Status: proposed with Stage 16e-1 and 16e-2. Date: 2026-12-10. Implements 16e of [stage-16-plan.md](../stages/stage-16-plan.md) ("16e decisions", as detailed on 2026-12-10).
 
 ## Context
 
@@ -30,8 +30,27 @@ Event types, account mappings and automated journal definitions decide most of w
   - A cell a spreadsheet would run as a formula is written with a leading apostrophe, as the server's files are. So is one that starts with an apostrophe, and reading drops one, so what was written reads back exactly.
   - Reading takes a byte-order mark, either line ending, quoted fields with commas, quotes and line breaks, blank lines, and spaces around a value. It refuses a file whose header doesn't match, a row with the wrong number of values, or more than 5,000 rows, and says on which line.
 
+### The event type and account mapping builders (16e-2)
+
+- **Where:** a configuration's new, next-version and edit pages open the builder for event types and account mappings, in the builders' frame: the forms beside the JSON, the server's problems put where they are, and saving held while an expression doesn't read.
+- **An event type:**
+  - its id, its code and what it is;
+  - its amounts and attributes, as lists of names. A name taken out leaves every source's mapping, so nothing maps a field the event no longer has;
+  - its sources, 1 to 10; a new event type starts with one. Each has an id, a landing table from the catalog with its columns listed, and the rows it keeps;
+  - each source's lookups, 0 to 4. A lookup has an alias and a table that has an identity key. It has one expression for each column of that key, which starts as the source's column of the same name;
+  - each source's mapping: one expression for each of the event's fields, the three every source maps required. The expressions offer the source's columns and its lookups' (`<alias>_<column>`);
+  - its identities, each a name and a condition over the event's fields.
+- **An account mapping:**
+  - its id, what it maps, and its default account, picked from the chart's active, postable accounts;
+  - its keys, 1 to 6. Adding or removing one keeps every row in step;
+  - its rows in a grid of inputs, 50 a page, with a filter that finds a value or an account. Rows are added and removed;
+  - a CSV file's rows added to the rows or replacing them, and the rows downloaded as CSV (16e-1's format);
+  - an account that isn't in the chart or doesn't take postings, a combination of values twice, or a row with the wrong number of values, told beside it as it is typed.
+- **Problems told as typed** are the UI's reading of the contract and the live configuration. The server's check when the draft is saved is the one that counts: a mapping whose rows came from a file is checked against the chart like any other (T89).
+
 ## Consequences
 
 - The builders offer only what the contracts allow, and change with them, not with the UI.
 - The setup is a second read of configuration beside the configuration API, shaped for the builders. It is bounded: an install with more than 1,000 event types, mappings or definitions sees the first 1,000 of each by id in the pickers, and the totals say there are more.
 - An event type that reads matching's uploads is refused on save. No sample or test install had one.
+- A mapping of thousands of rows is edited a page at a time and found by filter, or edited in a spreadsheet and imported. The builder holds the whole mapping in the page, as the JSON did.

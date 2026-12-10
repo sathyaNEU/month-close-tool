@@ -309,6 +309,8 @@ Changes from the outline above:
 
 > **16e-1 as built (2026-12-10):** ADR-0044's "The catalog and what the builders read (16e-1)" records it ([stage-16e1-summary.md](stage-16e1-summary.md)). The setup's three kinds are read from one snapshot. A problem the server finds in a definition names the event type it was checked for, "(for PSP_FEE)", and the words keep it at the end.
 
+> **16e-2 as built (2026-12-10):** ADR-0044's "The event type and account mapping builders (16e-2)" records it ([stage-16e2-summary.md](stage-16e2-summary.md)). A name taken out of an event type's amounts or attributes also leaves every source's mapping. The mapping builder's account cell offers the chart's codes as one types. T89 covers formulas in the downloaded CSV.
+
 ## Gates (outline)
 
 Each part has its own gate, `make gate-16a` and so on, with every earlier gate's steps as regression:

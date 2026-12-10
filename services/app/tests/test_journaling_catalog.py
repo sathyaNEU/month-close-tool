@@ -183,3 +183,15 @@ def test_an_event_type_reading_matching_uploads_is_refused_on_save(client: TestC
     refused = client.post("/api/v1/event-types", json={"effective_from": "2026-06-01", "spec": spec}, headers=h(AUTHOR))
     assert refused.status_code == 422, refused.text
     assert [(i["code"], i["path"]) for i in refused.json()["issues"]] == [("not_events", "/sources/0/landing_table")]
+
+
+def test_a_mapping_naming_an_account_the_chart_lacks_is_refused_on_save(client: TestClient, ready: None) -> None:
+    """Stage 16e-2: rows imported into the mapping builder from a file are checked against the chart when saved."""
+    spec = SAMPLE_MAPPINGS[0].model_dump(mode="json") | {"mapping_id": "imported_rows"}
+    spec["rows"] = [*spec["rows"], {"match": ["x" for _ in spec["keys"]], "account": "6O30"}]  # a letter O
+    refused = client.post(
+        "/api/v1/account-mappings", json={"effective_from": "2026-06-01", "spec": spec}, headers=h(AUTHOR)
+    )
+    assert refused.status_code == 422, refused.text
+    last = len(spec["rows"]) - 1
+    assert [(i["code"], i["path"]) for i in refused.json()["issues"]] == [("unknown_account", f"/rows/{last}/account")]
