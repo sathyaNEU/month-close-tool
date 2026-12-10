@@ -238,6 +238,11 @@ def test_the_vault_reveals_a_landed_token_through_the_warehouse(warehouse: Wareh
     from close_contracts.tables import LogicalTable
     from close_platform.query.warehouse import WarehouseVault
 
+    if os.environ.get("CLOSE_PERSONAL_DATA_CHECK", "1") == "0":
+        pytest.skip(
+            "an install's checking user reads no personal data (ADR-0027): the jobs own the landing data and the "
+            "vault, and the dev install's check reads them through the warehouse"
+        )
     orders = RESOLVER.table(LogicalTable(Schema.LANDING, "orders"))
     (row,) = warehouse.rows(f"SELECT `seller_id`, `entity_id` FROM {orders} LIMIT 1", {})  # nosec B608
     seller, entity = str(row["seller_id"]), str(row["entity_id"])

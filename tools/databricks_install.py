@@ -720,7 +720,8 @@ def verify(w: Any, names: Names) -> int:
             cwd=REPO,
             env={**os.environ, "CLOSE_WORKSPACE_CHECK": "1", "CLOSE_CATALOG": names.catalog,
                  "CLOSE_APP_NAME": names.app,
-                 "CLOSE_JOBS_IDENTITY": principal.application_id if principal and principal.application_id else ""},
+                 "CLOSE_JOBS_IDENTITY": principal.application_id if principal and principal.application_id else "",
+                 "CLOSE_PERSONAL_DATA_CHECK": "0"},  # the installing user isn't granted personal data
             check=False,
         ).returncode,
     ]  # fmt: skip
