@@ -272,6 +272,45 @@ def settle_check(tx: Connection, run_id: UUID, state: str, result: dict[str, Any
     return _settle(tx, run, state, result, error)
 
 
+# The pin, and who recorded the run that wrote it. Locked, so a run settling meanwhile waits.
+_PIN_AND_WRITER: Final = text(
+    "SELECT p.configuration_hash, p.inputs_digest, p.run_id, j.requested_by FROM ledger_pins p "
+    "LEFT JOIN journaling_runs j ON j.run_id = p.run_id WHERE p.entity_id = :e FOR UPDATE OF p"
+)
+_UNPIN: Final = text("DELETE FROM ledger_pins WHERE entity_id = :e AND run_id = :id")
+
+
+def reset_check_pin(tx: Connection, entity_id: str) -> dict[str, str]:
+    """The dev workspace's deploy check, after its sample data was generated again (``databricks_dev.py``, which empties
+    the entity's ledger in the lake beside this): forget the entity's pin when the check's own run wrote it, so the next
+    check journals the new sample and pins it. A pin an app's own run wrote is never forgotten here: that ledger is the
+    app's. Refused while a run is in progress. Needs ``close_migrator``: the app's role can't delete a pin."""
+    _ensure_free(tx, entity_id)
+    pin = tx.execute(_PIN_AND_WRITER, {"e": entity_id}).mappings().first()
+    if pin is None:
+        return {"entity_id": entity_id, "reset": ""}
+    if pin["requested_by"] != CHECKER:
+        raise Problem(
+            409,
+            "The ledger's pin isn't the deploy check's",
+            f"an app's own journaling run pinned {entity_id}'s ledger: it stays",
+            kind="conflict",
+        )
+    tx.execute(_UNPIN, {"e": entity_id, "id": pin["run_id"]})
+    audit.append(
+        tx,
+        audit.Event(
+            CHECKER,
+            "journaling.pin_reset",
+            entity_ids=(entity_id,),
+            target=f"journaling_run:{pin['run_id']}",
+            payload={"inputs_digest": pin["inputs_digest"], "configuration_hash": pin["configuration_hash"]},
+        ),
+        None,
+    )
+    return {"entity_id": entity_id, "reset": str(pin["inputs_digest"]), "run_id": UUID(str(pin["run_id"])).hex}
+
+
 def reconcile(engine: Engine) -> int:
     """Settle every journaling run whose job has finished. Returns how many were settled."""
     with engine.connect() as conn:

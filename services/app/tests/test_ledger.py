@@ -339,6 +339,69 @@ def test_a_check_whose_job_never_started_or_was_left_open_is_settled_as_failed_a
     )
 
 
+def test_the_checks_own_pin_is_forgotten_for_a_new_sample_and_an_apps_pin_never(
+    client: TestClient, engine: Engine, ctx: AppContext, fake: FakeComputeBackend, relay: Relay, ready: None
+) -> None:
+    """Stage 13c's gate: the dev workspace's sample data was generated again (11d tokenizes its personal columns), and
+    the check's journaling job refused inputs that no longer matched the check's pin. The migration job forgets a pin
+    the check's own run wrote, audited, so the next check journals the new sample; an app's own pin stays."""
+    migrator = engine_for("pg-migrator.env")
+    try:
+        assert lakebase_setup.reset_journaling_check(migrator, "US01") == {"entity_id": "US01", "reset": ""}
+        with engine.begin() as tx:
+            order = lambda ids: list(tx.execute(lakebase_setup.IN_DATABASE_ORDER, {"ids": ids}).scalars())  # noqa: E731
+            left = journaling.open_check(tx, "US01", lakebase_setup.sample_snapshot("US01", order=order))
+        assert lakebase_setup.reset_journaling_check(migrator, "US01") == {"entity_id": "US01", "reset": ""}
+        with engine.connect() as conn:  # a check's run left open is settled first, as opening a check does
+            status = conn.execute(
+                text("SELECT status FROM journaling_runs WHERE run_id = :id"),
+                {"id": uuid.UUID(left["journaling_run_id"])},
+            ).scalar_one()
+        assert status == "failed"
+        with engine.begin() as tx:
+            opened = journaling.open_check(tx, "US01", lakebase_setup.sample_snapshot("US01", order=order))
+        run_id = uuid.UUID(hex=opened["journaling_run_id"])
+        with engine.connect() as conn:
+            run = dict(
+                conn.execute(text("SELECT * FROM journaling_runs WHERE run_id = :id"), {"id": run_id}).mappings().one()
+            )
+        with engine.begin() as tx:
+            assert journaling.settle_check(tx, run_id, "succeeded", result_of(run), None) == "reconciled"
+        with pytest.raises(ProgrammingError, match="permission denied"), engine.begin() as tx:
+            journaling.reset_check_pin(tx, "US01")  # the app's own role can't
+        reset = lakebase_setup.reset_journaling_check(migrator, "US01")
+        assert reset == {"entity_id": "US01", "reset": DIGEST, "run_id": run_id.hex}
+        with engine.connect() as conn:
+            pins = conn.execute(text("SELECT count(*) FROM ledger_pins")).scalar_one()
+            trail = conn.execute(
+                text("SELECT actor, action, payload FROM audit_events WHERE target = :t ORDER BY seq"),
+                {"t": f"journaling_run:{run_id}"},
+            ).all()
+        assert pins == 0
+        assert [(a, b) for a, b, _ in trail] == [
+            (journaling.CHECKER, "journaling.start"),
+            ("system:journaling", "journaling.reconciled"),
+            (journaling.CHECKER, "journaling.pin_reset"),
+        ]
+        assert trail[-1][2]["inputs_digest"] == DIGEST
+        with engine.begin() as tx:  # the next check runs unpinned: it pins the new sample
+            again = journaling.open_check(tx, "US01", lakebase_setup.sample_snapshot("US01", order=order))
+            journaling.settle_check(tx, uuid.UUID(hex=again["journaling_run_id"]), "failed", None, "not run")
+        assert again["pinned_inputs"] == ""
+        app_run = start(client).json()  # an app's own first run pins the entity: that pin stays
+        assert lakebase_setup.reset_journaling_check(migrator, "US01")["refused"].startswith(
+            "The entity's ledger is busy"  # and nothing is forgotten while an app's run is in progress
+        )
+        play(relay, ctx, fake, app_run["run_id"], result_of(app_run, digest="e" * 64))
+        assert lakebase_setup.reset_journaling_check(migrator, "US01")["refused"] == (
+            "The ledger's pin isn't the deploy check's: an app's own journaling run pinned US01's ledger: it stays"
+        )
+    finally:
+        migrator.dispose()
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT inputs_digest FROM ledger_pins")).scalar_one() == "e" * 64
+
+
 # ---------------------------------------------------------------------------------------------- balances
 
 

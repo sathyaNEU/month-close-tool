@@ -185,6 +185,23 @@ def open_journaling_check(engine: Engine, entity_id: str) -> dict[str, str]:
         return {"refused": f"{refused.title}: {refused.detail}"}
 
 
+def reset_journaling_check(engine: Engine, entity_id: str) -> dict[str, str]:
+    """Forget ``entity_id``'s pin when the deploy check wrote it, after the dev workspace's sample data was generated
+    again (Stage 13c's gate), or say why not: an app's own pin, or a run in progress. A run an earlier check left open
+    is settled as failed first, as opening a check does."""
+    from close_app.errors import Problem
+    from close_app.ledger.journaling import CHECKER, reset_check_pin, settle_check
+
+    try:
+        with engine.begin() as tx:
+            tx.execute(text(f"SET LOCAL ROLE {MIGRATOR}"))
+            for left in tx.execute(LEFT_OPEN, {"e": entity_id, "by": CHECKER}).scalars().all():
+                settle_check(tx, left, "failed", None, "an earlier check left its run open")
+            return reset_check_pin(tx, entity_id)
+    except Problem as refused:
+        return {"refused": f"{refused.title}: {refused.detail}"}
+
+
 def settle_journaling_check(engine: Engine, workspace: Any, run_id: uuid.UUID, job_run: int) -> dict[str, str]:
     """Settle the deploy check's journaling run from its job run, read as the app reads its runs: the Jobs API's state
     and the job's one result line. With no job run (0: the check couldn't start one), or one whose state can't be
@@ -237,10 +254,14 @@ def _parse(argv: Sequence[str]) -> argparse.Namespace:
     check = parser.add_mutually_exclusive_group()  # dev only (Stage 10b): the deploy check's journaling run
     check.add_argument("--open-journaling-check", default="", metavar="ENTITY", help="open it on the sample snapshot")
     check.add_argument("--settle-journaling-check", default="", metavar="RUN_ID", help="settle it from --job-run")
+    check.add_argument(  # Stage 13c's gate: the sample data was generated again
+        "--reset-journaling-check", default="", metavar="ENTITY", help="forget the pin the check's own run wrote"
+    )
     parser.add_argument("--job-run", type=int, default=0, help="the Databricks run of the check's journaling job")
     args = parser.parse_args(argv)
-    if args.open_journaling_check and not re.fullmatch(r"[A-Z0-9]{2,16}", args.open_journaling_check):
-        parser.error("--open-journaling-check takes an entity id")
+    for flag, entity in (("open", args.open_journaling_check), ("reset", args.reset_journaling_check)):
+        if entity and not re.fullmatch(r"[A-Z0-9]{2,16}", entity):
+            parser.error(f"--{flag}-journaling-check takes an entity id")
     if args.settle_journaling_check:
         try:
             uuid.UUID(hex=args.settle_journaling_check)
@@ -283,6 +304,8 @@ def main(argv: Sequence[str]) -> int:
     check_run: dict[str, dict[str, str]] = {}
     if args.open_journaling_check:
         check_run["journaling_check"] = open_journaling_check(engine, args.open_journaling_check)
+    if args.reset_journaling_check:
+        check_run["journaling_check_reset"] = reset_journaling_check(engine, args.reset_journaling_check)
     if args.settle_journaling_check:
         check_run["journaling_check"] = settle_journaling_check(
             engine, workspace, uuid.UUID(hex=args.settle_journaling_check), args.job_run
