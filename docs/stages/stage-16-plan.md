@@ -73,6 +73,65 @@ What's missing is mostly around that core:
 5. **The journals' source is `rule`,** with the rule and its version on the journal, and they show on screen as made by a rule. Their preparer is the rule's owner, named in the rule, who must hold `journal.prepare` in the entity. A journal made by a rule is never approved by its owner.
 6. **A rule builder** in the new design, with the template's accounts and the source's fields offered.
 
+*Detailed 2026-12-10, before building it, in three parts, each with its own gate:*
+
+- **16b-1, the rule as configuration.**
+  - The contract (`journal_rule`, resource `journal-rules`, entity-scoped as recurring journals are):
+    - It names its id, name, entity, owner, journal template and a description that each journal starts with.
+    - Its source is one of:
+      - `match_differences`: a match set's matched groups (active or confirmed) whose difference isn't zero;
+      - `match_open_items`: a match set's items on one side still `open` more than a number of days after their date, at most an amount per currency if it names one;
+      - `reconciliation_adjustments`: a reconciliation profile's adjustment items still listed, with no journal or a cancelled one.
+    - Its lines: the source's amount to one account, debit when it is positive, and the balancing line to another, each with the dimensions the chart asks of it, as 15e-3's hand-off makes them.
+    - Its period is `source_date`, `reconciliation_period` (adjustments only) or `first_open`.
+    - Its posting is `review` or `direct`.
+  - The matrix's bypass gains `rules`, under the same caps per currency as recurring journals and reversals.
+  - Saving and activating check:
+    - the template is live and allows both accounts, and the chart and dimensions take them;
+    - the match set matches in the rule's entity, or the profile set covers it with that profile;
+    - the owner holds `journal.prepare` in the entity;
+    - `direct` needs the active matrix's `bypass.rules`.
+
+    Retiring a template, a match set or a profile set is refused while an active rule uses it. The new kind goes everywhere a kind is registered: the contracts, a migration, the configuration store, bundles, schemas, samples (two), the UI's kinds and the tests.
+- **16b-2, running a rule.**
+  - Migration 0028:
+    - journals: `source` takes `rule`; they gain the rule and its version, and `original_period` for a prior-period adjustment;
+    - `journal_rule_runs`: each run's trigger, period, the versions read, what it read, made and skipped, with why;
+    - `journal_match_groups`: a group's link to the journal that books its difference, insert-only like `journal_match_items`;
+    - `journal_rules_due`: what a settled matching run leaves for the rules that read its match set.
+  - **Reading.** Outside any transaction, through the read path, each table at one version pinned by its first read:
+    - the groups with a difference (two ranges, below and above zero), then their items' `cleared_on` by group id;
+    - the side's open items older than the cut-off;
+    - or, from Postgres, the adjustment items.
+
+    A run takes at most 500 sources; the rest wait for the next run, and the run says so.
+  - **Making.** Each source gets its own short transaction, as recurring journals do:
+    - It takes the same turn as people's hand-offs: the advisory lock per match set and entity, or the reconciliation's row.
+    - It skips a source a journal that isn't cancelled already holds.
+    - It creates the journal as the owner (source `rule`), links the source, and submits it to be routed. Under `direct` the journal is approved by the bypass when the matrix allows it and its total is under the cap; otherwise it is routed like any other.
+    - A source whose journal the checks refuse is skipped with why; the others go on.
+  - **Periods.** The source's period when it takes automated entries. Otherwise the first open period after it, dated that period's first day, with `original_period` set: a prior-period adjustment, shown as one.
+  - **Triggers.**
+    - A journal preparer runs a rule for a period (`POST /api/v1/journal-rules/{rule_id}/runs`); runs are listed and read back.
+    - Settling a matching run leaves a due row for each active rule reading its match set in its entity; a scheduler task, which has the read path, runs them as the system.
+    - Each run is one audit event, and each journal is audited as it is created.
+  - The evidence pack carries the runs, and the journals' rule and original period.
+- **16b-3, on screen, and the gate.**
+  - The rule builder: the source and its fields, the template, the accounts and dimensions from the chart, the period and the posting.
+  - A rule's runs, with Run now.
+  - A journal made by a rule says so, with its version, and a prior-period adjustment says which period it belongs to.
+  - The gate's tests:
+    - on the stack, a matching run followed by its rule's journals;
+    - in the browser with axe, a rule built on screen through maker-checker and run for a period.
+
+  ADR-0041 and the threat model's rows follow.
+
+Changes from the outline above:
+- A rejected journal goes back to draft (there is no rejected status), so only a cancelled journal lets its source go.
+- Rules after a matching run go through a due list and a scheduler task, because settling has no read path.
+- Journals gain `original_period`.
+- An open-items rule may cap the amount it books per currency.
+
 ## 16c decisions
 
 1. **An ERP adapter** behind three calls: check journals, post them, and reverse one. The adapter is chosen per install. The stack's is a stand-in ERP that keeps what it is sent, refuses what its rules refuse, and answers as an ERP would. Workday's is Stage 22.
