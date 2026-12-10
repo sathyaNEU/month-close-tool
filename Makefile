@@ -41,7 +41,7 @@ PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4
 UI_STACK_URL ?= http://devproxy:8088
 UI_E2E_ARGS ?=
 
-.PHONY: gate-8b gate-8a gate-7c gate-7b gate-7a gate-6-ref gate-4 gate-3-ref gate-2b gate-2a datagen-determinism datagen-stack test-reference help bootstrap secrets check-versions lint format typecheck vectors test-unit test-spark \
+.PHONY: ui-demo lake-sample gate-8b gate-8a gate-7c gate-7b gate-7a gate-6-ref gate-4 gate-3-ref gate-2b gate-2a datagen-determinism datagen-stack test-reference help bootstrap secrets check-versions lint format typecheck vectors test-unit test-spark \
         wheel-smoke compose-up compose-down up-pg test-platform test-app test-emulator test-parity security ci \
         app-dist spark-dist images up down down-v smoke test-e2e lint-workflows scan read-benchmark uc-spike gate-0 \
         gate-1a \
@@ -145,6 +145,16 @@ ui-e2e: ## The browser suite: Playwright and axe in Chromium, Firefox and WebKit
 	docker run --rm --init --ipc=host --network close_backend --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
 	  -e CLOSE_UI_URL=$(UI_STACK_URL) -e CI=1 -v "$(CURDIR)/frontend:/work" -w /work $(PLAYWRIGHT_IMAGE) \
 	  npx --no-install playwright test $(UI_E2E_ARGS)
+
+lake-sample: ## A fresh stack's lake: its tables and the generator's tiny sample (seed 11), as the end-to-end suite writes them; the browser suite reads them
+	$(STACK) exec -T app python - ddl_apply 1002 root_uri=s3a://close-lake/local < tools/stack_job.py
+	$(STACK) exec -T app python - datagen 1003 profile=tiny seed=11 root_uri=s3a://close-lake/local < tools/stack_job.py
+
+ui-demo: ## The browser suite recorded as a walkthrough of the features: a video and a final screen per test (frontend/demo-results)
+	$(RUN) python tools/ui_sample_data.py
+	docker run --rm --init --ipc=host --network close_backend --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
+	  -e CLOSE_UI_URL=$(UI_STACK_URL) -e CI=1 -v "$(CURDIR)/frontend:/work" -w /work $(PLAYWRIGHT_IMAGE) \
+	  npx --no-install playwright test --config playwright.demo.config.ts $(UI_E2E_ARGS)
 
 app-dist: ui ## Build dist/app: the Databricks App deploy artifact, with the UI (the close-app image installs only this)
 	$(RUN) python tools/build_dist.py app

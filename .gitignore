@@ -39,5 +39,6 @@ frontend/node_modules/
 frontend/dist/
 frontend/test-results/
 frontend/playwright-report/
+frontend/demo-results/
 frontend/blob-report/
 services/app/src/close_app/ui_dist/
