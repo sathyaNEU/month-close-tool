@@ -48,6 +48,8 @@ TABLES = {
     "erp_postings",  # Stage 16c-1
     "journal_extracts",  # Stage 16c-2
     "journal_extract_journals",
+    "journal_comments",  # Stage 16d-1
+    "journal_links",
 }  # fmt: skip
 
 
@@ -157,6 +159,11 @@ def test_up_down_up_is_clean_and_keeps_the_privilege_rules(engine: Engine, admin
         "DELETE FROM journal_extracts",
         "UPDATE journal_extract_journals SET revision = 2",
         "TRUNCATE journal_extract_journals",
+        "UPDATE journal_comments SET body = 'rewritten'",  # Stage 16d-1: a comment stands as written...
+        "DELETE FROM journal_comments",
+        "TRUNCATE journal_comments",
+        "UPDATE journal_links SET url = 'https://elsewhere.example'",  # ...and a link only ever gets marked removed
+        "DELETE FROM journal_links",
     ):
         with pytest.raises(ProgrammingError, match="permission denied"), engine.begin() as tx:
             tx.execute(text(statement))

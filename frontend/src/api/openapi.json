@@ -2855,53 +2855,6 @@
         "title": "CommandKind",
         "type": "string"
       },
-      "CommentBody": {
-        "additionalProperties": false,
-        "description": "A comment on one item or one group of the match set's results in the entity.",
-        "properties": {
-          "body": {
-            "maxLength": 4000,
-            "minLength": 1,
-            "title": "Body",
-            "type": "string"
-          },
-          "entity_id": {
-            "pattern": "^[A-Z0-9]{2,16}$",
-            "title": "Entity Id",
-            "type": "string"
-          },
-          "group_id": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Group Id"
-          },
-          "item_id": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Item Id"
-          }
-        },
-        "required": [
-          "entity_id",
-          "body"
-        ],
-        "title": "CommentBody",
-        "type": "object"
-      },
       "ConfigKind": {
         "enum": [
           "data_source",
@@ -6252,6 +6205,63 @@
         "title": "Journal",
         "type": "object"
       },
+      "JournalComment": {
+        "additionalProperties": false,
+        "description": "A comment on a journal (Stage 16d-1): by anyone who may read it, kept as written, never changed or removed.",
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "comment_id": {
+            "title": "Comment Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "journal_id": {
+            "title": "Journal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "comment_id",
+          "journal_id",
+          "author",
+          "body",
+          "created_at"
+        ],
+        "title": "JournalComment",
+        "type": "object"
+      },
+      "JournalCommentList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JournalComment"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "JournalCommentList",
+        "type": "object"
+      },
       "JournalCount": {
         "additionalProperties": false,
         "description": "How many journals a list's filters select (Stage 12a): Home's tiles count without loading the journals.",
@@ -6773,6 +6783,87 @@
           "amount_minor"
         ],
         "title": "JournalLineIn",
+        "type": "object"
+      },
+      "JournalLink": {
+        "additionalProperties": false,
+        "description": "A link on a journal (Stage 16d-1): an https address and its label, added by the preparer while it is a draft.\nA removed link is kept, marked removed.",
+        "properties": {
+          "added_at": {
+            "title": "Added At",
+            "type": "string"
+          },
+          "added_by": {
+            "title": "Added By",
+            "type": "string"
+          },
+          "journal_id": {
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "link_id": {
+            "title": "Link Id",
+            "type": "string"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          },
+          "removed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed By"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link_id",
+          "journal_id",
+          "url",
+          "label",
+          "added_by",
+          "added_at",
+          "removed_by",
+          "removed_at"
+        ],
+        "title": "JournalLink",
+        "type": "object"
+      },
+      "JournalLinkList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JournalLink"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "JournalLinkList",
         "type": "object"
       },
       "JournalList": {
@@ -8302,21 +8393,6 @@
           "version"
         ],
         "title": "LedgerLines",
-        "type": "object"
-      },
-      "LinkBody": {
-        "additionalProperties": false,
-        "properties": {
-          "journal_id": {
-            "format": "uuid",
-            "title": "Journal Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "journal_id"
-        ],
-        "title": "LinkBody",
         "type": "object"
       },
       "MatchDifferences": {
@@ -15689,6 +15765,48 @@
         "title": "RunBody",
         "type": "object"
       },
+      "close_app__routers__journals__CommentBody": {
+        "additionalProperties": false,
+        "description": "Stage 16d-1: plain text, kept as written.",
+        "properties": {
+          "body": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "CommentBody",
+        "type": "object"
+      },
+      "close_app__routers__journals__LinkBody": {
+        "additionalProperties": false,
+        "description": "Stage 16d-1: an https address, opened in a new tab, and what it is.",
+        "properties": {
+          "label": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2000,
+            "minLength": 9,
+            "pattern": "^https://\\S+$",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "label"
+        ],
+        "title": "LinkBody",
+        "type": "object"
+      },
       "close_app__routers__ledger__RunBody": {
         "additionalProperties": false,
         "properties": {
@@ -15704,6 +15822,53 @@
         "title": "RunBody",
         "type": "object"
       },
+      "close_app__routers__matching__CommentBody": {
+        "additionalProperties": false,
+        "description": "A comment on one item or one group of the match set's results in the entity.",
+        "properties": {
+          "body": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "entity_id": {
+            "pattern": "^[A-Z0-9]{2,16}$",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          }
+        },
+        "required": [
+          "entity_id",
+          "body"
+        ],
+        "title": "CommentBody",
+        "type": "object"
+      },
       "close_app__routers__posting__RunBody": {
         "additionalProperties": false,
         "properties": {
@@ -15717,6 +15882,21 @@
           "entity_id"
         ],
         "title": "RunBody",
+        "type": "object"
+      },
+      "close_app__routers__reconciliations__LinkBody": {
+        "additionalProperties": false,
+        "properties": {
+          "journal_id": {
+            "format": "uuid",
+            "title": "Journal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "journal_id"
+        ],
+        "title": "LinkBody",
         "type": "object"
       }
     }
@@ -30461,6 +30641,117 @@
         "x-close-access": "journal.prepare"
       }
     },
+    "/api/v1/journals/{journal_id}/comments": {
+      "get": {
+        "description": "Stage 16d-1: the journal's comments, oldest first (the first 500, and how many there are).",
+        "operationId": "journal_comments_api_v1_journals__journal_id__comments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalCommentList",
+                  "title": "Response Journal Comments Api V1 Journals  Journal Id  Comments Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Journal Comments",
+        "x-close-access": "journal.read"
+      },
+      "post": {
+        "description": "Anyone who may read the journal may comment on it, at any status. A comment is never changed or removed.",
+        "operationId": "comment_on_journal_api_v1_journals__journal_id__comments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/close_app__routers__journals__CommentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalComment",
+                  "title": "Response Comment On Journal Api V1 Journals  Journal Id  Comments Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Comment On Journal",
+        "x-close-access": "journal.read"
+      }
+    },
     "/api/v1/journals/{journal_id}/erp-answers": {
       "get": {
         "description": "The ERP's answers for the journal (Stage 16c), oldest first: its checks, its post and any reversal.",
@@ -30546,6 +30837,185 @@
         },
         "summary": "Journal History",
         "x-close-access": "journal.read"
+      }
+    },
+    "/api/v1/journals/{journal_id}/links": {
+      "get": {
+        "description": "Stage 16d-1: the journal's links, removed ones included (20 live at most).",
+        "operationId": "journal_links_api_v1_journals__journal_id__links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalLinkList",
+                  "title": "Response Journal Links Api V1 Journals  Journal Id  Links Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Journal Links",
+        "x-close-access": "journal.read"
+      },
+      "post": {
+        "description": "A link on a draft, by its preparer, as an attachment is.",
+        "operationId": "add_journal_link_api_v1_journals__journal_id__links_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/close_app__routers__journals__LinkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalLink",
+                  "title": "Response Add Journal Link Api V1 Journals  Journal Id  Links Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Journal Link",
+        "x-close-access": "journal.prepare"
+      }
+    },
+    "/api/v1/journals/{journal_id}/links/{link_id}:remove": {
+      "post": {
+        "operationId": "remove_journal_link_api_v1_journals__journal_id__links__link_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalLink",
+                  "title": "Response Remove Journal Link Api V1 Journals  Journal Id  Links  Link Id  Remove Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Journal Link",
+        "x-close-access": "journal.prepare"
       }
     },
     "/api/v1/journals/{journal_id}:approve": {
@@ -33277,7 +33747,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CommentBody"
+                "$ref": "#/components/schemas/close_app__routers__matching__CommentBody"
               }
             }
           },
@@ -38257,7 +38727,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LinkBody"
+                "$ref": "#/components/schemas/close_app__routers__reconciliations__LinkBody"
               }
             }
           },

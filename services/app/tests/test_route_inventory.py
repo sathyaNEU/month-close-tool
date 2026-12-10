@@ -111,6 +111,8 @@ BOUNDED_LISTS = {
     "/api/v1/journals/{journal_id}/attachments": "one journal's",
     "/api/v1/journals/{journal_id}/history": "one journal's",
     "/api/v1/journals/{journal_id}/erp-answers": "one journal's: the newest 200",  # Stage 16c-1
+    "/api/v1/journals/{journal_id}/comments": "one journal's: the first 500, with how many there are",  # 16d-1
+    "/api/v1/journals/{journal_id}/links": "one journal's: 20 live at most, and the first 200 with removed ones",
     "/api/v1/people": "the ids asked for, or the first matches of a search",
     "/api/v1/recurring-schedule": "one entity's recurring journals, as an administrator configured them",
     "/api/v1/journal-rule-summary": "one entity's active journal rules, as an administrator configured them",  # 16b-3

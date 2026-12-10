@@ -259,6 +259,12 @@ JOURNAL_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("POST", JID + "/attachments", in_us01(PREPARERS), "attachment"),
     ("GET", JID + "/attachments/{attachment_id}", in_us01(READERS), None),
     ("POST", JID + "/attachments/{attachment_id}:remove", in_us01(PREPARERS), None),
+    # Stage 16d-1: comments from anyone who may read it; links by its preparer (another preparer: 409, theirs only)
+    ("GET", JID + "/comments", in_us01(READERS), None),
+    ("POST", JID + "/comments", in_us01(READERS), {"body": "A question from the matrix"}),
+    ("GET", JID + "/links", in_us01(READERS), None),
+    ("POST", JID + "/links", in_us01(PREPARERS), {"url": "https://matrix.example/doc", "label": "Matrix"}),
+    ("POST", JID + "/links/{link_id}:remove", in_us01(PREPARERS), None),
     ("POST", "/api/v1/journal-imports", in_us01(PREPARERS), "csv"),
     ("GET", "/api/v1/journal-imports/{import_id}", in_us01(READERS), None),
     ("GET", B, in_us01(READERS), None),
@@ -618,6 +624,12 @@ def _journal_world(client: TestClient, engine: Engine) -> dict[str, str]:
     attached = client.post(
         f"/api/v1/journals/{journal_id}/attachments", json=_body("attachment"), headers=journal_headers(PREPARER)
     )
+    linked = client.post(  # Stage 16d-1: a link its preparer added, for the matrix to try to remove
+        f"/api/v1/journals/{journal_id}/links",
+        json={"url": "https://matrix.example/contract", "label": "Contract"},
+        headers=journal_headers(PREPARER),
+    )
+    assert linked.status_code == 201, linked.text
     batch = client.post("/api/v1/journal-batches", json=_body("batch"), headers=journal_headers(PREPARER))
     imported = client.post(
         "/api/v1/journal-imports?entity_id=US01",
@@ -654,6 +666,7 @@ def _journal_world(client: TestClient, engine: Engine) -> dict[str, str]:
     return {
         "journal_id": journal_id,
         "attachment_id": attached.json()["attachment_id"],
+        "link_id": linked.json()["link_id"],
         "batch_id": batch.json()["batch_id"],
         "import_id": imported.json()["import_id"],
         "delegation_id": delegation.json()["delegation_id"],

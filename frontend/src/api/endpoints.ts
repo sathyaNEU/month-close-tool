@@ -31,6 +31,8 @@ import type {
   HistoryEntry,
   ItemAdded,
   Journal,
+  JournalComment,
+  JournalCommentList,
   JournalCount,
   JournalDraft,
   JournalExtract,
@@ -39,6 +41,8 @@ import type {
   JournalExtractWaiting,
   JournalImport,
   JournalImportRecord,
+  JournalLink,
+  JournalLinkList,
   JournalList,
   JournalRuleRun,
   JournalRuleRunList,
@@ -551,6 +555,15 @@ export const api = {
     data(request<Attachment>(`${J}/${id}/attachments`, { method: "POST", body: file, idempotencyKey: key })),
   removeAttachment: (id: string, attachmentId: string, key: string) =>
     data(request<Attachment>(`${J}/${id}/attachments/${attachmentId}:remove`, { method: "POST", idempotencyKey: key })),
+  // Stage 16d-1: comments from anyone who may read it; links its preparer adds to a draft
+  comments: (id: string, signal?: AbortSignal) => data(request<JournalCommentList>(`${J}/${id}/comments`, { signal })),
+  comment: (id: string, body: string, key: string) =>
+    data(request<JournalComment>(`${J}/${id}/comments`, { method: "POST", body: { body }, idempotencyKey: key })),
+  links: (id: string, signal?: AbortSignal) => data(request<JournalLinkList>(`${J}/${id}/links`, { signal })),
+  addLink: (id: string, link: { url: string; label: string }, key: string) =>
+    data(request<JournalLink>(`${J}/${id}/links`, { method: "POST", body: link, idempotencyKey: key })),
+  removeLink: (id: string, linkId: string, key: string) =>
+    data(request<JournalLink>(`${J}/${id}/links/${linkId}:remove`, { method: "POST", idempotencyKey: key })),
 };
 
 // ---------------------------------------------------------------------------------------------- batches (9b)

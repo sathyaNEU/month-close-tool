@@ -211,6 +211,36 @@ Changes from the outline above:
 3. **The next approver is told:** when a journal is submitted, and when a level approves it, each person who may approve its next level in the entity (by their roles, through groups, or as a delegate) gets a notification at once. The reminders follow as now.
 4. **Email waits for a transport:** the notification is written to the outbox, so an email can be sent from it when an email service is chosen, without changing the workflow.
 
+*Detailed 2026-12-10, before building it, in two parts, each with its own gate:*
+
+- **16d-1, comments and links on a journal.**
+  - **Comments:**
+    - Anyone who may read a journal may comment on it, at any status: 1 to 4,000 characters of plain text.
+    - A comment is never changed or removed. `journal_comments` is insert-only for the app's role.
+    - The journal's page lists the comments, oldest first, with who wrote each and when: the first 500, and a journal with more says so.
+    - Each comment is audited (`journal.comment`).
+  - **Links:**
+    - Up to 20 live links on a journal, each an `https://` address (2,000 characters at most) and a label (1 to 200).
+    - The preparer adds and removes them while the journal is a draft, as attachments are. A removed link is kept, marked removed.
+    - The page opens a link in a new tab, without the app as its referrer (`noopener noreferrer`).
+    - Adding and removing are audited.
+  - **Routes:**
+    - `GET` and `POST /journals/{id}/comments`: reading and writing both need `journal.read`, since a comment is part of the review;
+    - `GET` and `POST /journals/{id}/links`, and `POST /journals/{id}/links/{link_id}:remove` (`journal.prepare`).
+  - The period's evidence pack carries both, and the page shows them in two panels.
+  - Migration 0032, gate 16d1, with a browser test: a comment and a link added on screen, with axe.
+- **16d-2, the next approvers told.**
+  - **When:** a journal or a batch is submitted, or a level approves it.
+  - **Who is told:** each person who may approve the next level in its entity, by their own roles or through a group (`effective_roles`), and each person they have delegated to for that entity and day. Not:
+    - the preparer;
+    - anyone who has already approved this submission;
+    - anyone the workspace says is gone.
+  - **How:** a notification (`approval_needed`), at once, in the same transaction as the step. The dedup key is journal, submission, level and person, so a step replayed tells no one twice. The reminders follow as now.
+  - **Email waits for a transport:** each notification also writes an outbox event (`notification.email`, its aggregate the person). Its handler sends nothing until an email service is chosen, and records that it didn't. Choosing one then changes only the handler.
+  - Gate 16d2, with a stack test: a journal submitted on the stack tells its level-1 approvers, and its approval tells level 2's.
+
+> **16d-1 as built (2026-12-10):** [ADR-0043](../adr/0043-journal-collaboration.md) records comments and links ([stage-16d1-summary.md](stage-16d1-summary.md)). The links list reads the first 200, removed links included, so a draft's history can't make it grow without end.
+
 ## 16e decisions
 
 1. **Builders for the journaling definitions,** in the new design:

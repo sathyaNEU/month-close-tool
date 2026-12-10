@@ -5747,6 +5747,77 @@ def _gate_16c3() -> Gate:
 GATES["16c3"] = _gate_16c3()
 
 
+def _adr_43_records(part: str, heading: str) -> bool:
+    """ADR-0043's status line names the part, and the record has the part's section (Stage 16d's parts add to it)."""
+    adr = REPO / "docs/adr/0043-journal-collaboration.md"
+    content = adr.read_text(encoding="utf-8") if adr.exists() else ""
+    status = next((line for line in content.splitlines() if line.startswith("Status: proposed with Stage ")), "")
+    return part in status and heading in content
+
+
+def _adr_16d1(_: dict[str, StepResult]) -> tuple[bool, str]:
+    recorded = _adr_43_records("16d-1", "### Comments and links (16d-1)")
+    return recorded, f"ADR-0043 {'records' if recorded else 'does not record'} 16d-1's decisions"
+
+
+_16D1_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "Anyone who may read a journal comments on it, at any status, in 1 to 4,000 characters kept as written; the "
+        "comments are read oldest first with who wrote each, up to their limit with how many there are, audited, and "
+        "in the period's evidence pack; outside the journal's entity it isn't there",
+        lambda _: _combine(
+            _tests("app", "test_anyone_who_may_read_a_journal_comments_on_it_and_the_comments_are_kept_as_written"),
+            _tests("app", "test_a_journals_comments_are_read_up_to_their_limit_with_how_many_there_are"),
+        ),
+    ),
+    (
+        "Its preparer adds and removes https links while the journal is a draft, at most 20 live; another person, a "
+        "later status or another kind of address is refused, and a removed link is kept, marked removed",
+        lambda _: _combine(
+            _tests("app", "test_its_preparer_adds_and_removes_https_links_on_a_draft"),
+            _tests("app", "test_a_journal_has_at_most_twenty_live_links"),
+        ),
+    ),
+    (
+        "Every POST replays, comments and links included; the authorization matrix covers the five routes; every "
+        "route declares its access and bounds its lists; migration 0032 goes down and up again, and the app can't "
+        "change or delete a comment, or change a link's address",
+        lambda _: _combine(
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("app", "test_route_inventory", at_least=5),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "In the browser with axe: a link added to a draft on its page, opening in a new tab without the app as its "
+        "referrer, and comments from its preparer and from an approver",
+        lambda _: _browser_tests("@smoke a link and comments added on a journal's page"),
+    ),
+    (
+        "The UI's unit tests pass, the link checks among them: https only, as the server takes them",
+        lambda r: _combine(_vitest(r, at_least=125), _vitest_file(r, "src/pages/journals/links.test.ts")),
+    ),
+    ("ADR-0043 records 16d-1's decisions", _adr_16d1),
+]
+
+
+def _gate_16d1() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (16c-3): {name}", check)
+        for name, check in GATES["16c3"].criteria
+    ]
+    return Gate(
+        number="16d1",
+        title="Stage 16d-1: comments and links on a journal",
+        steps=_12a_steps("16d1"),
+        criteria=[*_16D1_CRITERIA, *regression],
+    )
+
+
+GATES["16d1"] = _gate_16d1()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

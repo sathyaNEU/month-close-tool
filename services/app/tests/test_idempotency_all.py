@@ -253,6 +253,10 @@ def _journals(r: Replayer, engine: Engine) -> None:
     }
     att = r.post(one + "/attachments", url + "/attachments", AUTHOR, pdf)
     r.post(one + "/attachments/{attachment_id}:remove", f"{url}/attachments/{att['attachment_id']}:remove", AUTHOR)
+    link = {"url": "https://contracts.example/carrier-2026", "label": "Carrier contract"}  # Stage 16d-1
+    added = r.post(one + "/links", url + "/links", AUTHOR, link)
+    r.post(one + "/links/{link_id}:remove", f"{url}/links/{added['link_id']}:remove", AUTHOR)
+    r.post(one + "/comments", url + "/comments", APPROVER, {"body": "Which carrier is this for?"})
     for verb, user, extra in (
         ("submit", AUTHOR, None), ("recall", AUTHOR, None), ("submit", AUTHOR, None),
         ("reject", APPROVER, {"reason": "wrong account"}), ("submit", AUTHOR, None), ("approve", APPROVER, None),

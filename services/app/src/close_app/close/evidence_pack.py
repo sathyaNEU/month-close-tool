@@ -23,6 +23,7 @@
 - **The ERP's answers** (Stage 16c-1) for the period's journals: each check, post and reversal, with the ERP's code,
   message and document. And the period's file extracts (Stage 16c-2): who made each and when, its manifest, and the
   journals it holds at the revision and content hash it holds them at.
+- **Comments and links** (Stage 16d-1) on the period's journals: who wrote or added each and when, removed links too.
 - **Journal rules' runs** (Stage 16b-2) for the entity and period: who or what asked, the rule's version, what each
   read, made and skipped, and why. The journals themselves carry the rule, its version and, for a prior-period
   adjustment, the period it belongs to; the matched groups whose difference a journal books are linked to it.
@@ -92,6 +93,16 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
         "erp_postings.csv",
         "SELECT * FROM erp_postings WHERE journal_id IN "
         "(SELECT journal_id FROM journals WHERE entity_id = :e AND period = :p) ORDER BY at, posting_id",
+    ),
+    (  # Stage 16d-1: the comments on the period's journals, and their links (removed ones too)
+        "journal_comments.csv",
+        "SELECT * FROM journal_comments WHERE journal_id IN "
+        "(SELECT journal_id FROM journals WHERE entity_id = :e AND period = :p) ORDER BY created_at, comment_id",
+    ),
+    (
+        "journal_links.csv",
+        "SELECT * FROM journal_links WHERE journal_id IN "
+        "(SELECT journal_id FROM journals WHERE entity_id = :e AND period = :p) ORDER BY added_at, link_id",
     ),
     (  # Stage 16c-2: the period's file extracts for an ERP without a connector, and the journals each holds
         "journal_extracts.csv",

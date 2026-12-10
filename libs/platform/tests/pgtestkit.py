@@ -43,6 +43,7 @@ TABLES = (
     ", matching_upload_rejects, matching_uploads, matching_tables, reconciliation_item_matches, journal_match_items"
     ", journal_rule_runs, journal_match_groups"  # Stage 16b
     ", erp_postings, journal_extracts, journal_extract_journals"  # Stage 16c
+    ", journal_comments, journal_links"  # Stage 16d
 )
 
 

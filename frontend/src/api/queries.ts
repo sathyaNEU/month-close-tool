@@ -216,6 +216,47 @@ export function useImportJournals(entityId: string) {
   });
 }
 
+// ---------------------------------------------------------------------------------------------- comments, links (16d)
+
+export const useJournalComments = (journalId: string) =>
+  useQuery({
+    queryKey: ["journal", journalId, "comments"] as const,
+    queryFn: ({ signal }) => api.comments(journalId, signal),
+  });
+
+/** Comment on a journal. The key lasts until the comment is written, so a second click can't write it twice. */
+export function useAddComment(journalId: string) {
+  const client = useQueryClient();
+  const [key, setKey] = useState(newId);
+  return useMutation({
+    mutationFn: (body: string) => api.comment(journalId, body, key),
+    onSuccess: () => {
+      setKey(newId());
+      void client.invalidateQueries({ queryKey: ["journal", journalId, "comments"] });
+    },
+  });
+}
+
+export const useJournalLinks = (journalId: string) =>
+  useQuery({
+    queryKey: ["journal", journalId, "links"] as const,
+    queryFn: ({ signal }) => api.links(journalId, signal),
+  });
+
+export function useLinkChanges(journalId: string) {
+  const client = useQueryClient();
+  const refresh = () => void client.invalidateQueries({ queryKey: ["journal", journalId, "links"] });
+  const add = useMutation({
+    mutationFn: (link: { url: string; label: string }) => api.addLink(journalId, link, newId()),
+    onSuccess: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: (linkId: string) => api.removeLink(journalId, linkId, newId()),
+    onSuccess: refresh,
+  });
+  return { add, remove };
+}
+
 // ---------------------------------------------------------------------------------------------- the ERP (16c)
 
 /** A journal's answers from the ERP, oldest first: each check, post and reversal. */

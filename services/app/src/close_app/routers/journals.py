@@ -13,6 +13,8 @@
     POST /journals/{id}/attachments                      add one (base64 JSON; drafts only)
     GET  /journals/{id}/attachments/{a}                  download one
     POST /journals/{id}/attachments/{a}:remove           mark one removed (drafts only)
+    GET  /journals/{id}/comments, POST                   comments, from anyone who may read it (16d-1)
+    GET  /journals/{id}/links, POST, POST .../{l}:remove links its preparer adds to a draft (16d-1)
     POST /journal-imports?entity_id=&submit=             a CSV file or an XLSX workbook of journals, all or nothing
     GET  /journal-imports/{import_id}                    an import's record
     GET  /journal-batches, POST /journal-batches         batches
@@ -37,7 +39,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, Header, Query, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Connection, RowMapping, text
 
 from close_app import audit, idempotency, paging, workflow_configs
@@ -48,9 +50,13 @@ from close_app.api_models import (
     ErpPostingList,
     History,
     Journal,
+    JournalComment,
+    JournalCommentList,
     JournalCount,
     JournalImport,
     JournalImportRecord,
+    JournalLink,
+    JournalLinkList,
     JournalList,
     JournalSetup,
     RecurringSchedule,
@@ -61,7 +67,7 @@ from close_app.context import AppContext
 from close_app.errors import Problem, busy
 from close_app.guard import Caller, deny, not_found, require
 from close_app.identity import Principal
-from close_app.journals import attachments, batches, evidence, imports, store, tasks, workflow, xlsx
+from close_app.journals import attachments, batches, comments, evidence, imports, store, tasks, workflow, xlsx
 from close_app.journals.setup import active
 from close_app.logs import request_id_var
 from close_contracts.config.envelope import SLUG
@@ -89,6 +95,28 @@ class AttachmentBody(BaseModel):
     file_name: str = Field(min_length=1, max_length=255)
     content_type: str = Field(min_length=3, max_length=200)
     content_base64: str = Field(min_length=4, max_length=14_000_000)
+
+
+class CommentBody(BaseModel):
+    """Stage 16d-1: plain text, kept as written."""
+
+    model_config = ConfigDict(extra="forbid")
+    body: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("body")
+    @classmethod
+    def _says_something(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a comment needs some text")
+        return value
+
+
+class LinkBody(BaseModel):
+    """Stage 16d-1: an https address, opened in a new tab, and what it is."""
+
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(min_length=9, max_length=2000, pattern=r"^https://\S+$")
+    label: str = Field(min_length=1, max_length=200)
 
 
 class BatchBody(BaseModel):
@@ -754,6 +782,103 @@ def remove_attachment(
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         row = _journal(tx, p, journal_id, Action.JOURNAL_PREPARE, lock=True)
         return 200, attachments.remove(tx, row, attachment_id, p=p, request_id=_rid()), store.target(row)
+
+    return idempotency.run_once(_ctx(request).engine, request, p.user_id, {}, effect)
+
+
+# ---------------------------------------------------------------------------------------------- comments and links
+
+
+@router.get(
+    "/journals/{journal_id:uuid}/comments",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="journal_comments",
+    responses=described(JournalCommentList),
+)
+def journal_comments(request: Request, p: Caller, journal_id: UUID) -> dict[str, Any]:
+    """Stage 16d-1: the journal's comments, oldest first (the first 500, and how many there are)."""
+    with _ctx(request).engine.connect() as conn:
+        row = _journal(conn, p, journal_id, Action.JOURNAL_READ)
+        return comments.comments(conn, row)
+
+
+@router.post(
+    "/journals/{journal_id:uuid}/comments",
+    status_code=201,
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="comment_on_journal",
+    responses=described(JournalComment, status=201),
+)
+def comment_on_journal(
+    request: Request,
+    p: Caller,
+    journal_id: UUID,
+    body: CommentBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Anyone who may read the journal may comment on it, at any status. A comment is never changed or removed."""
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = _journal(tx, p, journal_id, Action.JOURNAL_READ)
+        written = comments.comment(tx, row, body.body, p=p, request_id=_rid())
+        return 201, written, store.target(row)
+
+    return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
+
+
+@router.get(
+    "/journals/{journal_id:uuid}/links",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="journal_links",
+    responses=described(JournalLinkList),
+)
+def journal_links(request: Request, p: Caller, journal_id: UUID) -> dict[str, Any]:
+    """Stage 16d-1: the journal's links, removed ones included (20 live at most)."""
+    with _ctx(request).engine.connect() as conn:
+        row = _journal(conn, p, journal_id, Action.JOURNAL_READ)
+        return {"items": comments.links(conn, row)}
+
+
+@router.post(
+    "/journals/{journal_id:uuid}/links",
+    status_code=201,
+    openapi_extra=access(Action.JOURNAL_PREPARE),
+    name="add_journal_link",
+    responses=described(JournalLink, status=201),
+)
+def add_journal_link(
+    request: Request,
+    p: Caller,
+    journal_id: UUID,
+    body: LinkBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """A link on a draft, by its preparer, as an attachment is."""
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = _journal(tx, p, journal_id, Action.JOURNAL_PREPARE, lock=True)
+        added = comments.add_link(tx, row, body.url, body.label, p=p, request_id=_rid())
+        return 201, added, store.target(row)
+
+    return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
+
+
+@router.post(
+    "/journals/{journal_id:uuid}/links/{link_id:uuid}:remove",
+    openapi_extra=access(Action.JOURNAL_PREPARE),
+    name="remove_journal_link",
+    responses=described(JournalLink),
+)
+def remove_journal_link(
+    request: Request,
+    p: Caller,
+    journal_id: UUID,
+    link_id: UUID,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = _journal(tx, p, journal_id, Action.JOURNAL_PREPARE, lock=True)
+        return 200, comments.remove_link(tx, row, link_id, p=p, request_id=_rid()), store.target(row)
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, {}, effect)
 

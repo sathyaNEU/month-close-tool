@@ -1,5 +1,16 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, night: 16d-1 built)
+
+- **16d-1 built** ([stage-16d1-summary.md](stage-16d1-summary.md), [ADR-0043](../adr/0043-journal-collaboration.md)): comments and links on a journal.
+  - Anyone who may read a journal comments on it, at any status. Comments are never changed or removed, and are audited and in the evidence pack.
+  - The preparer adds https links to a draft (20 at most). They open in a new tab, and a removed one is kept.
+  - Two panels on the journal's page, and a browser test with axe.
+  - Migration 0032, T86 and T87, gate 16d1.
+- **Running now:** gates 15e-2 to 16b-3 on a fresh stack at 5e8fe4e.
+- **Next:** 16d-2, the next approvers told when a journal reaches them (in the app now, and by email once you choose a service); then gates 16c1 to 16d2 on a fresh stack.
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, night: 16c-3 built, so 16c is complete)
 
 - **16c-3 built** ([stage-16c3-summary.md](stage-16c3-summary.md), [ADR-0042](../adr/0042-erp-adapter.md)): the ERP on screen, and imports that submit.

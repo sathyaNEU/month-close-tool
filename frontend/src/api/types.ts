@@ -169,3 +169,8 @@ export type JournalExtractDetail = Schemas["JournalExtractDetail"];
 export type JournalExtractList = Schemas["JournalExtractList"];
 export type JournalExtractWaiting = Schemas["JournalExtractWaiting"];
 export type ExtractTotals = Schemas["ExtractTotals"];
+// Stage 16d-1: comments and links on a journal.
+export type JournalComment = Schemas["JournalComment"];
+export type JournalCommentList = Schemas["JournalCommentList"];
+export type JournalLink = Schemas["JournalLink"];
+export type JournalLinkList = Schemas["JournalLinkList"];

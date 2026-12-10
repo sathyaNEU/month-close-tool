@@ -39,6 +39,7 @@ import { formatDate, formatDateTime, formatPeriod } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import { useWorkspace } from "../../app/workspace";
 import { Empty, Facts, Notice, Panel, type Crumb, type Fact } from "../../ui/page";
+import { Comments, Links } from "./Discussion";
 import { ErpPanel, Rejected } from "./ErpPanel";
 import { journalNumber } from "./shared";
 
@@ -163,6 +164,8 @@ function Loaded({ journal }: { journal: Journal }) {
               <Lines journal={journal} accounts={accounts} exponent={exponent} />
             </Panel>
             <Attachments journal={journal} />
+            <Links journal={journal} />
+            <Comments journal={journal} />
           </Stack>
         </Grid.Col>
         <Grid.Col span={{ base: 12, lg: 4 }}>

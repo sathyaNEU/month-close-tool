@@ -151,6 +151,39 @@ class ErpPostingList(_Described):
     items: list[ErpPosting]  # oldest first: the journal's last 200
 
 
+class JournalComment(_Described):
+    """A comment on a journal (Stage 16d-1): by anyone who may read it, kept as written, never changed or removed."""
+
+    comment_id: str
+    journal_id: str
+    author: str
+    body: str
+    created_at: str
+
+
+class JournalCommentList(_Described):
+    items: list[JournalComment]  # oldest first: the first 500
+    total: int  # how many the journal has
+
+
+class JournalLink(_Described):
+    """A link on a journal (Stage 16d-1): an https address and its label, added by the preparer while it is a draft.
+    A removed link is kept, marked removed."""
+
+    link_id: str
+    journal_id: str
+    url: str
+    label: str
+    added_by: str
+    added_at: str
+    removed_by: str | None
+    removed_at: str | None
+
+
+class JournalLinkList(_Described):
+    items: list[JournalLink]  # removed ones too, the first 200; 20 live at most
+
+
 class ExtractTotals(_Described):
     journals: int
     debit_minor: int

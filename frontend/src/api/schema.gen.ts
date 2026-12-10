@@ -2960,6 +2960,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/journals/{journal_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Journal Comments
+         * @description Stage 16d-1: the journal's comments, oldest first (the first 500, and how many there are).
+         */
+        get: operations["journal_comments_api_v1_journals__journal_id__comments_get"];
+        put?: never;
+        /**
+         * Comment On Journal
+         * @description Anyone who may read the journal may comment on it, at any status. A comment is never changed or removed.
+         */
+        post: operations["comment_on_journal_api_v1_journals__journal_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/journals/{journal_id}/erp-answers": {
         parameters: {
             query?: never;
@@ -2991,6 +3015,47 @@ export interface paths {
         get: operations["journal_history_api_v1_journals__journal_id__history_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/journals/{journal_id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Journal Links
+         * @description Stage 16d-1: the journal's links, removed ones included (20 live at most).
+         */
+        get: operations["journal_links_api_v1_journals__journal_id__links_get"];
+        put?: never;
+        /**
+         * Add Journal Link
+         * @description A link on a draft, by its preparer, as an attachment is.
+         */
+        post: operations["add_journal_link_api_v1_journals__journal_id__links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/journals/{journal_id}/links/{link_id}:remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Journal Link */
+        post: operations["remove_journal_link_api_v1_journals__journal_id__links__link_id__remove_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5938,15 +6003,55 @@ export interface components {
             /** Period */
             period: string;
         };
+        /**
+         * CommentBody
+         * @description Stage 16d-1: plain text, kept as written.
+         */
+        close_app__routers__journals__CommentBody: {
+            /** Body */
+            body: string;
+        };
+        /**
+         * LinkBody
+         * @description Stage 16d-1: an https address, opened in a new tab, and what it is.
+         */
+        close_app__routers__journals__LinkBody: {
+            /** Label */
+            label: string;
+            /** Url */
+            url: string;
+        };
         /** RunBody */
         close_app__routers__ledger__RunBody: {
             /** Entity Id */
             entity_id: string;
         };
+        /**
+         * CommentBody
+         * @description A comment on one item or one group of the match set's results in the entity.
+         */
+        close_app__routers__matching__CommentBody: {
+            /** Body */
+            body: string;
+            /** Entity Id */
+            entity_id: string;
+            /** Group Id */
+            group_id?: string | null;
+            /** Item Id */
+            item_id?: string | null;
+        };
         /** RunBody */
         close_app__routers__posting__RunBody: {
             /** Entity Id */
             entity_id: string;
+        };
+        /** LinkBody */
+        close_app__routers__reconciliations__LinkBody: {
+            /**
+             * Journal Id
+             * Format: uuid
+             */
+            journal_id: string;
         };
         /** CloseTask */
         CloseTask: {
@@ -6126,20 +6231,6 @@ export interface components {
          * @enum {string}
          */
         CommandKind: "confirm" | "reject" | "manual_match" | "unmatch" | "hold" | "release";
-        /**
-         * CommentBody
-         * @description A comment on one item or one group of the match set's results in the entity.
-         */
-        CommentBody: {
-            /** Body */
-            body: string;
-            /** Entity Id */
-            entity_id: string;
-            /** Group Id */
-            group_id?: string | null;
-            /** Item Id */
-            item_id?: string | null;
-        };
         /**
          * ConfigKind
          * @enum {string}
@@ -7177,6 +7268,29 @@ export interface components {
             total_debit_minor: bigint;
         };
         /**
+         * JournalComment
+         * @description A comment on a journal (Stage 16d-1): by anyone who may read it, kept as written, never changed or removed.
+         */
+        JournalComment: {
+            /** Author */
+            author: string;
+            /** Body */
+            body: string;
+            /** Comment Id */
+            comment_id: string;
+            /** Created At */
+            created_at: string;
+            /** Journal Id */
+            journal_id: string;
+        };
+        /** JournalCommentList */
+        JournalCommentList: {
+            /** Items */
+            items: components["schemas"]["JournalComment"][];
+            /** Total */
+            total: number;
+        };
+        /**
          * JournalCount
          * @description How many journals a list's filters select (Stage 12a): Home's tiles count without loading the journals.
          */
@@ -7469,6 +7583,34 @@ export interface components {
             values: {
                 [key: string]: string;
             };
+        };
+        /**
+         * JournalLink
+         * @description A link on a journal (Stage 16d-1): an https address and its label, added by the preparer while it is a draft.
+         *     A removed link is kept, marked removed.
+         */
+        JournalLink: {
+            /** Added At */
+            added_at: string;
+            /** Added By */
+            added_by: string;
+            /** Journal Id */
+            journal_id: string;
+            /** Label */
+            label: string;
+            /** Link Id */
+            link_id: string;
+            /** Removed At */
+            removed_at: string | null;
+            /** Removed By */
+            removed_by: string | null;
+            /** Url */
+            url: string;
+        };
+        /** JournalLinkList */
+        JournalLinkList: {
+            /** Items */
+            items: components["schemas"]["JournalLink"][];
         };
         /** JournalList */
         JournalList: {
@@ -7842,14 +7984,6 @@ export interface components {
             next_cursor: string | null;
             /** Version */
             version: number;
-        };
-        /** LinkBody */
-        LinkBody: {
-            /**
-             * Journal Id
-             * Format: uuid
-             */
-            journal_id: string;
         };
         /**
          * MatchDifferences
@@ -17628,6 +17762,74 @@ export interface operations {
             };
         };
     };
+    journal_comments_api_v1_journals__journal_id__comments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                journal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalCommentList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    comment_on_journal_api_v1_journals__journal_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                journal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["close_app__routers__journals__CommentBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalComment"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     journal_erp_answers_api_v1_journals__journal_id__erp_answers_get: {
         parameters: {
             query?: never;
@@ -17677,6 +17879,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["History"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    journal_links_api_v1_journals__journal_id__links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                journal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalLinkList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_journal_link_api_v1_journals__journal_id__links_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                journal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["close_app__routers__journals__LinkBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalLink"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_journal_link_api_v1_journals__journal_id__links__link_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                journal_id: string;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalLink"];
                 };
             };
             /** @description Validation Error */
@@ -18723,7 +19027,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CommentBody"];
+                "application/json": components["schemas"]["close_app__routers__matching__CommentBody"];
             };
         };
         responses: {
@@ -21418,7 +21722,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LinkBody"];
+                "application/json": components["schemas"]["close_app__routers__reconciliations__LinkBody"];
             };
         };
         responses: {
