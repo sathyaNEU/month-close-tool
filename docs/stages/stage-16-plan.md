@@ -152,6 +152,52 @@ Changes from the outline above:
    - an extract is a record: it can be made again, and each says which journals it holds.
 5. **An import may submit what it creates:** the importer asks for it on the import screen, and the journals, still checked all or nothing, are submitted and routed as if each were submitted by hand.
 
+*Detailed 2026-12-10, before building it, in three parts, each with its own gate:*
+
+- **16c-1, the adapter, the stand-in ERP, and checking before posting.**
+  - **The adapter** (`close_app.erp`) has three calls, each over many journals and idempotent by journal and revision:
+    - `check`: each journal is acceptable, or refused with the ERP's code and message;
+    - `post`: each is accepted with a document id and a link, or rejected with a code and message;
+    - `reverse`: a document is reversed, answered the same way.
+
+    The install chooses its adapter (`CLOSE_ERP_ADAPTER`):
+    - `none`, the default: nothing is checked, and an outside feed writes documents back through `POST /posting/status`, as today;
+    - `standin`, the stack's;
+    - Workday's comes in Stage 22.
+
+    Calls go out with a timeout, never inside a database transaction, and each journal's last answer is kept.
+  - **The stand-in ERP:** a small service on the stack (`services/erp_standin`, FastAPI, already a dependency), with its own state:
+    - its chart: the sample chart's accounts less a few, so that some journals are refused;
+    - each entity's ERP periods, open or closed;
+    - the documents it is sent, kept;
+    - a rule that rejects journals above an amount, configurable per entity, so that a test can see a rejection after a check passed.
+
+    It answers as an ERP would: document ids, links to them, codes and messages, the same answer to the same journal and revision.
+  - **Checking before posting:**
+    - A posting run asks the adapter to check its candidates before it freezes them, outside the transaction.
+    - A journal the ERP refuses stays approved, with the ERP's reason and when on it, and the run lists it as skipped with why. The rest post.
+    - The next run checks it again.
+  - **Posting to the ERP:** with an adapter, a scheduler task sends journals posted to the GL and not yet sent.
+    - An accepted journal becomes `erp_confirmed`, with its document id and link.
+    - A rejected one becomes `erp_rejected`, a new status, with the ERP's message.
+    - Without an adapter, the outside feed does this.
+  - **The write-back** (`POST /posting/status`) takes a rejection beside a confirmation: a status, the ERP's message and a link to its document, as BlackLine's write-back has them.
+  - **Correcting a rejection:** an `erp_rejected` journal is reversed in the GL, and the reversal isn't sent to the ERP, which never took the original. Its corrected copy is a new draft. The ledger keeps what it posted.
+  - Migration 0030 (statuses, ERP columns, `erp_postings` keeping every call's answer), evidence pack, audit, threat rows, gate 16c1.
+- **16c-2, file extracts** for an ERP without a connector.
+  - An extract is a record: the entity, the period, the posted journals it holds (each id with its content hash), who made it and when, and a manifest. The manifest gives the count, the totals per currency and each file's SHA-256, in layout version 1.
+  - Its files are made again from the record on download and checked against the manifest: journals and lines as CSV, and the same as JSON lines. The app holds no object-store keys and keeps no copies.
+  - `POST /api/v1/journal-extracts` (`journal.post`, by those who may post), a list a page at a time, one extract, and its download as a ZIP. Each extract is audited.
+  - Gate 16c2.
+- **16c-3, on screen, imports that submit, and the gate.**
+  - A journal shows the ERP's answer: its document with a link, or its rejection with the message, and Correct it (reverse, and a copy as a draft).
+  - A posting run lists what the ERP's check refused, with why.
+  - An Extracts page: make one for a period, list them, download.
+  - The import screen asks whether to submit what it creates. The import is still all or nothing, and the submission too: one journal that can't be submitted refuses the import, with why.
+  - The gate's tests:
+    - on the stack, a run where the ERP refuses one journal and posts the rest, a rejection after posting, and its correction;
+    - in the browser with axe, a rejected journal corrected, and an extract made and downloaded.
+
 ## 16d decisions
 
 1. **Comments on a journal,** from anyone who may read it: 1 to 4,000 characters, never changed or removed (the app's role can't), shown on the journal's page with who wrote them and when, and in the period's evidence pack.
