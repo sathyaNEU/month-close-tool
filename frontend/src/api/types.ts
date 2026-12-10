@@ -100,3 +100,9 @@ export interface Page<T> {
   next_cursor?: string | null;
 }
 export type SupportingRunDetail = Schemas["SupportingRunDetail"];
+// Stage 15: transaction matching.
+export type MatchingRun = Schemas["MatchingRun"];
+export type MatchingRunList = Schemas["MatchingRunList"];
+export type MatchingCatalog = Schemas["MatchingCatalog"];
+export type MatchSetCard = Schemas["MatchSetCard"];
+export type MatchSetLibrary = Schemas["MatchSetLibrary"];

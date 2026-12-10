@@ -1113,6 +1113,28 @@ class MatchingRunList(_Described):
     next_cursor: str | None = None  # send it back as ``cursor`` for the next page; None on the last
 
 
+class MatchSetCard(_Described):
+    """A match set in the library (Stage 15c): the version that runs (or, before one is active, the latest), the
+    latest version's number and status, and the latest run in each entity where the caller reads matching."""
+
+    match_set_id: str
+    name: str
+    kind: str
+    entity_ids: list[str]
+    sources: list[str]  # "role: data source", for example "a: stripe_payouts"
+    pass_rules: int
+    automatic_rules: int
+    timing_rules: int
+    active_version: int | None
+    latest_version: int
+    latest_status: Literal["draft", "submitted", "approved", "active", "retired"]
+    last_runs: list[MatchingRun]
+
+
+class MatchSetLibrary(_Described):
+    items: list[MatchSetCard]
+
+
 class CatalogColumn(_Described):
     name: str
     type: str  # the rule language's type: string, bigint, decimal, date, timestamp, boolean

@@ -317,3 +317,33 @@ def test_the_catalog_offers_what_the_contracts_allow(client: TestClient, ready: 
     }  # fmt: skip
     assert catalog["conditions"] == ["key_equals", "text", "date_window", "amount", "sign", "currency", "expression"]
     assert "fuzzy" in catalog["text_ops"]
+
+
+def test_the_library_shows_each_visible_match_set_with_its_last_run_per_entity(
+    client: TestClient, engine: Engine, ctx: AppContext, fake: FakeComputeBackend, relay: Relay, ready: None
+) -> None:
+    """Stage 15c: a card per match set the caller may see, describing the version that runs, with the latest version's
+    status and the latest run in each of the caller's entities."""
+    first = start(client).json()
+    play(relay, ctx, fake, first["run_id"], result_of(first))
+    second = start(client).json()
+    start(client, EU_MATCHER, EU_SET, "EU01")
+    mine = described(api_models.MatchSetLibrary, client.get("/api/v1/matching/sets", headers=h(MATCHER)).json())
+    cards = {c["match_set_id"]: c for c in mine["items"]}
+    assert set(cards) == {US_SET}  # EU01's match set isn't visible to a US01 match preparer
+    card = cards[US_SET]
+    assert (card["name"], card["entity_ids"], card["sources"]) == (
+        BY_ID[US_SET].name,
+        ["US01"],
+        ["a: stripe_payouts", "b: bank_bai2"],
+    )
+    assert (card["pass_rules"], card["automatic_rules"], card["active_version"], card["latest_status"]) == (
+        2,
+        1,
+        1,
+        "active",
+    )
+    assert [r["run_id"] for r in card["last_runs"]] == [second["run_id"]]  # the latest, still running
+    both = client.get("/api/v1/matching/sets", headers=h(AUDITOR)).json()["items"]
+    assert [c["match_set_id"] for c in both] == [US_SET]  # the auditor is in US01 only
+    assert client.get("/api/v1/matching/sets", headers=h(EU_MATCHER)).json()["items"][0]["match_set_id"] == EU_SET

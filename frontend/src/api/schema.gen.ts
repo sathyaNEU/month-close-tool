@@ -2827,6 +2827,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/matching/sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Match Set Library
+         * @description Every match set the caller may see, as a card: what its running version matches, the latest version's status,
+         *     and its latest run in each of the caller's entities.
+         */
+        get: operations["match_set_library_api_v1_matching_sets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications": {
         parameters: {
             query?: never;
@@ -6281,6 +6302,45 @@ export interface components {
             items: components["schemas"]["MatchingRun"][];
             /** Next Cursor */
             next_cursor?: string | null;
+        };
+        /**
+         * MatchSetCard
+         * @description A match set in the library (Stage 15c): the version that runs (or, before one is active, the latest), the
+         *     latest version's number and status, and the latest run in each entity where the caller reads matching.
+         */
+        MatchSetCard: {
+            /** Active Version */
+            active_version: number | null;
+            /** Automatic Rules */
+            automatic_rules: number;
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Kind */
+            kind: string;
+            /** Last Runs */
+            last_runs: components["schemas"]["MatchingRun"][];
+            /**
+             * Latest Status
+             * @enum {string}
+             */
+            latest_status: "draft" | "submitted" | "approved" | "active" | "retired";
+            /** Latest Version */
+            latest_version: number;
+            /** Match Set Id */
+            match_set_id: string;
+            /** Name */
+            name: string;
+            /** Pass Rules */
+            pass_rules: number;
+            /** Sources */
+            sources: string[];
+            /** Timing Rules */
+            timing_rules: number;
+        };
+        /** MatchSetLibrary */
+        MatchSetLibrary: {
+            /** Items */
+            items: components["schemas"]["MatchSetCard"][];
         };
         /** MemberBody */
         MemberBody: {
@@ -14704,6 +14764,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    match_set_library_api_v1_matching_sets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchSetLibrary"];
                 };
             };
         };

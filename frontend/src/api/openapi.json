@@ -6671,6 +6671,116 @@
         "title": "LinkBody",
         "type": "object"
       },
+      "MatchSetCard": {
+        "additionalProperties": false,
+        "description": "A match set in the library (Stage 15c): the version that runs (or, before one is active, the latest), the\nlatest version's number and status, and the latest run in each entity where the caller reads matching.",
+        "properties": {
+          "active_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Version"
+          },
+          "automatic_rules": {
+            "title": "Automatic Rules",
+            "type": "integer"
+          },
+          "entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_runs": {
+            "items": {
+              "$ref": "#/components/schemas/MatchingRun"
+            },
+            "title": "Last Runs",
+            "type": "array"
+          },
+          "latest_status": {
+            "enum": [
+              "draft",
+              "submitted",
+              "approved",
+              "active",
+              "retired"
+            ],
+            "title": "Latest Status",
+            "type": "string"
+          },
+          "latest_version": {
+            "title": "Latest Version",
+            "type": "integer"
+          },
+          "match_set_id": {
+            "title": "Match Set Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pass_rules": {
+            "title": "Pass Rules",
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "timing_rules": {
+            "title": "Timing Rules",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "match_set_id",
+          "name",
+          "kind",
+          "entity_ids",
+          "sources",
+          "pass_rules",
+          "automatic_rules",
+          "timing_rules",
+          "active_version",
+          "latest_version",
+          "latest_status",
+          "last_runs"
+        ],
+        "title": "MatchSetCard",
+        "type": "object"
+      },
+      "MatchSetLibrary": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MatchSetCard"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MatchSetLibrary",
+        "type": "object"
+      },
       "MatchingCatalog": {
         "additionalProperties": false,
         "description": "What the matching builders offer (Stage 15c), from the contracts: what a data source can read and map to, the\nrule language's functions, and the choices of every part of a match set.",
@@ -25906,6 +26016,28 @@
         },
         "summary": "Get Matching Run",
         "x-close-access": "matching.read"
+      }
+    },
+    "/api/v1/matching/sets": {
+      "get": {
+        "description": "Every match set the caller may see, as a card: what its running version matches, the latest version's status,\nand its latest run in each of the caller's entities.",
+        "operationId": "match_set_library_api_v1_matching_sets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchSetLibrary",
+                  "title": "Response Match Set Library Api V1 Matching Sets Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Match Set Library",
+        "x-close-access": "config.read"
       }
     },
     "/api/v1/notifications": {

@@ -252,6 +252,7 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", MR, in_us01(MATCH_READERS), None),
     ("GET", MR + "/{run_id}", in_us01(MATCH_READERS), None),
     ("GET", "/api/v1/matching/catalog", anywhere(EVERYONE), None),  # Stage 15c: what the builders offer
+    ("GET", "/api/v1/matching/sets", anywhere(EVERYONE), None),  # the library, filtered to what one may see
     ("GET", "/api/v1/gl/balances", in_us01(READERS), None),
     ("GET", "/api/v1/gl/roll-forward", in_us01(READERS), None),
     ("POST", "/api/v1/erp/trial-balances", in_us01(INTEGRATIONS), "erp-csv"),

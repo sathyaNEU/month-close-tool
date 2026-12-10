@@ -2,7 +2,7 @@
 // and the person's menu, and a navigation grouped by module, each entry shown only to whoever may use it. It loads who
 // is signed in first; a 401 shows the signed-out page.
 
-import { Analytics, Book, ChartLine, DocumentTasks, Home, ListChecked, Settings, UserAvatar } from "../ui/icons";
+import { Analytics, Book, ChartLine, DocumentTasks, Home, ListChecked, Matching, Settings, UserAvatar } from "../ui/icons";
 import {
   ActionIcon,
   AppShell,
@@ -132,6 +132,15 @@ function Frame() {
       label: "nav.module.reconciliations",
       icon: DocumentTasks,
       entries: [{ to: "/reconciliations", label: "nav.reconciliations", shown: reads }],
+    },
+    {
+      label: "nav.module.matching", // Stage 15c
+      icon: Matching,
+      entries: [
+        { to: "/matching/sets", label: "nav.matchSets", shown: configures },
+        { to: "/matching/data-sources", label: "nav.dataSources", shown: configures },
+        { to: "/matching/runs", label: "nav.matchingRuns", shown: workspace.can("matching.read") },
+      ],
     },
     {
       label: "nav.module.journals",

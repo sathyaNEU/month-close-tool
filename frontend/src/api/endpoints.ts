@@ -52,6 +52,10 @@ import type {
   RoleInfo,
   SupportingRun,
   SupportingRunList,
+  MatchingCatalog,
+  MatchingRun,
+  MatchingRunList,
+  MatchSetLibrary,
   UserRoles,
   RollForward,
   WhoAmI,
@@ -177,6 +181,21 @@ export const api = {
         ...(body === undefined ? {} : { body }),
       }),
     ),
+  // Stage 15: matching runs, of one match set or of every one, and what the builders offer.
+  matchingRuns: (query: { entity_id: string; match_set_id?: string; cursor?: string }, signal?: AbortSignal) =>
+    data(request<MatchingRunList>("/api/v1/matching/runs", { query, signal })),
+  matchingRun: (runId: string, signal?: AbortSignal) =>
+    data(request<MatchingRun>(`/api/v1/matching/runs/${encodeURIComponent(runId)}`, { signal })),
+  startMatchingRun: (matchSetId: string, entityId: string, key: string) =>
+    data(
+      request<MatchingRun>("/api/v1/matching/runs", {
+        method: "POST",
+        body: { match_set_id: matchSetId, entity_id: entityId },
+        idempotencyKey: key,
+      }),
+    ),
+  matchingCatalog: (signal?: AbortSignal) => data(request<MatchingCatalog>("/api/v1/matching/catalog", { signal })),
+  matchSets: (signal?: AbortSignal) => data(request<MatchSetLibrary>("/api/v1/matching/sets", { signal })),
   // Stage 8c-2: supporting-balances runs.
   supportingRuns: (entityId: string, cursor?: string, signal?: AbortSignal) =>
     data(request<SupportingRunList>("/api/v1/supporting/runs", { query: { entity_id: entityId, cursor }, signal })),

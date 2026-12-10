@@ -1,0 +1,145 @@
+/**
+ * Match sets and data sources as the configuration API stores them (Stage 15c): the TypeScript side of
+ * `close_contracts.config.match_set` and `close_contracts.config.data_source`. The server validates every version
+ * it saves; the UI reads them with these shapes and builds drafts in them.
+ */
+import type { Expr } from "./expr";
+
+export type Role = "a" | "b" | "c";
+
+export interface SourceBinding {
+  role: Role;
+  source_id: string;
+  scope?: Expr | null;
+}
+
+export interface KeyEquals {
+  condition: "key_equals";
+  left: Expr;
+  right: Expr;
+}
+
+export interface TextMatch {
+  condition: "text";
+  op: string;
+  left: Expr;
+  right: Expr;
+  min_needle_length?: number;
+  pattern?: string | null;
+  group?: number;
+  algorithm?: string | null;
+  min_similarity_bps?: number | null;
+}
+
+export interface DateWindow {
+  condition: "date_window";
+  left: Expr;
+  right: Expr;
+  unit: string;
+  before: number;
+  after: number;
+  calendar?: string | null;
+}
+
+export interface AmountTolerance {
+  condition: "amount";
+  left: Expr;
+  right: Expr;
+  mode: string;
+  absolute_minor?: number;
+  bps?: number;
+  cap_minor?: number;
+}
+
+export interface SignRule {
+  condition: "sign";
+  mode: string;
+}
+
+export interface CurrencyRule {
+  condition: "currency";
+  mode: string;
+  tolerance_bps?: number;
+}
+
+export interface ExpressionCondition {
+  condition: "expression";
+  expr: Expr;
+}
+
+export type Condition =
+  | KeyEquals
+  | TextMatch
+  | DateWindow
+  | AmountTolerance
+  | SignRule
+  | CurrencyRule
+  | ExpressionCondition;
+
+export interface Limits {
+  max_candidates_per_item: number;
+  max_block_pairs: number;
+  subset_max_candidates: number;
+  work_budget: number;
+}
+
+export interface PassRule {
+  rule_id: string;
+  name: string;
+  kind: string;
+  sides: Role[];
+  outcome: string;
+  ambiguity: string;
+  allow_ambiguous_auto: boolean;
+  conditions: Condition[];
+  group_by: Expr[];
+  limits: Limits;
+}
+
+export interface TimingRule {
+  rule_id: string;
+  role: Role;
+  when: Expr;
+  expected_clear_business_days: number;
+  calendar: string;
+}
+
+export interface MatchSetSpec {
+  match_set_id: string;
+  name: string;
+  kind: "matching" | "intercompany";
+  entity_ids: string[];
+  sources: SourceBinding[];
+  pass_rules: PassRule[];
+  timing_rules: TimingRule[];
+  owners: { preparer: string; reviewer: string };
+  schedule: { mode: string; at_utc?: string | null };
+}
+
+export interface DataSourceSpec {
+  source_id: string;
+  description: string;
+  landing_table: string;
+  identity_key: string[];
+  mapping: Record<string, Expr>;
+  filter?: Expr | null;
+  sign: string;
+  incremental: { mode: string; column?: string | null; lookback_days: number };
+}
+
+/** A version's specification, read as a match set: the server wrote it, so its shape holds. */
+export function asMatchSet(spec: unknown): MatchSetSpec {
+  return spec as MatchSetSpec;
+}
+
+/** A version's specification, read as a data source. */
+export function asDataSource(spec: unknown): DataSourceSpec {
+  return spec as DataSourceSpec;
+}
+
+export const NEW_LIMITS: Limits = {
+  max_candidates_per_item: 50,
+  max_block_pairs: 1_000_000,
+  subset_max_candidates: 24,
+  work_budget: 1_048_576,
+};

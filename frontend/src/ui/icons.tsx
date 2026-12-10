@@ -5,6 +5,7 @@
  */
 import {
   IconAlertTriangleFilled,
+  IconArrowsExchange,
   IconBook,
   IconCalendar,
   IconChartBar,
@@ -54,6 +55,7 @@ export const DocumentTasks = decorative(IconFileCheck, "DocumentTasks");
 export const Download = decorative(IconDownload, "Download");
 export const Home = decorative(IconHome, "Home");
 export const ListChecked = decorative(IconListCheck, "ListChecked");
+export const Matching = decorative(IconArrowsExchange, "Matching");
 export const Play = decorative(IconPlayerPlay, "Play");
 export const Renew = decorative(IconRefresh, "Renew");
 export const Search = decorative(IconSearch, "Search");

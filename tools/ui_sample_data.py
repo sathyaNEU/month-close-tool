@@ -3,7 +3,8 @@
     uv run python tools/ui_sample_data.py [--base http://127.0.0.1:8088]
 
 Through devproxy, as the dev users: activates the SAMPLE chart, entities, approval matrix, three journal templates,
-close checklist and flux rules if they aren't active, and a recurring journal from November (Stage 9b); opens
+close checklist and flux rules if they aren't active, the bank template's data sources and match set (Stage 15c), and
+a recurring journal from November (Stage 9b); opens
 2026-09, 2026-11 and 2026-12 for US01, generates September's close checklist (Stage 9b), and adds journals in every
 state the UI shows:
 drafts, one sent back with a reason, journals waiting at level 1 (dave's inbox) and level 2 (erin's), approved
@@ -79,6 +80,31 @@ def _configs(author: User, approver: User) -> None:
         print(f"activated {resource} {v['config_id']}")
 
 
+MATCH_SET = "t3_stripe_bank_bai2_us01"  # Stage 15c: US01's Stripe payouts against its BAI2 bank credits
+
+
+def _matching(author: User, approver: User) -> None:
+    """The bank template's data sources and its match set, active, for the Transaction Matching screens: from the
+    contracts' templates, as the generator's sample data is matched in the template tests."""
+    from close_contracts.default_sources import DEFAULT_SOURCES  # a late import: --help needs none of it
+    from close_contracts.templates import BY_ID
+
+    match_set = BY_ID[MATCH_SET]
+    sources = {s.source_id: s for s in DEFAULT_SOURCES}
+    wanted = [("data-sources", sources[b.source_id].model_dump(mode="json")) for b in match_set.sources]
+    wanted.append(("match-sets", match_set.model_dump(mode="json")))
+    for resource, spec in wanted:
+        config_id = spec.get("source_id") or spec["match_set_id"]
+        if any(
+            i["status"] == "active" and i["config_id"] == config_id for i in author.get(f"/api/v1/{resource}")["items"]
+        ):
+            continue
+        v = author.post(f"/api/v1/{resource}", {"effective_from": "2026-11-01", "spec": spec})
+        for verb, who in (("submit", author), ("approve", approver), ("activate", approver)):
+            v = who.post(f"/api/v1/{resource}/{v['config_id']}/versions/{v['version']}:{verb}", etag=v["etag"])
+        print(f"activated {resource} {v['config_id']}")
+
+
 RECURRING = "sample_reserve_top_up"  # Stage 9b: US01's monthly reserve top-up, from November, not auto-approved
 
 
@@ -135,6 +161,7 @@ def main() -> int:
     args = parser.parse_args()
     alice, dave, erin = (User(args.base, n) for n in ("alice", "dave", "erin"))
     _configs(alice, dave)
+    _matching(alice, dave)
     _recurring(alice, dave)
     _periods(dave)
     _checklist(dave)

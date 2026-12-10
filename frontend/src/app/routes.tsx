@@ -66,6 +66,31 @@ export const routes: RouteObject[] = [
             lazy: async () => ({ Component: (await import("../pages/close/ChecklistPage")).ChecklistPage }),
           },
           { path: "flux", lazy: async () => ({ Component: (await import("../pages/close/FluxPage")).FluxPage }) },
+          // Stage 15c: Transaction Matching
+          {
+            path: "matching",
+            lazy: async () => ({ Component: (await import("../pages/matching/MatchSetsPage")).MatchSetsPage }),
+          },
+          {
+            path: "matching/sets",
+            lazy: async () => ({ Component: (await import("../pages/matching/MatchSetsPage")).MatchSetsPage }),
+          },
+          {
+            path: "matching/sets/:configId",
+            lazy: async () => ({ Component: (await import("../pages/matching/MatchSetPage")).MatchSetPage }),
+          },
+          {
+            path: "matching/data-sources",
+            lazy: async () => ({ Component: (await import("../pages/matching/DataSourcesPage")).DataSourcesPage }),
+          },
+          {
+            path: "matching/data-sources/:configId",
+            lazy: async () => ({ Component: (await import("../pages/matching/DataSourcesPage")).DataSourcePage }),
+          },
+          {
+            path: "matching/runs",
+            lazy: async () => ({ Component: (await import("../pages/matching/MatchingRunsPage")).MatchingRunsPage }),
+          },
           {
             path: "reconciliations",
             lazy: async () => ({

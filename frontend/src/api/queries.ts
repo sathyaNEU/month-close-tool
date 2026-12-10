@@ -353,6 +353,51 @@ export function useStartSupportingRun(entityId: string) {
   });
 }
 
+/** An entity's matching runs, of one match set or of every one, refreshed while one is working (Stage 15). */
+export const useMatchingRuns = (entityId: string | undefined, matchSetId?: string, cursor?: string) =>
+  useQuery({
+    queryKey: ["matching-runs", entityId ?? "", matchSetId ?? "", cursor ?? ""] as const,
+    queryFn: ({ signal }) =>
+      api.matchingRuns(
+        {
+          entity_id: entityId ?? "",
+          ...(matchSetId === undefined ? {} : { match_set_id: matchSetId }),
+          ...(cursor === undefined ? {} : { cursor }),
+        },
+        signal,
+      ),
+    placeholderData: (previous) => previous, // keep the last page on screen while the next one loads
+    enabled: Boolean(entityId),
+    refetchInterval: (query) => (query.state.data?.items.some((run) => run.status === "running") ? 3_000 : false),
+  });
+
+export function useStartMatchingRun(entityId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (matchSetId: string) => api.startMatchingRun(matchSetId, entityId, newId()),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["matching-runs", entityId] });
+    },
+  });
+}
+
+/** The match set library (Stage 15c), refreshed while a run in it is working. */
+export const useMatchSetLibrary = () =>
+  useQuery({
+    queryKey: ["matching-runs", "library"],
+    queryFn: ({ signal }) => api.matchSets(signal),
+    refetchInterval: (query) =>
+      query.state.data?.items.some((card) => card.last_runs.some((run) => run.status === "running")) ? 3_000 : false,
+  });
+
+/** What the builders offer (Stage 15c): it changes only with a release. */
+export const useMatchingCatalog = () =>
+  useQuery({
+    queryKey: ["matching-catalog"],
+    queryFn: ({ signal }) => api.matchingCatalog(signal),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
 export const useFlux = (entityId: string | undefined, period: string | undefined) =>
   useQuery({
     queryKey: closeKeys.flux(entityId ?? "", period ?? ""),

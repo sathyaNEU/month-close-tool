@@ -4,6 +4,7 @@
     GET  /matching/runs?entity_id=&match_set_id=    matching runs in the caller's entities, newest first, by page
     GET  /matching/runs/{run_id}                    one run and its outcome
     GET  /matching/catalog                          what the builders offer (Stage 15c)
+    GET  /matching/sets                             the match set library: a card per match set, with its last runs
 
 Starting a run needs ``matching.run`` in the entity (a match preparer or a controller); it is idempotent and audited.
 Reading runs needs ``matching.read``, and a list covers only the caller's entities.
@@ -19,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
 from close_app import idempotency, paging
-from close_app.api_models import MatchingCatalog, MatchingRun, MatchingRunList, described
+from close_app.api_models import MatchingCatalog, MatchingRun, MatchingRunList, MatchSetLibrary, described
 from close_app.authz import Action, access
 from close_app.context import AppContext
 from close_app.errors import Problem
@@ -27,6 +28,7 @@ from close_app.guard import Caller, not_found, require, require_anywhere
 from close_app.logs import request_id_var
 from close_app.matching import runs
 from close_app.matching.catalog import catalog
+from close_app.matching.library import library
 from close_app.routers.journals import readable_entities
 from close_contracts.config.envelope import SLUG
 from close_contracts.config.journaling import ENTITY
@@ -127,3 +129,17 @@ def matching_catalog(p: Caller) -> dict[str, Any]:
     set: what the builders offer, for anyone who reads configuration."""
     require_anywhere(p, Action.CONFIG_READ, target="matching:catalog")
     return catalog()
+
+
+@router.get(
+    "/matching/sets",
+    openapi_extra=access(Action.CONFIG_READ),
+    name="match_set_library",
+    responses=described(MatchSetLibrary),
+)
+def match_set_library(request: Request, p: Caller) -> dict[str, Any]:
+    """Every match set the caller may see, as a card: what its running version matches, the latest version's status,
+    and its latest run in each of the caller's entities."""
+    require_anywhere(p, Action.CONFIG_READ, target="matching:sets")
+    with _ctx(request).engine.connect() as conn:
+        return {"items": library(conn, p)}
