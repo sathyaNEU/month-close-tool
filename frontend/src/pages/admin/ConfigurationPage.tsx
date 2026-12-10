@@ -18,7 +18,7 @@ import { t } from "../../i18n/i18n";
 import { Empty, Facts, Notice, Panel, RecordTable, type Crumb, type Fact } from "../../ui/page";
 import { ConfigStatusTag } from "./ConfigurationsPage";
 import { diff, shortly } from "./diff";
-import { kindOf, mayAuthor, type Kind } from "./kinds";
+import { editPath, kindOf, mayAuthor, nextPath, type Kind } from "./kinds";
 
 const crumbs = (resource: string): Crumb[] => [
   { label: t("nav.admin") },
@@ -108,7 +108,7 @@ function NextVersion({ kind, configId, latest }: { kind: Kind; configId: string;
     <Button
       variant="default"
       onClick={() => {
-        void navigate(`/admin/configurations/${kind.resource}/${encodeURIComponent(configId)}/new?from=${String(latest.version)}`);
+        void navigate(nextPath(kind, configId, latest.version));
       }}
     >
       {t("config.nextVersion")}
@@ -278,9 +278,7 @@ function Actions({ kind, version }: { kind: Kind; version: ConfigVersion }) {
             variant="default"
             disabled={move.isPending}
             onClick={() => {
-              void navigate(
-                `/admin/configurations/${kind.resource}/${encodeURIComponent(version.config_id)}/edit?version=${String(version.version)}`,
-              );
+              void navigate(editPath(kind, version.config_id, version.version));
             }}
           >
             {t("config.action.edit")}

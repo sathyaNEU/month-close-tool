@@ -104,5 +104,6 @@ export type SupportingRunDetail = Schemas["SupportingRunDetail"];
 export type MatchingRun = Schemas["MatchingRun"];
 export type MatchingRunList = Schemas["MatchingRunList"];
 export type MatchingCatalog = Schemas["MatchingCatalog"];
+export type CatalogTable = Schemas["CatalogTable"];
 export type MatchSetCard = Schemas["MatchSetCard"];
 export type MatchSetLibrary = Schemas["MatchSetLibrary"];

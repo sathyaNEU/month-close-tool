@@ -15,7 +15,7 @@ import { conditionInWords, ruleInWords, timingInWords } from "../../matching/wor
 import { Play } from "../../ui/icons";
 import { Empty, Facts, Panel, RecordTable } from "../../ui/page";
 import { ConfigStatusTag } from "../admin/ConfigurationsPage";
-import { MATCHING, runColumns } from "./shared";
+import { MATCHING, runColumns, VersionActions } from "./shared";
 
 function Rule({ rule, position }: { rule: PassRule; position: number }) {
   return (
@@ -180,11 +180,14 @@ export function MatchSetPage() {
         crumbs={crumbs}
         status={<ConfigStatusTag status={shown.status} />}
         actions={
-          workspace.can("config.read") && (
-            <Button variant="default" component={Link} to={`/admin/configurations/match-sets/${configId}`}>
-              {t("matching.set.versions")}
-            </Button>
-          )
+          <>
+            <VersionActions resource="match-sets" configId={configId} latest={latest} />
+            {workspace.can("config.read") && (
+              <Button variant="default" component={Link} to={`/admin/configurations/match-sets/${configId}`}>
+                {t("matching.set.versions")}
+              </Button>
+            )}
+          </>
         }
       />
       <Stack gap="lg">

@@ -1,9 +1,13 @@
 // Transaction Matching (Stage 15c): the match set library, a match set's rules in words, a run started from its page
-// and settled by the stand-in job, the data sources and the runs. The sample step activates the bank template's data
-// sources and match set (tools/ui_sample_data.py); the lake holds the generator's tiny data on the gate's stack.
-import { expect, expectAccessible, navigate, signIn, test, workIn } from "./kit";
+// and settled by the stand-in job, the data sources and the runs; and a match set built on screen, through
+// maker-checker by two people, then run. The sample step activates the bank template's data sources and match set
+// (tools/ui_sample_data.py); the lake holds the generator's tiny data on the gate's stack.
+import type { APIRequestContext, Page } from "@playwright/test";
+
+import { apiAs, choose, expect, expectAccessible, navigate, signIn, test, unique, workIn } from "./kit";
 
 const SET = "Template 3: Stripe payouts to bai2 bank credits (US01)";
+const TEMPLATE = "t3_stripe_bank_bai2_us01";
 
 test("a match preparer reads a match set's rules in words and runs it", async ({ page }) => {
   test.setTimeout(300_000); // the run is a job on the stack: a Spark session starts for it
@@ -37,4 +41,136 @@ test("a match preparer reads a match set's rules in words and runs it", async ({
   await navigate(page, "Transaction Matching", "Matching runs");
   await expect(page.getByRole("region", { name: "Matching runs" }).getByRole("row").nth(1)).toContainText("Succeeded");
   await expectAccessible(page);
+});
+
+/** The active version's specification of a configuration, read through the API. */
+async function activeSpec(request: APIRequestContext, resource: string, id: string): Promise<Record<string, unknown>> {
+  const versions = (await (await request.get(`/api/v1/${resource}/${id}/versions`)).json()) as {
+    items: { version: number; status: string }[];
+  };
+  const active = versions.items.find((v) => v.status === "active");
+  expect(active).toBeDefined();
+  const found = (await (await request.get(`/api/v1/${resource}/${id}/versions/${String(active?.version)}`)).json()) as {
+    spec: Record<string, unknown>;
+  };
+  return found.spec;
+}
+
+/** A second person approves and activates the version at ``url``: the author can do neither. */
+async function approveAndActivate(page: Page, url: string): Promise<void> {
+  await signIn(page, "dave");
+  await page.goto(url);
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByText("Approved. It is activated next.")).toBeVisible();
+  await page.getByRole("button", { name: "Activate" }).click();
+  await expect(page.getByText("Active. The version it replaces is retired.")).toBeVisible();
+}
+
+/** Retire the active version at ``url``, so the library reads as it did before the test. */
+async function retire(page: Page, url: string): Promise<void> {
+  await signIn(page, "dave");
+  await page.goto(url);
+  await page.getByRole("button", { name: "Retire" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Retire" }).click();
+  await expect(page.getByText("Retired.", { exact: true })).toBeVisible();
+}
+
+test("a data source and a match set built on screen, approved and activated by a second person, and run", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(480_000); // the run is a job on the stack
+  await apiAs(request, "alice");
+  const bank = await activeSpec(request, "data-sources", "bank_bai2");
+  const template = await activeSpec(request, "match-sets", TEMPLATE);
+  const source = unique("e2e_src").replace(/[^a-z0-9_]/g, "_").toLowerCase();
+  const id = unique("e2e_set").replace(/[^a-z0-9_]/g, "_").toLowerCase();
+  const name = `Browser test ${id}`;
+
+  // The author builds a data source: the bank's statement lines under another name, described on the form.
+  await signIn(page, "alice");
+  await page.goto("/");
+  await workIn(page, "US01");
+  await navigate(page, "Transaction Matching", "Data sources");
+  await page.getByRole("link", { name: "New data source" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New data source" })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("tab", { name: "JSON" }).click();
+  await page.getByRole("textbox", { name: "The specification as JSON" }).fill(JSON.stringify({ ...bank, source_id: source }, null, 2));
+  await page.getByRole("button", { name: "Use this JSON in the forms" }).click();
+  await expect(page.getByRole("table", { name: "Mapping" }).getByRole("textbox", { name: "amount_minor from" })).not.toHaveValue("");
+  await page.getByRole("textbox", { name: "Description" }).fill(`Browser test ${source}`);
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Save as a draft" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Data sources: ${source}` })).toBeVisible();
+  await page.getByRole("button", { name: "Submit for approval" }).click();
+  await expect(page.getByText("Submitted. Someone else approves it.")).toBeVisible();
+  const sourceUrl = page.url();
+  await approveAndActivate(page, sourceUrl);
+
+  // The author builds a match set. Saved half built, it comes back with what the server found, each where it is.
+  await signIn(page, "alice");
+  await page.goto("/");
+  await workIn(page, "US01");
+  await navigate(page, "Transaction Matching", "Match sets");
+  await page.getByRole("button", { name: "New match set" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New match set" })).toBeVisible();
+  await expectAccessible(page);
+  const general = page.getByRole("region", { name: "General" });
+  await general.getByRole("textbox", { name: "Id" }).fill(id);
+  await general.getByRole("textbox", { name: "Name" }).fill(name);
+  await page.getByRole("button", { name: "Save as a draft" }).click();
+  const problems = page.getByRole("alert").filter({ hasText: "Problems found" });
+  await expect(problems).toBeVisible();
+  await expect(problems.getByRole("listitem").filter({ hasText: /^Source 1, source id: / })).toHaveCount(1);
+  await expectAccessible(page);
+
+  // The template's specification, given on the JSON tab, fills the forms; side b reads the new data source.
+  await page.getByRole("tab", { name: "JSON" }).click();
+  await page
+    .getByRole("textbox", { name: "The specification as JSON" })
+    .fill(JSON.stringify({ ...template, match_set_id: id, name }, null, 2));
+  await page.getByRole("button", { name: "Use this JSON in the forms" }).click();
+  const rules = page.getByRole("region", { name: "Pass rules, in the order they run" });
+  const first = rules.getByRole("region", { name: "1. Payout credited on time" });
+  await expect(first).toBeVisible();
+  await expect(first.getByText("Both sides are in the same currency")).toBeVisible(); // each condition in words
+  await choose(page.getByRole("combobox", { name: "Data source for side b" }), source);
+
+  // An expression that doesn't read holds saving up until it does.
+  const scope = page.getByRole("textbox", { name: "Which items of side b" });
+  const kept = await scope.inputValue();
+  await scope.fill("and(");
+  await expect(page.getByText("One expression doesn't read yet: saving waits for it.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save as a draft" })).toBeDisabled();
+  await scope.fill(kept);
+  await expect(page.getByRole("button", { name: "Save as a draft" })).toBeEnabled();
+  await first.getByRole("textbox", { name: "Name" }).fill("Payout credited on time, built on screen");
+  await expect(rules.getByRole("region", { name: "1. Payout credited on time, built on screen" })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Save as a draft" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Match sets: ${id}` })).toBeVisible();
+  await page.getByRole("button", { name: "Submit for approval" }).click();
+  await expect(page.getByText("Submitted. Someone else approves it.")).toBeVisible();
+  const setUrl = page.url();
+  await approveAndActivate(page, setUrl);
+
+  // A match preparer runs it; the run's totals show.
+  await signIn(page, "alice");
+  await page.goto("/");
+  await workIn(page, "US01");
+  await page.goto(`/matching/sets/${id}`);
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3, name: "1. Payout credited on time, built on screen" })).toBeVisible();
+  await expect(page.getByRole("link", { name: source, exact: true })).toBeVisible(); // side b's source
+  await expect(page.getByRole("link", { name: "Start the next version" })).toBeVisible(); // to the builder
+  await page.getByRole("button", { name: "Run now" }).click();
+  const newest = page.getByRole("region", { name: "Runs in US01" }).getByRole("row").nth(1);
+  await expect(newest).toContainText("Running", { timeout: 30_000 });
+  await expect(newest).toContainText("Succeeded", { timeout: 300_000 });
+  await expect(newest.getByRole("cell").nth(3)).toHaveText(/^[1-9]\d*$/); // items read: status, asked, by, items
+  await expectAccessible(page);
+
+  await retire(page, setUrl);
+  await retire(page, sourceUrl);
 });

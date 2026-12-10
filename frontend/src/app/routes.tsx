@@ -76,16 +76,40 @@ export const routes: RouteObject[] = [
             lazy: async () => ({ Component: (await import("../pages/matching/MatchSetsPage")).MatchSetsPage }),
           },
           {
+            path: "matching/sets/new",
+            lazy: async () => ({ Component: (await import("../pages/matching/MatchSetBuilder")).NewMatchSet }),
+          },
+          {
             path: "matching/sets/:configId",
             lazy: async () => ({ Component: (await import("../pages/matching/MatchSetPage")).MatchSetPage }),
+          },
+          {
+            path: "matching/sets/:configId/new",
+            lazy: async () => ({ Component: (await import("../pages/matching/MatchSetBuilder")).NextMatchSetVersion }),
+          },
+          {
+            path: "matching/sets/:configId/edit",
+            lazy: async () => ({ Component: (await import("../pages/matching/MatchSetBuilder")).EditMatchSetVersion }),
           },
           {
             path: "matching/data-sources",
             lazy: async () => ({ Component: (await import("../pages/matching/DataSourcesPage")).DataSourcesPage }),
           },
           {
+            path: "matching/data-sources/new",
+            lazy: async () => ({ Component: (await import("../pages/matching/DataSourceBuilder")).NewDataSource }),
+          },
+          {
             path: "matching/data-sources/:configId",
             lazy: async () => ({ Component: (await import("../pages/matching/DataSourcesPage")).DataSourcePage }),
+          },
+          {
+            path: "matching/data-sources/:configId/new",
+            lazy: async () => ({ Component: (await import("../pages/matching/DataSourceBuilder")).NextDataSourceVersion }),
+          },
+          {
+            path: "matching/data-sources/:configId/edit",
+            lazy: async () => ({ Component: (await import("../pages/matching/DataSourceBuilder")).EditDataSourceVersion }),
           },
           {
             path: "matching/runs",

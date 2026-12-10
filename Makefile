@@ -45,7 +45,7 @@ UI_E2E_ARGS ?=
         wheel-smoke compose-up compose-down up-pg test-platform test-app test-emulator test-parity security ci \
         app-dist spark-dist images up down down-v smoke test-e2e lint-workflows scan read-benchmark uc-spike gate-0 \
         gate-1a \
-        gate-1b clean ui-deps ui ui-check ui-test ui-audit ui-e2e gate-9a gate-9b gate-9c gate-8c1 gate-8c2 gate-10a gate-10b gate-10c gate-10d gate-11a gate-11b gate-11c gate-11d gate-12a gate-13a gate-13c gate-14a gate-14b gate-14c gate-14d gate-15a gates
+        gate-1b clean ui-deps ui ui-check ui-test ui-audit ui-e2e gate-9a gate-9b gate-9c gate-8c1 gate-8c2 gate-10a gate-10b gate-10c gate-10d gate-11a gate-11b gate-11c gate-11d gate-12a gate-13a gate-13c gate-14a gate-14b gate-14c gate-14d gate-15a gate-15c gates
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -294,6 +294,9 @@ gate-14d: ## Stage 14d: every 14c step as regression + the Inter typeface and Ta
 
 gate-15a: ## Stage 15a: every 14d step as regression + matching runs with the stand-in job
 	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 15a
+
+gate-15c: ## Stage 15c: every 15a step as regression + the Matching module and its builders
+	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 15c
 
 GATES ?=
 gates: ## Several gates sharing one run of the last one's steps, a report each: make gates GATES="8c1 8c2 10b 10c"

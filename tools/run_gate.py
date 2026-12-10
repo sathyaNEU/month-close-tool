@@ -4689,6 +4689,68 @@ def _gate_15a() -> Gate:
 GATES["15a"] = _gate_15a()
 
 
+# ---------------------------------------------------------------------------------------------- Stage 15c
+_15C_BROWSER = (
+    "a match preparer reads a match set's rules in words and runs it",
+    "a data source and a match set built on screen, approved and activated by a second person, and run",
+)
+
+
+def _adr_15c(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0032-matching-builders.md"
+    recorded = adr.exists() and "Status: proposed with Stage 15c" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0032 {'records' if recorded else 'does not record'} 15c's decisions"
+
+
+_15C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "One catalog for the builders, from the contracts and for config.read: the landing tables with their columns "
+        "and types, the canonical item fields, the rule language's functions and every choice a match set offers; and "
+        "the match set library, each visible set with its last run in each of the caller's entities",
+        lambda _: _tests(
+            "app",
+            "test_the_catalog_offers_what_the_contracts_allow",
+            "test_the_library_shows_each_visible_match_set",
+            at_least=2,
+        ),
+    ),
+    (
+        "The rule language in words: its text form reads back every expression of the templates and the default data "
+        "sources exactly; conditions, pass rules and timing rules read as sentences; the builders' changes leave a "
+        "draft the server reads as the forms show it (sides, kinds, modes, calendars, grouping); an expression that "
+        "doesn't read holds saving up until it does or goes; every UI unit test passes",
+        lambda r: _vitest(r, at_least=80),
+    ),
+    (
+        "In the browser with axe: the Matching module (the library, a match set's rules in words, Run now, the data "
+        "sources, the runs), and a data source and a match set built on screen by an author, approved and activated "
+        "by a second person, and run by a match preparer, its totals shown",
+        lambda _: _browser_tests(*_15C_BROWSER),
+    ),
+    (
+        "The shell's JavaScript stays within its budget, the Matching module and its builders loaded when opened",
+        _budget,
+    ),
+    ("ADR-0032 records 15c's decisions", _adr_15c),
+]
+
+
+def _gate_15c() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (15a): {name}", check)
+        for name, check in GATES["15a"].criteria
+    ]
+    return Gate(
+        number="15c",
+        title="Stage 15c: the Matching module and its builders",
+        steps=_12a_steps("15c"),
+        criteria=[*_15C_CRITERIA, *regression],
+    )
+
+
+GATES["15c"] = _gate_15c()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

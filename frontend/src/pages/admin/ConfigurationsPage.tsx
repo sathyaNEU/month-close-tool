@@ -13,7 +13,7 @@ import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components
 import { formatDate, formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import { Empty, RecordTable, type Crumb } from "../../ui/page";
-import { KINDS, kindOf, type Kind } from "./kinds";
+import { KINDS, kindOf, newPath, type Kind } from "./kinds";
 
 const CRUMBS: Crumb[] = [{ label: t("nav.admin") }, { label: t("configs.title") }];
 
@@ -54,7 +54,7 @@ export function ConfigurationsPage() {
             <Button
               leftSection={<Add size={16} />}
               onClick={() => {
-                void navigate(`/admin/configurations/${kind.resource}/new`);
+                void navigate(newPath(kind));
               }}
             >
               {t("configs.new")}

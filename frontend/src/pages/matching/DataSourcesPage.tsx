@@ -2,7 +2,7 @@
 // latest version; a source's page shows the version that runs: its table, the columns that identify a row, each
 // canonical field's mapping in words, its filter, sign and incremental reads.
 
-import { Anchor, Group, Paper, Stack, Table, Text } from "@mantine/core";
+import { Alert, Anchor, Button, Group, Paper, Stack, Table, Text } from "@mantine/core";
 import { Link, useParams } from "react-router";
 
 import { useConfigs, useConfigVersion, useConfigVersions } from "../../api/queries";
@@ -13,9 +13,10 @@ import { formatDate } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import { printExpr } from "../../matching/expr";
 import { asDataSource } from "../../matching/spec";
+import { Add } from "../../ui/icons";
 import { Empty, Facts, Panel, RecordTable } from "../../ui/page";
 import { ConfigStatusTag } from "../admin/ConfigurationsPage";
-import { MATCHING } from "./shared";
+import { MATCHING, VersionActions } from "./shared";
 
 export function DataSourcesPage() {
   const workspace = useWorkspace();
@@ -26,7 +27,18 @@ export function DataSourcesPage() {
   }
   return (
     <>
-      <PageHeader title={t("matching.sources.title")} subtitle={t("matching.sources.intro")} crumbs={crumbs} />
+      <PageHeader
+        title={t("matching.sources.title")}
+        subtitle={t("matching.sources.intro")}
+        crumbs={crumbs}
+        actions={
+          workspace.can("config.author", "GLOBAL") && (
+            <Button leftSection={<Add size={16} />} component={Link} to="/matching/data-sources/new">
+              {t("matching.sources.new")}
+            </Button>
+          )
+        }
+      />
       {sources.isPending ? (
         <Loading />
       ) : sources.isError ? (
@@ -70,6 +82,7 @@ export function DataSourcesPage() {
 
 export function DataSourcePage() {
   const { configId = "" } = useParams();
+  const workspace = useWorkspace();
   const versions = useConfigVersions("data-sources", configId);
   const items = versions.data?.items ?? [];
   const shown = items.find((v) => v.status === "active") ?? items.at(-1);
@@ -82,6 +95,7 @@ export function DataSourcePage() {
     return <PageHeader title={configId} subtitle={t("matching.set.missing")} crumbs={crumbs} />;
   }
   const spec = asDataSource(version.data.spec);
+  const latest = items.at(-1);
   return (
     <>
       <PageHeader
@@ -89,7 +103,22 @@ export function DataSourcePage() {
         subtitle={spec.description || t("matching.source.subtitle", { version: shown.version })}
         crumbs={crumbs}
         status={<ConfigStatusTag status={shown.status} />}
+        actions={
+          <>
+            <VersionActions resource="data-sources" configId={configId} latest={latest} />
+            {workspace.can("config.read") && (
+              <Button variant="default" component={Link} to={`/admin/configurations/data-sources/${configId}`}>
+                {t("matching.set.versions")}
+              </Button>
+            )}
+          </>
+        }
       />
+      {latest !== undefined && latest.version !== shown.version && (
+        <Alert color="blue" mb="lg">
+          {t("matching.set.inProgress", { version: latest.version, status: t(`config.status.${latest.status}`) })}
+        </Alert>
+      )}
       <Stack gap="lg">
         <Panel title={t("matching.source.reads")}>
           <Facts

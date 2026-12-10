@@ -1,14 +1,44 @@
 // Transaction Matching (Stage 15c): what the module's pages share, a run's status and the columns of a list of runs.
 
-import { Badge, Text } from "@mantine/core";
+import { Badge, Button, Text } from "@mantine/core";
+import { Link } from "react-router";
 
-import type { MatchingRun } from "../../api/types";
+import type { ConfigVersionSummary, MatchingRun } from "../../api/types";
+import { useWorkspace } from "../../app/workspace";
 import { PersonName } from "../../components/common";
 import { formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import type { Crumb, TableColumn } from "../../ui/page";
+import { editPath, kindOf, mayAuthor, nextPath } from "../admin/kinds";
 
 export const MATCHING: Crumb = { label: t("nav.module.matching") };
+
+/** Edit the draft in progress in its builder, or start the next version from the latest one, where the caller may
+ * author it. A version in review is the reviewers' until they move it. */
+export function VersionActions({ resource, configId, latest }: {
+  resource: "match-sets" | "data-sources";
+  configId: string;
+  latest: ConfigVersionSummary | undefined;
+}) {
+  const workspace = useWorkspace();
+  const kind = kindOf(resource);
+  if (kind === undefined || latest === undefined || !mayAuthor(workspace.can, kind, latest.entity_ids)) return null;
+  if (latest.status === "draft") {
+    return (
+      <Button variant="default" component={Link} to={editPath(kind, configId, latest.version)}>
+        {t("matching.builder.editDraft", { version: latest.version })}
+      </Button>
+    );
+  }
+  if (latest.status === "active" || latest.status === "retired") {
+    return (
+      <Button variant="default" component={Link} to={nextPath(kind, configId, latest.version)}>
+        {t("config.nextVersion")}
+      </Button>
+    );
+  }
+  return null;
+}
 
 const COLOUR: Record<MatchingRun["status"], string> = {
   running: "blue",
