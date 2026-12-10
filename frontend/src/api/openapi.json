@@ -7974,6 +7974,212 @@
         "title": "JournalTemplate",
         "type": "object"
       },
+      "JournalingCatalog": {
+        "additionalProperties": false,
+        "description": "What the journaling builders offer (Stage 16e), from the contracts: what an event type can read and declare,\nwhat a definition's expressions read besides an event's fields, the rule language's functions, the limits and\nforms, and the period statuses that take automated entries.",
+        "properties": {
+          "amount_type": {
+            "title": "Amount Type",
+            "type": "string"
+          },
+          "attribute_type": {
+            "title": "Attribute Type",
+            "type": "string"
+          },
+          "automated_statuses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Automated Statuses",
+            "type": "array"
+          },
+          "event_fields": {
+            "items": {
+              "$ref": "#/components/schemas/JournalingField"
+            },
+            "title": "Event Fields",
+            "type": "array"
+          },
+          "functions": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogFunction"
+            },
+            "title": "Functions",
+            "type": "array"
+          },
+          "landing_tables": {
+            "items": {
+              "$ref": "#/components/schemas/JournalingTable"
+            },
+            "title": "Landing Tables",
+            "type": "array"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/JournalingLimits"
+          },
+          "patterns": {
+            "$ref": "#/components/schemas/JournalingPatterns"
+          },
+          "rule_fields": {
+            "items": {
+              "$ref": "#/components/schemas/JournalingField"
+            },
+            "title": "Rule Fields",
+            "type": "array"
+          },
+          "sides": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sides",
+            "type": "array"
+          },
+          "stopped_statuses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stopped Statuses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "landing_tables",
+          "event_fields",
+          "amount_type",
+          "attribute_type",
+          "rule_fields",
+          "functions",
+          "sides",
+          "limits",
+          "patterns",
+          "automated_statuses",
+          "stopped_statuses"
+        ],
+        "title": "JournalingCatalog",
+        "type": "object"
+      },
+      "JournalingField": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "required"
+        ],
+        "title": "JournalingField",
+        "type": "object"
+      },
+      "JournalingLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "amounts": {
+            "title": "Amounts",
+            "type": "integer"
+          },
+          "attributes": {
+            "title": "Attributes",
+            "type": "integer"
+          },
+          "description": {
+            "title": "Description",
+            "type": "integer"
+          },
+          "event_types": {
+            "title": "Event Types",
+            "type": "integer"
+          },
+          "identities": {
+            "title": "Identities",
+            "type": "integer"
+          },
+          "keys": {
+            "title": "Keys",
+            "type": "integer"
+          },
+          "lines_max": {
+            "title": "Lines Max",
+            "type": "integer"
+          },
+          "lines_min": {
+            "title": "Lines Min",
+            "type": "integer"
+          },
+          "lookups": {
+            "title": "Lookups",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "integer"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sources",
+          "lookups",
+          "amounts",
+          "attributes",
+          "identities",
+          "event_types",
+          "lines_min",
+          "lines_max",
+          "keys",
+          "rows",
+          "description",
+          "name"
+        ],
+        "title": "JournalingLimits",
+        "type": "object"
+      },
+      "JournalingPatterns": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "config_id": {
+            "title": "Config Id",
+            "type": "string"
+          },
+          "event_code": {
+            "title": "Event Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "config_id",
+          "event_code",
+          "name",
+          "account"
+        ],
+        "title": "JournalingPatterns",
+        "type": "object"
+      },
       "JournalingRun": {
         "additionalProperties": false,
         "description": "A journaling run (Stage 8a): the stand-in journaled one entity's data under a pinned configuration.",
@@ -8212,6 +8418,107 @@
           "items"
         ],
         "title": "JournalingRunList",
+        "type": "object"
+      },
+      "JournalingSetup": {
+        "additionalProperties": false,
+        "description": "What the journaling builders pick from (Stage 16e): the latest live version of each event type, mapping and\ndefinition, and the chart and dimension set, as the server's save checks see them. Up to 1,000 of each kind, by\nid; the totals say how many there are.",
+        "properties": {
+          "chart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChartOfAccounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "definitions": {
+            "items": {
+              "$ref": "#/components/schemas/SetupDefinition"
+            },
+            "title": "Definitions",
+            "type": "array"
+          },
+          "definitions_total": {
+            "title": "Definitions Total",
+            "type": "integer"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DimensionSet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "event_types": {
+            "items": {
+              "$ref": "#/components/schemas/SetupEventType"
+            },
+            "title": "Event Types",
+            "type": "array"
+          },
+          "event_types_total": {
+            "title": "Event Types Total",
+            "type": "integer"
+          },
+          "mappings": {
+            "items": {
+              "$ref": "#/components/schemas/SetupMapping"
+            },
+            "title": "Mappings",
+            "type": "array"
+          },
+          "mappings_total": {
+            "title": "Mappings Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "event_types",
+          "event_types_total",
+          "mappings",
+          "mappings_total",
+          "definitions",
+          "definitions_total",
+          "chart",
+          "dimensions"
+        ],
+        "title": "JournalingSetup",
+        "type": "object"
+      },
+      "JournalingTable": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "identity_key": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Identity Key",
+            "type": "array"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table",
+          "columns",
+          "identity_key"
+        ],
+        "title": "JournalingTable",
         "type": "object"
       },
       "LedgerLine": {
@@ -14595,6 +14902,192 @@
           "case"
         ],
         "title": "SearchBody",
+        "type": "object"
+      },
+      "SetupDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "definition_id": {
+            "title": "Definition Id",
+            "type": "string"
+          },
+          "event_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Event Types",
+            "type": "array"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "mappings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mappings",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "definition_id",
+          "version",
+          "status",
+          "name",
+          "event_types",
+          "lines",
+          "mappings",
+          "accounts"
+        ],
+        "title": "SetupDefinition",
+        "type": "object"
+      },
+      "SetupEventSource": {
+        "additionalProperties": false,
+        "properties": {
+          "accounting_date": {
+            "title": "Accounting Date",
+            "type": "object"
+          },
+          "landing_table": {
+            "title": "Landing Table",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "landing_table",
+          "accounting_date"
+        ],
+        "title": "SetupEventSource",
+        "type": "object"
+      },
+      "SetupEventType": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/JournalingField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SetupEventSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "type_id": {
+            "title": "Type Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type_id",
+          "version",
+          "status",
+          "event_type",
+          "description",
+          "fields",
+          "sources"
+        ],
+        "title": "SetupEventType",
+        "type": "object"
+      },
+      "SetupMapping": {
+        "additionalProperties": false,
+        "properties": {
+          "default_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Account"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "mapping_id": {
+            "title": "Mapping Id",
+            "type": "string"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mapping_id",
+          "version",
+          "status",
+          "description",
+          "keys",
+          "rows",
+          "default_account"
+        ],
+        "title": "SetupMapping",
         "type": "object"
       },
       "SideView": {
@@ -29838,6 +30331,28 @@
         "x-close-access": "config.author"
       }
     },
+    "/api/v1/journaling/catalog": {
+      "get": {
+        "description": "Stage 16e: what an event type can read and declare, what a definition's expressions read besides an event's\nfields, the rule language's functions, the limits and forms, and the period statuses that take automated\nentries: what the journaling builders offer, for anyone who reads configuration.",
+        "operationId": "journaling_catalog_api_v1_journaling_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalingCatalog",
+                  "title": "Response Journaling Catalog Api V1 Journaling Catalog Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Journaling Catalog",
+        "x-close-access": "config.read"
+      }
+    },
     "/api/v1/journaling/runs": {
       "get": {
         "description": "Journaling runs, newest first, a page at a time (Stage 12a).",
@@ -30015,6 +30530,28 @@
         },
         "summary": "Get Journaling Run",
         "x-close-access": "journal.read"
+      }
+    },
+    "/api/v1/journaling/setup": {
+      "get": {
+        "description": "Stage 16e: the latest live version of each event type, account mapping and definition, and the chart and the\ndimension set, as the server's save checks see them: what the journaling builders pick from. Up to 1,000 of each\nkind, by id, with how many there are.",
+        "operationId": "journaling_setup_api_v1_journaling_setup_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalingSetup",
+                  "title": "Response Journaling Setup Api V1 Journaling Setup Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Journaling Setup",
+        "x-close-access": "config.read"
       }
     },
     "/api/v1/journals": {

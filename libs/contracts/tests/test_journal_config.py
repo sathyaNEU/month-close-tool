@@ -144,3 +144,28 @@ def test_chart_and_mapping_shape_rules() -> None:
         ChartOfAccounts.model_validate(spec | {"accounts": [*spec["accounts"], spec["accounts"][0]]})
     rule = fn("eq", col("a"), s("b"))
     assert rule["fn"] == "eq"
+
+
+def test_an_event_type_reads_no_matching_uploads() -> None:
+    """Stage 16e: the files people upload for matching aren't the business's events, as a source or a lookup."""
+    mapping = {"entity_id": col("entity_id"), "currency": col("currency"), "accounting_date": col("value_date")}
+    spec: dict[str, Any] = {
+        "type_id": "test_uploaded",
+        "event_type": "UPLOADED",
+        "description": "rows uploaded for matching",
+        "amounts": ["amount"],
+        "sources": [{"source_id": "uploads", "landing_table": "landing.matching_uploads", "mapping": mapping}],
+    }
+    issues = [(i.code, i.path) for i in event_type_issues(EventType.model_validate(spec))]
+    assert issues == [("not_events", "/sources/0/landing_table")]
+    spec["sources"][0] |= {
+        "landing_table": "landing.orders",
+        "mapping": {
+            "entity_id": col("entity_id"),
+            "currency": col("currency"),
+            "accounting_date": fn("date_of", col("placed_at")),
+        },
+        "lookups": [{"alias": "upload", "table": "landing.matching_uploads", "on": {"upload_id": col("order_id")}}],
+    }
+    issues = [(i.code, i.path) for i in event_type_issues(EventType.model_validate(spec))]
+    assert issues == [("not_events", "/sources/0/lookups/0/table")]

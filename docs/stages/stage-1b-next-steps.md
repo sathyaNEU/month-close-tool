@@ -1,5 +1,20 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, late night: 16e planned, 16e-1 built)
+
+- **16e planned** ([stage-16-plan.md](stage-16-plan.md), "16e decisions", detailed): the journaling definitions on screen, in three parts with a gate each.
+  - 16e-1: the catalog and what the builders read.
+  - 16e-2: the event type and account mapping builders.
+  - 16e-3: the definition builder, the period in words, a Definitions page, and the stack and browser tests.
+- **16e-1 built** ([stage-16e1-summary.md](stage-16e1-summary.md), [ADR-0044](../adr/0044-journaling-builders.md)).
+  - `GET /journaling/catalog`, from the contracts; `GET /journaling/setup`, the live definitions, chart and dimensions the builders pick from.
+  - An event type can't read matching's uploads.
+  - The builders' models in the UI: every sample read and written back unchanged, problems as typed, words, and a mapping's rows as CSV.
+  - Gate 16e1.
+- **The container restarted** at 21:06 and stopped the gates run of 15e-2 to 16b-3 at step 28. Instead of two runs, one shared run now covers every gate not yet run: `make gates GATES="15e2 15e3 16a 16b1 16b2 16b3 16c1 16c2 16c3 16d1 16d2 16e1"`, on a fresh stack. Its first runs of 16c-3's and 16d's stack and browser tests are part of it.
+- **Next:** that run, its reports and any fixes; meanwhile 16e-2.
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, night: 16d-2 built, so 16d is complete)
 
 - **16d-2 built** ([stage-16d2-summary.md](stage-16d2-summary.md), [ADR-0043](../adr/0043-journal-collaboration.md)): the next approvers told.

@@ -41,6 +41,25 @@ def _choices(model: Any, field: str) -> list[str]:
     return found
 
 
+def functions() -> list[dict[str, Any]]:
+    """The rule language's functions and their signatures (journaling's catalog offers the same, Stage 16e)."""
+    return [
+        {
+            "name": name,
+            "signatures": [
+                {
+                    "params": [str(t) for t in s.params],
+                    "returns": str(s.returns),
+                    "variadic": s.variadic,
+                    "literal": sorted(s.literal),
+                }
+                for s in signatures
+            ],
+        }
+        for name, signatures in sorted(FUNCTIONS.items())
+    ]
+
+
 @cache
 def catalog() -> dict[str, Any]:
     tables = []
@@ -59,21 +78,7 @@ def catalog() -> dict[str, Any]:
             {"name": name, "type": str(kind), "required": name in REQUIRED_FIELDS}
             for name, kind in ITEM_FIELD_TYPES.items()
         ],
-        "functions": [
-            {
-                "name": name,
-                "signatures": [
-                    {
-                        "params": [str(t) for t in s.params],
-                        "returns": str(s.returns),
-                        "variadic": s.variadic,
-                        "literal": sorted(s.literal),
-                    }
-                    for s in signatures
-                ],
-            }
-            for name, signatures in sorted(FUNCTIONS.items())
-        ],
+        "functions": functions(),
         "roles": [r.value for r in Role],
         "rule_kinds": [{"kind": k.value, "stand_in": k in STAND_IN_RULE_KINDS} for k in RuleKind],
         "outcomes": [o.value for o in Outcome],

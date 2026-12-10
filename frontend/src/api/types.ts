@@ -119,6 +119,15 @@ export type MatchingRun = Schemas["MatchingRun"];
 export type MatchingRunList = Schemas["MatchingRunList"];
 export type MatchingCatalog = Schemas["MatchingCatalog"];
 export type CatalogTable = Schemas["CatalogTable"];
+// Stage 16e: what the journaling builders offer and pick from
+export type JournalingCatalog = Schemas["JournalingCatalog"];
+export type JournalingTable = Schemas["JournalingTable"];
+export type JournalingField = Schemas["JournalingField"];
+export type JournalingSetup = Schemas["JournalingSetup"];
+export type SetupEventType = Schemas["SetupEventType"];
+export type SetupMapping = Schemas["SetupMapping"];
+export type SetupDefinition = Schemas["SetupDefinition"];
+export type ChartOfAccounts = Schemas["ChartOfAccounts"];
 // Stage 15b: a match set's results
 export type MatchingItem = Schemas["MatchingItem"];
 export type MatchingItemPage = Schemas["MatchingItemPage"];

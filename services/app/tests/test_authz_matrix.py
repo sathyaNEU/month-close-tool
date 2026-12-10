@@ -322,6 +322,8 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", MR + "/{run_id}", in_us01(MATCH_READERS), None),
     ("GET", "/api/v1/matching/catalog", anywhere(EVERYONE), None),  # Stage 15c: what the builders offer
     ("GET", "/api/v1/matching/sets", anywhere(EVERYONE), None),  # the library, filtered to what one may see
+    ("GET", "/api/v1/journaling/catalog", anywhere(EVERYONE), None),  # Stage 16e: what the journaling builders offer
+    ("GET", "/api/v1/journaling/setup", anywhere(EVERYONE), None),  # and the live definitions they pick from
     # Stage 15b: a match set's results, read in an entity of the reader's (the world puts one match in US01)
     ("GET", MSR + "/items", in_us01(MATCH_READERS), None),
     ("GET", MSR + "/groups", in_us01(MATCH_READERS), None),

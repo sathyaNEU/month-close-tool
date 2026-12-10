@@ -5879,6 +5879,86 @@ def _gate_16d2() -> Gate:
 GATES["16d2"] = _gate_16d2()
 
 
+def _adr_44_records(part: str, heading: str) -> bool:
+    """ADR-0044's status line names the part, and the record has the part's section (Stage 16e's parts add to it)."""
+    adr = REPO / "docs/adr/0044-journaling-builders.md"
+    content = adr.read_text(encoding="utf-8") if adr.exists() else ""
+    status = next((line for line in content.splitlines() if line.startswith("Status: proposed with Stage ")), "")
+    return part in status and heading in content
+
+
+def _adr_16e1(_: dict[str, StepResult]) -> tuple[bool, str]:
+    recorded = _adr_44_records("16e-1", "### The catalog and what the builders read (16e-1)")
+    return recorded, f"ADR-0044 {'records' if recorded else 'does not record'} 16e-1's decisions"
+
+
+_16E1_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The journaling catalog comes from the contracts: every landing table but matching's uploads, with the "
+        "identity key a lookup names; the event's fields and which every source maps; what a definition reads "
+        "besides them; the same functions as matching's; the limits and forms; and the period statuses that take "
+        "automated entries",
+        lambda _: _tests("app", "test_journaling_catalog::test_the_catalog_offers_what_the_contracts_allow"),
+    ),
+    (
+        "The setup is the latest live version of each event type, mapping and definition, with the chart and the "
+        "dimension set, up to its bound and with how many there are, and empty when nothing is configured; both "
+        "routes need configuration read somewhere",
+        lambda _: _combine(
+            _tests("app", "test_journaling_catalog::test_the_setup_is_the_latest_live_version_of_each"),
+            _tests("app", "test_journaling_catalog::test_the_setup_reads_up_to_its_bound"),
+            _tests("app", "test_journaling_catalog::test_with_nothing_configured_the_setup_is_empty"),
+            _tests("app", "test_journaling_catalog::test_both_need_configuration_read_somewhere"),
+        ),
+    ),
+    (
+        "An event type that reads matching's uploads, as a source or through a lookup, is refused by the contracts "
+        "and on save; every sample still validates",
+        lambda _: _combine(
+            _tests("unit", "test_journal_config::test_an_event_type_reads_no_matching_uploads"),
+            _tests("unit", "test_journal_config::test_every_sample_validates"),
+            _tests("app", "test_journaling_catalog::test_an_event_type_reading_matching_uploads_is_refused_on_save"),
+        ),
+    ),
+    (
+        "The builders' models read every published event type, definition and mapping back unchanged, print and "
+        "read back every expression the same, find no problem in them and tell problems where they are; a "
+        "definition's period, accounts and lines in words; a mapping's rows to CSV and back, formulas guarded",
+        lambda r: _combine(
+            _vitest(r, at_least=141),
+            _vitest_file(r, "src/journals/journalingSpecs.test.ts"),
+            _vitest_file(r, "src/journals/mappingCsv.test.ts"),
+        ),
+    ),
+    (
+        "Every route is still inventoried and bounded, every POST still replays and the authorization matrix holds "
+        "with the two new routes",
+        lambda _: _combine(
+            _tests("app", "test_route_inventory", at_least=5),
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+        ),
+    ),
+    ("ADR-0044 records 16e-1's decisions", _adr_16e1),
+]
+
+
+def _gate_16e1() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (16d-2): {name}", check)
+        for name, check in GATES["16d2"].criteria
+    ]
+    return Gate(
+        number="16e1",
+        title="Stage 16e-1: the journaling catalog and what the builders read",
+        steps=_12a_steps("16e1"),
+        criteria=[*_16E1_CRITERIA, *regression],
+    )
+
+
+GATES["16e1"] = _gate_16e1()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

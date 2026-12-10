@@ -785,6 +785,22 @@ export const useMatchingCatalog = () =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+/** What the journaling builders offer (Stage 16e): it changes only with a release. */
+export const useJournalingCatalog = () =>
+  useQuery({
+    queryKey: ["journaling-catalog"],
+    queryFn: ({ signal }) => api.journalingCatalog(signal),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** The live event types, mappings and definitions, the chart and the dimensions the builders pick from (Stage 16e).
+ * A configuration's moves can change it, so each reads it again (``useConfigChanges``). */
+export const useJournalingSetup = () =>
+  useQuery({
+    queryKey: ["configs", "journaling-setup"],
+    queryFn: ({ signal }) => api.journalingSetup(signal),
+  });
+
 /** The tables registered from the workspace (Stage 15e-2), each with its column count. */
 export const useMatchingTables = (enabled = true) =>
   useQuery({
@@ -1058,6 +1074,7 @@ export function useConfigChanges(resource: string) {
   const changed = (v: ConfigVersion) => {
     client.setQueryData(["configs", resource, v.config_id, v.version], v);
     void client.invalidateQueries({ queryKey: ["configs", resource] });
+    void client.invalidateQueries({ queryKey: ["configs", "journaling-setup"] }); // Stage 16e: the live definitions
   };
   const move = useMutation({
     mutationFn: ({ version, verb, body }: { version: ConfigVersion; verb: ConfigVerb; body?: object }) =>

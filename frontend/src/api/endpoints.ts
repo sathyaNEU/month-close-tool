@@ -52,6 +52,8 @@ import type {
   LedgerLines,
   MatchSetLibrary,
   MatchingCatalog,
+  JournalingCatalog,
+  JournalingSetup,
   MatchingCommand,
   MatchingCommandBatch,
   MatchingCommandList,
@@ -315,6 +317,9 @@ export const api = {
       }),
     ),
   matchingCatalog: (signal?: AbortSignal) => data(request<MatchingCatalog>("/api/v1/matching/catalog", { signal })),
+  // Stage 16e: what the journaling builders offer, and the live definitions, chart and dimensions they pick from.
+  journalingCatalog: (signal?: AbortSignal) => data(request<JournalingCatalog>("/api/v1/journaling/catalog", { signal })),
+  journalingSetup: (signal?: AbortSignal) => data(request<JournalingSetup>("/api/v1/journaling/setup", { signal })),
   // Stage 15e-3: picked items handed on to a reconciliation or a draft journal, and what an item was handed on to.
   matchingToReconciliation: (matchSetId: string, body: ToReconciliationBody, key: string) =>
     data(

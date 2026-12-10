@@ -1693,6 +1693,110 @@ class MatchingCatalog(_Described):
     calendar_pattern: str
 
 
+class JournalingTable(_Described):
+    table: str  # a landing table's key, for example landing.orders
+    columns: list[CatalogColumn]
+    identity_key: list[str]  # the columns a lookup into the table names, all of them; none: it can't be looked up
+
+
+class JournalingField(_Described):
+    name: str
+    type: str  # the rule language's type
+    required: bool  # every source of an event type maps it
+
+
+class JournalingLimits(_Described):
+    sources: int  # an event type's
+    lookups: int  # a source's
+    amounts: int
+    attributes: int
+    identities: int
+    event_types: int  # a definition's
+    lines_min: int
+    lines_max: int
+    keys: int  # a mapping's keys, and the key expressions of a line's account
+    rows: int  # a mapping's
+    description: int  # an event type's or a mapping's
+    name: int  # a definition's
+
+
+class JournalingPatterns(_Described):
+    config_id: str
+    event_code: str
+    name: str  # an amount, attribute, alias, line or dimension
+    account: str
+
+
+class JournalingCatalog(_Described):
+    """What the journaling builders offer (Stage 16e), from the contracts: what an event type can read and declare,
+    what a definition's expressions read besides an event's fields, the rule language's functions, the limits and
+    forms, and the period statuses that take automated entries."""
+
+    landing_tables: list[JournalingTable]
+    event_fields: list[JournalingField]
+    amount_type: str  # amounts are whole minor units
+    attribute_type: str
+    rule_fields: list[JournalingField]  # the event's code and the policy switches
+    functions: list[CatalogFunction]
+    sides: list[str]
+    limits: JournalingLimits
+    patterns: JournalingPatterns
+    automated_statuses: list[str]
+    stopped_statuses: list[str]  # a month in one of these books its events in the first open period after it
+
+
+class SetupEventSource(_Described):
+    source_id: str
+    landing_table: str
+    accounting_date: dict[str, Any]  # the expression that dates its events: their period is its month
+
+
+class SetupEventType(_Described):
+    type_id: str
+    version: int
+    status: str
+    event_type: str  # the code definitions name
+    description: str
+    fields: list[JournalingField]
+    sources: list[SetupEventSource]
+
+
+class SetupMapping(_Described):
+    mapping_id: str
+    version: int
+    status: str
+    description: str
+    keys: list[str]  # what each key value means
+    rows: int
+    default_account: str | None
+
+
+class SetupDefinition(_Described):
+    definition_id: str
+    version: int
+    status: str
+    name: str
+    event_types: list[str]
+    lines: int
+    mappings: list[str]  # the mappings its lines' accounts are looked up in
+    accounts: list[str]  # the accounts its lines name
+
+
+class JournalingSetup(_Described):
+    """What the journaling builders pick from (Stage 16e): the latest live version of each event type, mapping and
+    definition, and the chart and dimension set, as the server's save checks see them. Up to 1,000 of each kind, by
+    id; the totals say how many there are."""
+
+    event_types: list[SetupEventType]
+    event_types_total: int
+    mappings: list[SetupMapping]
+    mappings_total: int
+    definitions: list[SetupDefinition]
+    definitions_total: int
+    chart: ChartOfAccounts | None
+    dimensions: DimensionSet | None
+
+
 class PostingSkip(_Described):
     """A journal a posting run left out, and why: its requester prepared it or a journal in its batch, the run was
     full, or (Stage 16c) the ERP's check refused it or another journal in its batch."""

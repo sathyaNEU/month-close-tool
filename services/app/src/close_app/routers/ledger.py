@@ -3,6 +3,8 @@
     POST /journaling/runs                            journal an entity's data with the stand-in (the controller)
     GET  /journaling/runs?entity_id=                 journaling runs in the caller's entities
     GET  /journaling/runs/{run_id}                   one run and its outcome
+    GET  /journaling/catalog                         what the journaling builders offer (Stage 16e)
+    GET  /journaling/setup                           what they pick from: the live definitions, chart and dimensions
     GET  /gl/balances?entity_id=&period=             each account's opening, activity and closing balance
     GET  /gl/roll-forward?entity_id=&from=&to=       the same per period, and whether each opens where the last closed
     POST /erp/trial-balances?entity_id=&period=      the ERP's trial balance as CSV (an integration client)
@@ -23,21 +25,23 @@ from fastapi import APIRouter, Body, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
-from close_app import idempotency, paging
+from close_app import idempotency, journaling_catalog, paging
 from close_app.api_models import (
     Balances,
     ErpExtract,
     ErpExtractList,
     ErpTieOut,
+    JournalingCatalog,
     JournalingRun,
     JournalingRunList,
+    JournalingSetup,
     RollForward,
     described,
 )
 from close_app.authz import Action, access
 from close_app.context import AppContext
 from close_app.errors import Problem
-from close_app.guard import Caller, not_found, require
+from close_app.guard import Caller, not_found, require, require_anywhere
 from close_app.journals.setup import active
 from close_app.ledger import balances as gl
 from close_app.ledger import erp, journaling
@@ -125,6 +129,37 @@ def get_journaling_run(request: Request, p: Caller, run_id: UUID) -> dict[str, A
         raise not_found(f"journaling run {run_id}")
     require(p, Action.JOURNAL_READ, [row["entity_id"]], target=f"journaling_run:{run_id}")
     return journaling.run_json(row)
+
+
+@router.get(
+    "/journaling/catalog",
+    openapi_extra=access(Action.CONFIG_READ),
+    name="journaling_catalog",
+    responses=described(JournalingCatalog),
+)
+def get_journaling_catalog(p: Caller) -> dict[str, Any]:
+    """Stage 16e: what an event type can read and declare, what a definition's expressions read besides an event's
+    fields, the rule language's functions, the limits and forms, and the period statuses that take automated
+    entries: what the journaling builders offer, for anyone who reads configuration."""
+    require_anywhere(p, Action.CONFIG_READ, target="journaling:catalog")
+    return journaling_catalog.catalog()
+
+
+@router.get(
+    "/journaling/setup",
+    openapi_extra=access(Action.CONFIG_READ),
+    name="journaling_setup",
+    responses=described(JournalingSetup),
+)
+def get_journaling_setup(request: Request, p: Caller) -> dict[str, Any]:
+    """Stage 16e: the latest live version of each event type, account mapping and definition, and the chart and the
+    dimension set, as the server's save checks see them: what the journaling builders pick from. Up to 1,000 of each
+    kind, by id, with how many there are."""
+    require_anywhere(p, Action.CONFIG_READ, target="journaling:setup")
+    with _ctx(request).engine.connect() as conn:
+        conn.execution_options(isolation_level="REPEATABLE READ")  # every kind from one snapshot
+        with conn.begin():
+            return journaling_catalog.setup(conn)
 
 
 # ---------------------------------------------------------------------------------------------- balances

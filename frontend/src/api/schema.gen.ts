@@ -2707,6 +2707,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/journaling/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Journaling Catalog
+         * @description Stage 16e: what an event type can read and declare, what a definition's expressions read besides an event's
+         *     fields, the rule language's functions, the limits and forms, and the period statuses that take automated
+         *     entries: what the journaling builders offer, for anyone who reads configuration.
+         */
+        get: operations["journaling_catalog_api_v1_journaling_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/journaling/runs": {
         parameters: {
             query?: never;
@@ -2737,6 +2759,28 @@ export interface paths {
         };
         /** Get Journaling Run */
         get: operations["get_journaling_run_api_v1_journaling_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/journaling/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Journaling Setup
+         * @description Stage 16e: the latest live version of each event type, account mapping and definition, and the chart and the
+         *     dimension set, as the server's save checks see them: what the journaling builders pick from. Up to 1,000 of each
+         *     kind, by id, with how many there are.
+         */
+        get: operations["journaling_setup_api_v1_journaling_setup_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7474,6 +7518,81 @@ export interface components {
             status: "created" | "rejected";
         };
         /**
+         * JournalingCatalog
+         * @description What the journaling builders offer (Stage 16e), from the contracts: what an event type can read and declare,
+         *     what a definition's expressions read besides an event's fields, the rule language's functions, the limits and
+         *     forms, and the period statuses that take automated entries.
+         */
+        JournalingCatalog: {
+            /** Amount Type */
+            amount_type: string;
+            /** Attribute Type */
+            attribute_type: string;
+            /** Automated Statuses */
+            automated_statuses: string[];
+            /** Event Fields */
+            event_fields: components["schemas"]["JournalingField"][];
+            /** Functions */
+            functions: components["schemas"]["CatalogFunction"][];
+            /** Landing Tables */
+            landing_tables: components["schemas"]["JournalingTable"][];
+            limits: components["schemas"]["JournalingLimits"];
+            patterns: components["schemas"]["JournalingPatterns"];
+            /** Rule Fields */
+            rule_fields: components["schemas"]["JournalingField"][];
+            /** Sides */
+            sides: string[];
+            /** Stopped Statuses */
+            stopped_statuses: string[];
+        };
+        /** JournalingField */
+        JournalingField: {
+            /** Name */
+            name: string;
+            /** Required */
+            required: boolean;
+            /** Type */
+            type: string;
+        };
+        /** JournalingLimits */
+        JournalingLimits: {
+            /** Amounts */
+            amounts: number;
+            /** Attributes */
+            attributes: number;
+            /** Description */
+            description: number;
+            /** Event Types */
+            event_types: number;
+            /** Identities */
+            identities: number;
+            /** Keys */
+            keys: number;
+            /** Lines Max */
+            lines_max: number;
+            /** Lines Min */
+            lines_min: number;
+            /** Lookups */
+            lookups: number;
+            /** Name */
+            name: number;
+            /** Rows */
+            rows: number;
+            /** Sources */
+            sources: number;
+        };
+        /** JournalingPatterns */
+        JournalingPatterns: {
+            /** Account */
+            account: string;
+            /** Config Id */
+            config_id: string;
+            /** Event Code */
+            event_code: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * JournalingRun
          * @description A journaling run (Stage 8a): the stand-in journaled one entity's data under a pinned configuration.
          */
@@ -7530,6 +7649,37 @@ export interface components {
             items: components["schemas"]["JournalingRun"][];
             /** Next Cursor */
             next_cursor?: string | null;
+        };
+        /**
+         * JournalingSetup
+         * @description What the journaling builders pick from (Stage 16e): the latest live version of each event type, mapping and
+         *     definition, and the chart and dimension set, as the server's save checks see them. Up to 1,000 of each kind, by
+         *     id; the totals say how many there are.
+         */
+        JournalingSetup: {
+            chart: components["schemas"]["ChartOfAccounts"] | null;
+            /** Definitions */
+            definitions: components["schemas"]["SetupDefinition"][];
+            /** Definitions Total */
+            definitions_total: number;
+            dimensions: components["schemas"]["DimensionSet"] | null;
+            /** Event Types */
+            event_types: components["schemas"]["SetupEventType"][];
+            /** Event Types Total */
+            event_types_total: number;
+            /** Mappings */
+            mappings: components["schemas"]["SetupMapping"][];
+            /** Mappings Total */
+            mappings_total: number;
+        };
+        /** JournalingTable */
+        JournalingTable: {
+            /** Columns */
+            columns: components["schemas"]["CatalogColumn"][];
+            /** Identity Key */
+            identity_key: string[];
+            /** Table */
+            table: string;
         };
         /** JournalLine */
         JournalLine: {
@@ -9886,6 +10036,68 @@ export interface components {
             scope: string;
             /** Value */
             value: string;
+        };
+        /** SetupDefinition */
+        SetupDefinition: {
+            /** Accounts */
+            accounts: string[];
+            /** Definition Id */
+            definition_id: string;
+            /** Event Types */
+            event_types: string[];
+            /** Lines */
+            lines: number;
+            /** Mappings */
+            mappings: string[];
+            /** Name */
+            name: string;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
+        };
+        /** SetupEventSource */
+        SetupEventSource: {
+            /** Accounting Date */
+            accounting_date: Record<string, never>;
+            /** Landing Table */
+            landing_table: string;
+            /** Source Id */
+            source_id: string;
+        };
+        /** SetupEventType */
+        SetupEventType: {
+            /** Description */
+            description: string;
+            /** Event Type */
+            event_type: string;
+            /** Fields */
+            fields: components["schemas"]["JournalingField"][];
+            /** Sources */
+            sources: components["schemas"]["SetupEventSource"][];
+            /** Status */
+            status: string;
+            /** Type Id */
+            type_id: string;
+            /** Version */
+            version: number;
+        };
+        /** SetupMapping */
+        SetupMapping: {
+            /** Default Account */
+            default_account: string | null;
+            /** Description */
+            description: string;
+            /** Keys */
+            keys: string[];
+            /** Mapping Id */
+            mapping_id: string;
+            /** Rows */
+            rows: number;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
         };
         /**
          * SideView
@@ -17118,6 +17330,26 @@ export interface operations {
             };
         };
     };
+    journaling_catalog_api_v1_journaling_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalingCatalog"];
+                };
+            };
+        };
+    };
     list_journaling_runs_api_v1_journaling_runs_get: {
         parameters: {
             query?: {
@@ -17213,6 +17445,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    journaling_setup_api_v1_journaling_setup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalingSetup"];
                 };
             };
         };

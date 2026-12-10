@@ -125,9 +125,27 @@ export function freeRuleId(spec: MatchSetSpec, stem: string): string {
   }
 }
 
+/** Stage 16e: the numbered parts of the journaling definitions, in words. */
+const JOURNALING_PARTS = {
+  lookups: "journaling.where.lookup",
+  identities: "journaling.where.identity",
+  lines: "journaling.where.line",
+  rows: "journaling.where.row",
+  keys: "journaling.where.key",
+  event_types: "journaling.where.eventType",
+  amounts: "journaling.where.amount",
+  attributes: "journaling.where.attribute",
+} as const;
+
 /** Where a problem the server found is, in words: "Pass rule 2, condition 1, left" for /pass_rules/1/conditions/0/left. */
 export function whereInWords(path: string): string {
-  const parts = path.split("/").filter((p) => p !== "");
+  // Stage 16e: a definition's problem names the event type it was checked for at the end, "(for PSP_FEE)": kept as is
+  const bracket = / \(.*\)$/.exec(path);
+  const suffix = bracket === null ? "" : bracket[0];
+  const parts = path
+    .slice(0, path.length - suffix.length)
+    .split("/")
+    .filter((p) => p !== "");
   const out: string[] = [];
   let afterCondition = false;
   for (let i = 0; i < parts.length; i += 1) {
@@ -149,10 +167,11 @@ export function whereInWords(path: string): string {
     else if (numbered && part === "args") out.push(t("matching.where.argument", { n: n + 1 }));
     else if (numbered && part === "entity_ids") out.push(t("matching.where.entity", { n: n + 1 }));
     else if (numbered && part === "identity_key") out.push(t("matching.where.identity", { n: n + 1 }));
+    else if (numbered && part in JOURNALING_PARTS) out.push(t(JOURNALING_PARTS[part as keyof typeof JOURNALING_PARTS], { n: n + 1 }));
     else if (!/^\d+$/.test(part)) out.push(part.replaceAll("_", " "));
     if (numbered) i += 1;
   }
-  return out.length === 0 ? t("matching.where.whole") : out.join(", ");
+  return (out.length === 0 ? t("matching.where.whole") : out.join(", ")) + suffix;
 }
 
 /** What is wrong with an id as typed, if anything (an empty one is the required field's own matter). */

@@ -4,7 +4,8 @@ only configuration that passes them.
 
 - **Event sources** typecheck against their landing table, plus the columns of each lookup (``<alias>_<column>``).
   A lookup must name the target table's full identity key, so it finds at most one row, and its alias must not
-  name a column the source row or another lookup already has.
+  name a column the source row or another lookup already has. Neither reads matching's uploads (Stage 16e): they
+  are files people upload for matching, not the business's events.
 - **Event fields.** Mappings produce the declared types: amounts are BIGINT minor units, attributes and the
   standard ids are strings, and the accounting date is a date. Identities are boolean expressions over the
   event's fields.
@@ -20,6 +21,7 @@ from collections.abc import Mapping
 from typing import Any, Final
 
 from close_contracts.binding import dsl_schema
+from close_contracts.config.data_source import UPLOADS
 from close_contracts.config.journaling import (
     AccountMapping,
     AutoJournalDefinition,
@@ -40,7 +42,7 @@ POLICY_FIELDS: Final = (
     "policy_processing_fees",
     "policy_chargebacks",
 )
-_STANDARD_TYPES: Final = {
+STANDARD_TYPES: Final = {
     "entity_id": DslType.STRING,
     "currency": DslType.STRING,
     "accounting_date": DslType.DATE,
@@ -57,7 +59,7 @@ def landing_schema(table: str) -> dict[str, DslType] | None:
 
 def field_types(event_type: EventType) -> dict[str, DslType]:
     """The declared fields of an event, as a DSL schema."""
-    out = dict(_STANDARD_TYPES)
+    out = dict(STANDARD_TYPES)
     out |= {f"amount_{a}": DslType.BIGINT for a in event_type.amounts}
     out |= {f"attr_{a}": DslType.STRING for a in event_type.attributes}
     return out
@@ -83,19 +85,28 @@ class _Checker:
         self.issues.append(Issue(code, path, message))
 
 
+def _readable(table: str, c: _Checker, path: str) -> dict[str, DslType] | None:
+    """A landing table's schema, when an event type may read it."""
+    if table == UPLOADS:
+        c.add("not_events", path, f"{UPLOADS} holds the files uploaded for matching, not events; read a landing table")
+        return None
+    schema = landing_schema(table)
+    if schema is None:
+        c.add("unknown_table", path, f"{table} is not a registered landing table")
+    return schema
+
+
 def source_schema(source_table: str, lookups: Any, c: _Checker, path: str) -> dict[str, DslType] | None:
     """The columns a source's filter and mapping can read: its own, plus each lookup's with the alias prefix."""
-    base = landing_schema(source_table)
+    base = _readable(source_table, c, f"{path}/landing_table")
     if base is None:
-        c.add("unknown_table", f"{path}/landing_table", f"{source_table} is not a registered landing table")
         return None
     schema = dict(base)
     owners: dict[str, str] = {}  # a looked-up column's name -> the lookup that names it
     for i, lookup in enumerate(lookups):
-        target = landing_schema(lookup.table)
         where = f"{path}/lookups/{i}"
+        target = _readable(lookup.table, c, f"{where}/table")
         if target is None:
-            c.add("unknown_table", f"{where}/table", f"{lookup.table} is not a registered landing table")
             continue
         identity = IDENTITY_KEYS.get(lookup.table, ())
         if sorted(lookup.on) != sorted(identity):

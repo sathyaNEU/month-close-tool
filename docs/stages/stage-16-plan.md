@@ -254,6 +254,61 @@ Changes from the outline above:
 3. **Each definition states its period in words:** the month of the event's accounting date, or the first open period after it when that month no longer takes entries, as a prior-period adjustment.
 4. **The subledger still posts directly.** A journaling run's lines are the subledger's, controlled by the run: its snapshot, its totals and the tie-outs. Review before posting is for the journals rules make (16b).
 
+*Detailed 2026-12-10, before building it, in three parts, each with its own gate:*
+
+- **16e-1, the catalog and what the builders read.** The server's part, and the client's models, without screens yet.
+  - **The journaling catalog,** `GET /journaling/catalog`, as matching's: computed from the contracts once, and readable by anyone who may read configuration somewhere (`config.read`). It holds:
+    - the landing tables an event type may read, each with its columns, their types in the rule language, and the identity key a lookup into it names;
+    - the event's standard fields, their types and which every source maps;
+    - the declared fields' types: amounts are whole minor units, attributes text;
+    - what a definition's expressions read besides an event's fields: its code and the policy switches;
+    - the functions; the sides; the limits (sources, lookups, amounts, attributes, identities, event types, lines, a mapping's keys and rows); the forms of codes, names, accounts and ids;
+    - the period statuses that take automated entries.
+  - **What the builders pick from,** `GET /journaling/setup` (`config.read` somewhere): the latest live version of each event type, account mapping and definition, the chart's accounts and the dimension set, as the server's save checks see them. Up to 1,000 of each kind, by id, with how many there are. It gives:
+    - each event type's fields, and each source's table and accounting date;
+    - each mapping's keys and its number of rows;
+    - each definition's event types and lines;
+    - each with its version and status.
+  - **Matching's uploads aren't events.** An event type can't read `landing.matching_uploads`, as a source or through a lookup, and the catalog doesn't offer it.
+  - **The client's models:**
+    - the three kinds read from JSON and written back as the server keeps them;
+    - their problems as typed;
+    - the period and the lines in words;
+    - a mapping's rows read from and written to CSV. Written cells that a spreadsheet would run as a formula are guarded, as extracts' are.
+  - **Problems in words:** a source's lookups, an event type's identities, a definition's lines and keys, and a mapping's rows.
+  - **Tests:**
+    - the app: both routes, who may read them, their bounds and contents;
+    - the contracts: uploads refused;
+    - Vitest: every published sample of the three kinds read and written back unchanged, with its expressions printed and read back the same; the words; CSV with quotes, commas, line breaks, a byte-order mark and the guard.
+  - Gate 16e1.
+- **16e-2, the event type and account mapping builders,** in the builders' frame (forms beside the JSON, problems where they are, saving held while an expression doesn't read), from a configuration's new, next-version and edit pages.
+  - **An event type:**
+    - its id, code and description;
+    - its amounts and attributes, as lists of names checked as typed;
+    - its sources, 1 to 10. Each has an id, a landing table from the catalog, and a filter. It has lookups (0 to 4: an alias, a table, and one expression for each column of that table's identity key, offered as the lookup is added). Its mapping has one expression input for each of the event's fields: the three every source maps are required, the rest optional. The inputs offer the source's columns and each lookup's (`<alias>_<column>`).
+    - its identities: 0 to 20, each a name and a condition over the event's fields.
+  - **An account mapping:**
+    - its id, description, keys (1 to 6, each saying what its values mean) and default account, picked from the chart's active, postable accounts;
+    - its rows in a grid of inputs, 50 a page, with a filter, rows added and removed;
+    - rows imported from a CSV file (a header naming each key, then `account`), added to the rows or replacing them, and the rows downloaded as CSV;
+    - problems shown as typed: an account not in the chart or not postable, a key combination twice, a row with the wrong number of values.
+  - A browser test with axe: a mapping built on screen with rows from a CSV file, and an event type's next version built on screen, each saved as a draft and its JSON as expected.
+  - Gate 16e2.
+- **16e-3, the definition builder, the period in words, and the definitions on screen.**
+  - **A definition:**
+    - its id, name and event types, picked from the live ones;
+    - its condition;
+    - its lines, 2 to 40. Each has an id, a side, and an account: one from the chart, or a mapping with one expression for each of its keys, labelled with what the key means. Each also has an amount, a condition, and dimensions from the dimension set (the ones its account's type requires flagged), and a description.
+    - The inputs offer the fields every chosen event type has, the event's code and the policy switches.
+  - **Its period in words,** in the builder and on its page, for each event type and source: it books in the month of the source's accounting date. When that month takes no more automated entries (soft-closed, closed or locked), it books in the first open period after it, as a prior-period adjustment that keeps its own period.
+  - **On a definition's page:** its lines in words ("Debit 6110 Processing fees with `amount_fee`, when …") beside the JSON.
+  - **A Definitions page under Journals:** definitions, event types and account mappings, each with its status and version, what it uses and what uses it, and links to its page and builder.
+  - **A stack test:** a definition as the builder writes it, taken to active, UK01 journaled with it, its lines in the ledger, then retired. No other test journals UK01. The stand-in pins an entity to the configuration it was first journaled with, so on a stack that has journaled UK01 before, the test checks those lines and journals nothing.
+  - A browser test with axe: a definition built on screen, with one line's account from the chart and one from a mapping, its period in words, saved as a draft and its JSON as expected.
+  - Gate 16e3. [ADR-0044](../adr/0044-journaling-builders.md) records 16e.
+
+> **16e-1 as built (2026-12-10):** ADR-0044's "The catalog and what the builders read (16e-1)" records it ([stage-16e1-summary.md](stage-16e1-summary.md)). The setup's three kinds are read from one snapshot. A problem the server finds in a definition names the event type it was checked for, "(for PSP_FEE)", and the words keep it at the end.
+
 ## Gates (outline)
 
 Each part has its own gate, `make gate-16a` and so on, with every earlier gate's steps as regression:
