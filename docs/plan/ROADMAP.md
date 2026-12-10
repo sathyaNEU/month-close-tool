@@ -41,7 +41,14 @@ Each stage ends with a test gate, a written report with the real command output 
 | 12 | Parallel run and cutover | 2+ closes run alongside BlackLine | Variance report signed off |
 | 13 | Identity at scale | Roles granted to the identity provider's groups, machine clients, leavers | A group's grant gives and takes a role; SoD holds through groups |
 | 14 | Closewise: design system and shell | The rebrand: a new design system (Mantine, AG Grid), navigation by module, every existing screen moved onto it | Every screen on the new system; the browser suite and axe pass |
-| 15+ | BlackLine parity, module by module | Transaction Matching first (data sources, match sets and pass rules built on screen, runs, the matching workspace, exceptions), then Journal Entry with an AJD builder, Account Reconciliations, Task Management, Variance Analysis, Intercompany, Reports, and the public API for each | Each module's features and API against the parity analysis |
+| 15 | Transaction Matching | Match sets run; their results worked by hand (matching, unmatching, suggestions, reason codes, exceptions); data sources, match sets and pass rules built on screen; the matching workspace; data in, and results out to reconciliations | Its rows of the parity analysis, on screen and through the API |
+| 16 | Journal Entry | Builders for templates, the approval matrix and automated journal definitions; definitions from matching results and reconciliation items; review before posting; the ERP posting adapter | The same |
+| 17 | Account Reconciliations | Bank, amortizing and accrual templates; percentage thresholds; action plans; certification checklists; account groups | The same |
+| 18 | Task Management | Task hierarchy, dependencies on reconciliations and journals, time tracking, comments and documents, PBC lists | The same |
+| 19 | Variance Analysis | Comparison bases (prior year, budget), variance groups, routing | The same |
+| 20 | Intercompany | Create, balance and resolve, net and settle | The same |
+| 21 | Reports and dashboards | Dashboards with drill-down, statements, scheduled reports and exports | The same |
+| 22 | The API for integrations | Service accounts, webhooks, published limits and deprecation policy; ERP connectors | The same |
 
 ## Decisions (defaults; any can be overridden at a stage gate)
 
@@ -937,3 +944,4 @@ def lower(ir: RuleIR) -> CompiledRule: ...                              # close_
 - **2026-12-10.** Your new direction, after the feature walkthrough: the platform replaces BlackLine, so it needs every BlackLine feature, and its data through an API as BlackLine exposes it. The UI gets a complete redesign under a new brand.
   - **Your decisions:** the brand is **Closewise**; the new UI is built on **Mantine and AG Grid Community** (approved, CLAUDE.md rule 3); the order is the design system and shell first (Stage 14), then each module rebuilt to parity in the new design, Transaction Matching first (Stage 15, which takes the matching plan written as Stage 14 the same day).
   - **What the walkthrough didn't show, and why:** match sets with their pass rules, data sources and automated journal definitions exist only as configuration edited as JSON under Administration; the matching engine (the reference matcher) runs only in tests, so there are no matching runs, results or workspace yet. A parity analysis against BlackLine's modules and API ([docs/plan/blackline-parity.md](blackline-parity.md)) lists each gap and the stage that closes it.
+  - **The parity analysis is written** ([docs/plan/blackline-parity.md](blackline-parity.md)), from BlackLine's public API specifications and product pages. Stages 15 to 22 close its gaps, one module each, with each module's screens and API built together. Four questions wait for you there: getting data into matching (file uploads and rows pushed through the API), which ERP connector comes first, AI assistance, and the rest of BlackLine's suite (consolidation, compliance, invoice-to-cash).

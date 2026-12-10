@@ -6,11 +6,15 @@ Matching is half of what the platform is for, and so far none of it reaches a pe
 
 Stage 5 waited for the Spark rule compiler, which stays unwritten in these sessions (rule 9). 8a's answer for journaling is the pattern here: the reference engine as a job, on sample volumes, until the compiler exists (`journal_ref`, ADR-0019). The Spark job replaces the stand-in later and writes the same tables with the same ids.
 
-## Three parts
+## Five parts
 
-- **15a, matching runs:** a stand-in job, `match_ref`, runs one match set for one entity; a controller or match preparer starts it, and the app settles it and keeps its totals. Built now.
-- **15b, results and commands:** the groups, the open items and the suggestions, read through the read path; manual matching, unmatching and accepting a suggestion, with separation of duties; exceptions with an owner and a resolution.
-- **15c, the matching workspace:** the screens over 15a and 15b, in the browser suite with axe, and a gate.
+The parts follow the parity analysis's matching table ([docs/plan/blackline-parity.md](../plan/blackline-parity.md), section 1).
+
+- **15a, matching runs:** a stand-in job, `match_ref`, runs one match set for one entity; a controller or match preparer starts it, and the app settles it and keeps its totals. First.
+- **15b, results and commands:** the groups, the open items and the suggestions, read through the read path. People match by hand within the match set's manual-match criteria, unmatch, and accept or reject suggestions, with separation of duties. Reason codes, setting items aside and back, comments, and exceptions with an owner and a resolution.
+- **15c, the builders:** data sources (columns, enrichment rules), match sets (sources and their scopes, owners, schedule, the columns the workspace shows, reason codes, manual-match criteria) and pass rules (keys, tolerances, grouping, order, switched on or off), all built on screen in the new design, under the same maker-checker control as today.
+- **15d, the matching workspace:** both sides in grids, with live sums of what is selected and saved views. Matching and unmatching by hand, and suggestions worked in bulk. The match set library, with each set's counts and runs. In the browser suite with axe.
+- **15e, data in and results out:** files and rows pushed through the API into a data source, if you approve it (the parity analysis's decision 1). A data source mapped to a reconciliation account, its open items carried as supporting items, and in-transit items carried into the period. A reconciliation item or a journal made from selected items.
 
 ## What 15a starts from
 
