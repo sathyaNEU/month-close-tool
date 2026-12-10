@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -105,6 +106,32 @@ def _matching(author: User, approver: User) -> None:
         print(f"activated {resource} {v['config_id']}")
 
 
+# Stage 15e-2: a table "already in Databricks" that the browser suite registers. On the stack it is a Delta table under
+# the lake's external/, written by the jobs container, which holds the writer key; its rows are written once.
+REGISTERED_SAMPLE = "sample_ext.bank.statement_lines"
+REGISTERED_COLUMNS = (
+    "entity_code STRING, line_id BIGINT, credited_on DATE, amount DECIMAL(18,2), currency STRING, payout STRING, "
+    "rate DOUBLE"
+)
+REGISTERED_ROWS = [
+    {"entity_code": "US01", "line_id": 1, "credited_on": "2026-11-02", "amount": 1250.0, "currency": "USD",
+     "payout": "po_sample_0001", "rate": 1.0},
+    {"entity_code": "US01", "line_id": 2, "credited_on": "2026-11-03", "amount": 310.5, "currency": "USD",
+     "payout": "po_sample_0002", "rate": 1.0},
+]  # fmt: skip
+
+
+def _registered_sample() -> None:
+    location = "/".join(("s3a://close-lake/local", "external", *REGISTERED_SAMPLE.split(".")))
+    cmd = ["docker", "compose", "exec", "-T", "jobs", "python", "-", location, REGISTERED_COLUMNS,
+           json.dumps(REGISTERED_ROWS), "seed"]  # fmt: skip
+    with (REPO / "tools" / "stack_external_table.py").open("rb") as script:
+        proc = subprocess.run(cmd, cwd=REPO, stdin=script, capture_output=True, check=False, timeout=600)
+    if proc.returncode != 0:
+        raise SystemExit(f"the sample table {REGISTERED_SAMPLE} was not written:\n{proc.stderr.decode()[-2000:]}")
+    print(f"the sample table {REGISTERED_SAMPLE} is in the lake ({proc.stdout.decode().split()[-1]})")
+
+
 RECURRING = "sample_reserve_top_up"  # Stage 9b: US01's monthly reserve top-up, from November, not auto-approved
 
 
@@ -162,6 +189,7 @@ def main() -> int:
     alice, dave, erin = (User(args.base, n) for n in ("alice", "dave", "erin"))
     _configs(alice, dave)
     _matching(alice, dave)
+    _registered_sample()
     _recurring(alice, dave)
     _periods(dave)
     _checklist(dave)

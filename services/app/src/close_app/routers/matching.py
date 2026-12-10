@@ -25,6 +25,10 @@
     POST /matching/sets/{id}/views                  save a view
     PUT  /matching/views/{view_id}                  change one's view (If-Match)
     POST /matching/views/{view_id}:remove           remove one's view (If-Match)
+    GET  /matching/tables                           the tables registered from the workspace (Stage 15e-2)
+    POST /matching/tables                           register one: its columns read from the workspace
+    GET  /matching/tables/{name}                    one, with its columns
+    POST /matching/tables/{name}:refresh            read its columns again (``:remove``: unregister it)
     POST /matching/uploads?data_source_id=&entity_id=   a file for an upload data source (Stage 15e-1)
     GET  /matching/uploads?entity_id=&data_source_id=   uploads, the newest first, by page
     GET  /matching/uploads/{upload_id}              one upload, and its ingest
@@ -68,6 +72,9 @@ from close_app.api_models import (
     MatchingMembers,
     MatchingRun,
     MatchingRunList,
+    MatchingTable,
+    MatchingTableList,
+    MatchingTableRemoved,
     MatchingUpload,
     MatchingUploadList,
     MatchingView,
@@ -86,15 +93,18 @@ from close_app.journals import xlsx
 from close_app.journals.evidence import spreadsheet_safe
 from close_app.logs import request_id_var
 from close_app.matching import commands, results, review, runs, uploads, views
+from close_app.matching import tables as registered_tables
 from close_app.matching.catalog import catalog
 from close_app.matching.library import library
 from close_app.routers.journals import check_if_match, readable_entities
+from close_contracts.config.data_source import REGISTERED_TABLE
 from close_contracts.config.envelope import SLUG
 from close_contracts.config.journaling import ENTITY
 from close_contracts.matching_commands import RESULT_ID, CommandKind, ItemRef, MatchingCommand
 
 router = APIRouter(prefix="/api/v1")
 IdempotencyKey = Annotated[str | None, Header()]
+IfMatch = Annotated[str | None, Header()]
 MatchSetId = Annotated[str, Path(pattern=SLUG)]
 ResultId = Annotated[str, Path(pattern=RESULT_ID)]  # an item's or a group's id, as a run wrote it
 EntityId = Annotated[str, Query(pattern=ENTITY)]
@@ -196,7 +206,8 @@ def get_matching_run(request: Request, p: Caller, run_id: UUID) -> dict[str, Any
 )
 def matching_catalog(p: Caller) -> dict[str, Any]:
     """What a data source can read and map to, the rule language's functions, and the choices of every part of a match
-    set: what the builders offer, for anyone who reads configuration."""
+    set: what the builders offer, for anyone who reads configuration. The tables registered from the workspace are
+    listed apart (``/matching/tables``), and a builder reads one table's columns when it picks it (Stage 15e-2)."""
     require_anywhere(p, Action.CONFIG_READ, target="matching:catalog")
     return catalog()
 
@@ -994,6 +1005,135 @@ def remove_matching_view(
         views.owned(row, p)
         check_if_match(request, views.etag(row))
         return 200, views.remove(tx, row, p=p, request_id=request_id_var.get()), views.target(view_id)
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, {}, effect)
+
+
+# ---------------------------------------------------------------------------------------------- tables (15e-2)
+
+
+class TableBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    table_name: str = Field(pattern=REGISTERED_TABLE)  # catalog.schema.table
+
+
+TableName = Annotated[str, Path(pattern=REGISTERED_TABLE)]
+
+
+@router.get(
+    "/matching/tables",
+    openapi_extra=access(Action.CONFIG_READ),
+    name="list_matching_tables",
+    responses=described(MatchingTableList),
+)
+def list_matching_tables(request: Request, p: Caller) -> dict[str, Any]:
+    """The tables registered from the workspace, by name, each with its column count: 200 at most, as administrators
+    keep them."""
+    require_anywhere(p, Action.CONFIG_READ, target="matching:tables")
+    with _ctx(request).engine.connect() as conn:
+        return {"items": [registered_tables.summary(r) for r in registered_tables.listed(conn)]}
+
+
+@router.get(
+    "/matching/tables/{table_name}",
+    openapi_extra=access(Action.CONFIG_READ),
+    name="get_matching_table",
+    responses=described(MatchingTable),
+)
+def get_matching_table(request: Request, response: Response, p: Caller, table_name: TableName) -> dict[str, Any]:
+    """A registered table with its columns as the workspace gave them, each with the rule language's type where the
+    rules read it, and its ETag."""
+    require_anywhere(p, Action.CONFIG_READ, target=registered_tables.target(table_name))
+    with _ctx(request).engine.connect() as conn:
+        row = registered_tables.one(conn, table_name)
+    response.headers["ETag"] = registered_tables.etag(row)
+    return registered_tables.plain(row)
+
+
+@router.post(
+    "/matching/tables",
+    status_code=201,
+    openapi_extra=access(Action.MATCHING_TABLES),
+    name="register_matching_table",
+    responses=described(MatchingTable, status=201),
+)
+def register_matching_table(
+    request: Request,
+    p: Caller,
+    body: TableBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Register a table already in Databricks, so data sources may read it: its columns are read from the workspace
+    first, and only a Delta table the app may read, outside the install's own catalog, is taken."""
+    name = body.table_name
+    require(p, Action.MATCHING_TABLES, None, target=registered_tables.target(name))
+    ctx = _ctx(request)
+    payload = {"table_name": name}
+    if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
+        return stored  # a replay never reads the workspace again
+    columns = registered_tables.read_columns(ctx.tables, name)  # before the transaction: no connection held meanwhile
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = registered_tables.register(tx, name, columns, by=p.user_id, request_id=request_id_var.get())
+        return 201, registered_tables.plain(row), registered_tables.target(name)
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
+
+
+@router.post(
+    "/matching/tables/{table_name}:refresh",
+    openapi_extra=access(Action.MATCHING_TABLES),
+    name="refresh_matching_table",
+    responses=described(MatchingTable),
+)
+def refresh_matching_table(
+    request: Request,
+    p: Caller,
+    table_name: TableName,
+    if_match: IfMatch = None,  # noqa: ARG001 (read by check_if_match; declared for the API)
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Read a registered table's columns again, with its ETag."""
+    require(p, Action.MATCHING_TABLES, None, target=registered_tables.target(table_name))
+    ctx = _ctx(request)
+    if (stored := idempotency.replay(ctx.engine, request, p.user_id, {})) is not None:
+        return stored
+    with ctx.engine.connect() as conn:
+        check_if_match(request, registered_tables.etag(registered_tables.one(conn, table_name)))
+    columns = registered_tables.read_columns(ctx.tables, table_name)
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = registered_tables.one(tx, table_name, lock=True)
+        check_if_match(request, registered_tables.etag(row))
+        new = registered_tables.refresh(tx, row, columns, by=p.user_id, request_id=request_id_var.get())
+        return 200, registered_tables.plain(new), registered_tables.target(table_name)
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, {}, effect)
+
+
+@router.post(
+    "/matching/tables/{table_name}:remove",
+    openapi_extra=access(Action.MATCHING_TABLES),
+    name="remove_matching_table",
+    responses=described(MatchingTableRemoved),
+)
+def remove_matching_table(
+    request: Request,
+    p: Caller,
+    table_name: TableName,
+    if_match: IfMatch = None,  # noqa: ARG001 (read by check_if_match; declared for the API)
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Unregister a table that no data source version still names (a 409 naming those that do), with its ETag."""
+    require(p, Action.MATCHING_TABLES, None, target=registered_tables.target(table_name))
+    ctx = _ctx(request)
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = registered_tables.one(tx, table_name, lock=True)
+        check_if_match(request, registered_tables.etag(row))
+        removed = registered_tables.remove(tx, row, by=p.user_id, request_id=request_id_var.get())
+        return 200, removed, registered_tables.target(table_name)
 
     return idempotency.run_once(ctx.engine, request, p.user_id, {}, effect)
 

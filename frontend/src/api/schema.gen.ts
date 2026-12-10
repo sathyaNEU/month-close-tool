@@ -2774,7 +2774,8 @@ export interface paths {
         /**
          * Matching Catalog
          * @description What a data source can read and map to, the rule language's functions, and the choices of every part of a match
-         *     set: what the builders offer, for anyone who reads configuration.
+         *     set: what the builders offer, for anyone who reads configuration. The tables registered from the workspace are
+         *     listed apart (``/matching/tables``), and a builder reads one table's columns when it picks it (Stage 15e-2).
          */
         get: operations["matching_catalog_api_v1_matching_catalog_get"];
         put?: never;
@@ -3261,6 +3262,93 @@ export interface paths {
          *     results in the entity. A person keeps 50 at most, each with a name of its own.
          */
         post: operations["save_matching_view_api_v1_matching_sets__match_set_id__views_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/tables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Matching Tables
+         * @description The tables registered from the workspace, by name, each with its column count: 200 at most, as administrators
+         *     keep them.
+         */
+        get: operations["list_matching_tables_api_v1_matching_tables_get"];
+        put?: never;
+        /**
+         * Register Matching Table
+         * @description Register a table already in Databricks, so data sources may read it: its columns are read from the workspace
+         *     first, and only a Delta table the app may read, outside the install's own catalog, is taken.
+         */
+        post: operations["register_matching_table_api_v1_matching_tables_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/tables/{table_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Matching Table
+         * @description A registered table with its columns as the workspace gave them, each with the rule language's type where the
+         *     rules read it, and its ETag.
+         */
+        get: operations["get_matching_table_api_v1_matching_tables__table_name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/tables/{table_name}:refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Matching Table
+         * @description Read a registered table's columns again, with its ETag.
+         */
+        post: operations["refresh_matching_table_api_v1_matching_tables__table_name__refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/tables/{table_name}:remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Matching Table
+         * @description Unregister a table that no data source version still names (a 409 naming those that do), with its ETag.
+         */
+        post: operations["remove_matching_table_api_v1_matching_tables__table_name__remove_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7293,6 +7381,76 @@ export interface components {
             /** Next Cursor */
             next_cursor?: string | null;
         };
+        /**
+         * MatchingTable
+         * @description A registered table with its columns, as the workspace gave them when it was registered or last refreshed.
+         */
+        MatchingTable: {
+            /** Column Count */
+            column_count: number;
+            /** Columns */
+            columns: components["schemas"]["MatchingTableColumn"][];
+            /** Etag */
+            etag: string;
+            /** Refreshed At */
+            refreshed_at: string | null;
+            /** Refreshed By */
+            refreshed_by: string | null;
+            /** Registered At */
+            registered_at: string;
+            /** Registered By */
+            registered_by: string;
+            /** Row Version */
+            row_version: number;
+            /** Table Name */
+            table_name: string;
+        };
+        /** MatchingTableColumn */
+        MatchingTableColumn: {
+            /** Dsl Type */
+            dsl_type: string | null;
+            /** Name */
+            name: string;
+            /** Nullable */
+            nullable: boolean;
+            /** Type */
+            type: string;
+        };
+        /** MatchingTableList */
+        MatchingTableList: {
+            /** Items */
+            items: components["schemas"]["MatchingTableSummary"][];
+        };
+        /** MatchingTableRemoved */
+        MatchingTableRemoved: {
+            /** Removed */
+            removed: boolean;
+            /** Table Name */
+            table_name: string;
+        };
+        /**
+         * MatchingTableSummary
+         * @description A table already in Databricks, registered so data sources may read it (Stage 15e-2), as the list shows it: its
+         *     name and how many columns it has.
+         */
+        MatchingTableSummary: {
+            /** Column Count */
+            column_count: number;
+            /** Etag */
+            etag: string;
+            /** Refreshed At */
+            refreshed_at: string | null;
+            /** Refreshed By */
+            refreshed_by: string | null;
+            /** Registered At */
+            registered_at: string;
+            /** Registered By */
+            registered_by: string;
+            /** Row Version */
+            row_version: number;
+            /** Table Name */
+            table_name: string;
+        };
         /** MatchingTotal */
         MatchingTotal: {
             /** Amount Minor */
@@ -8561,6 +8719,11 @@ export interface components {
             items: components["schemas"]["SupportingRun"][];
             /** Next Cursor */
             next_cursor?: string | null;
+        };
+        /** TableBody */
+        TableBody: {
+            /** Table Name */
+            table_name: string;
         };
         /** TaskEvent */
         TaskEvent: {
@@ -16756,6 +16919,160 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatchingView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_matching_tables_api_v1_matching_tables_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingTableList"];
+                };
+            };
+        };
+    };
+    register_matching_table_api_v1_matching_tables_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingTable"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_matching_table_api_v1_matching_tables__table_name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                table_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingTable"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_matching_table_api_v1_matching_tables__table_name__refresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+                "if-match"?: string | null;
+            };
+            path: {
+                table_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingTable"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_matching_table_api_v1_matching_tables__table_name__remove_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+                "if-match"?: string | null;
+            };
+            path: {
+                table_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingTableRemoved"];
                 };
             };
             /** @description Validation Error */

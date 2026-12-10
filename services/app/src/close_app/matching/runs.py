@@ -33,6 +33,7 @@ from sqlalchemy import Connection, Engine, RowMapping, text
 from close_app import audit
 from close_app.errors import Problem
 from close_app.matching import commands, review
+from close_app.matching.tables import snapshot_columns
 from close_contracts.canonical_json import content_sha256
 from close_contracts.config.match_set import MatchSet
 from close_platform.coordinator import RunCoordinator
@@ -131,11 +132,13 @@ def snapshot_for(tx: Connection, match_set_id: str, entity_id: str) -> dict[str,
     missing = sorted(set(bound) - {r["config_id"] for r in sources})
     if missing:
         raise Problem(409, "A data source of the match set has no active version", ", ".join(missing), kind="conflict")
-    return {
+    snapshot = {
         "match_set": {"config_id": found["config_id"], "version": found["version"], "spec": found["spec"]},
         "data_sources": [{"config_id": r["config_id"], "version": r["version"], "spec": r["spec"]} for r in sources],
         "entity_id": entity_id,
     }
+    registered = snapshot_columns(tx, [r["spec"] for r in sources])  # Stage 15e-2: so the run never reads the registry
+    return snapshot | ({"tables": registered} if registered else {})
 
 
 def configuration_hash(snapshot: dict[str, Any]) -> str:

@@ -148,7 +148,7 @@
           "type": "string"
         },
         "landing_table": {
-          "pattern": "^landing\\.[a-z][a-z0-9_]{0,62}$",
+          "pattern": "^(?:landing\\.[a-z][a-z0-9_]{0,62}|[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62})$",
           "title": "Landing Table",
           "type": "string"
         },

@@ -52,6 +52,10 @@ import type {
   MatchingMembers,
   MatchingRun,
   MatchingRunList,
+  MatchingTable,
+  MatchingTableList,
+  MatchingTableRemoved,
+  MatchingTableSummary,
   MatchingUpload,
   MatchingUploadList,
   MatchingView,
@@ -277,6 +281,34 @@ export const api = {
       }),
     ),
   matchingCatalog: (signal?: AbortSignal) => data(request<MatchingCatalog>("/api/v1/matching/catalog", { signal })),
+  // Stage 15e-2: tables already in Databricks, registered so data sources may read them.
+  matchingTables: (signal?: AbortSignal) => data(request<MatchingTableList>("/api/v1/matching/tables", { signal })),
+  matchingTable: (tableName: string, signal?: AbortSignal) =>
+    data(request<MatchingTable>(`/api/v1/matching/tables/${encodeURIComponent(tableName)}`, { signal })),
+  registerMatchingTable: (tableName: string, key: string) =>
+    data(
+      request<MatchingTable>("/api/v1/matching/tables", {
+        method: "POST",
+        body: { table_name: tableName },
+        idempotencyKey: key,
+      }),
+    ),
+  refreshMatchingTable: (table: MatchingTableSummary, key: string) =>
+    data(
+      request<MatchingTable>(`/api/v1/matching/tables/${encodeURIComponent(table.table_name)}:refresh`, {
+        method: "POST",
+        idempotencyKey: key,
+        ifMatch: table.etag,
+      }),
+    ),
+  removeMatchingTable: (table: MatchingTableSummary, key: string) =>
+    data(
+      request<MatchingTableRemoved>(`/api/v1/matching/tables/${encodeURIComponent(table.table_name)}:remove`, {
+        method: "POST",
+        idempotencyKey: key,
+        ifMatch: table.etag,
+      }),
+    ),
   // Stage 15e-1: the files uploaded to an upload data source, the newest first.
   matchingUploads: (query: { entity_id: string; data_source_id: string; cursor?: string }, signal?: AbortSignal) =>
     data(request<MatchingUploadList>("/api/v1/matching/uploads", { query, signal })),

@@ -7,6 +7,9 @@ scope, the sign convention, and how new rows are found (Delta change data feed, 
 with a lookback). Your real landing tables plug in by writing their own data source; the expressions
 are typechecked against the landing and canonical schemas when the source is bound (Stage 2b/3).
 
+Stage 15e-2: a data source of kind ``table`` may read a table already in Databricks instead, named by its three
+parts once an administrator registers it; its expressions are typechecked against the columns registered with it.
+
 Stage 15e-1: a data source of kind ``upload`` reads files people upload instead of a landing table. It declares the
 file's layout (each column's name, its header in the file, its type, and whether every row gives it); its identity
 key, mapping and filter name those columns, and ``entity_id``, the entity an upload is for. Its rows land in
@@ -25,9 +28,17 @@ from close_contracts.config.envelope import SLUG
 from close_contracts.dsl.ast import COLUMN_PATTERN, Expr
 
 LANDING_TABLE: Final = r"^landing\.[a-z][a-z0-9_]{0,62}$"
+REGISTERED_TABLE: Final = r"^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$"  # Stage 15e-2
+SOURCE_TABLE: Final = rf"^(?:{LANDING_TABLE[1:-1]}|{REGISTERED_TABLE[1:-1]})$"
 FIELD: Final = r"^[a-z][a-z0-9_]{0,62}$"
 UPLOADS: Final = "landing.matching_uploads"  # Stage 15e-1: where every upload source's rows land
 UPLOAD_ENTITY: Final = "entity_id"  # the column an upload source reads its rows' entity from: the upload's
+
+
+def is_registered(table: str) -> bool:
+    """Whether a data source's table is one an administrator registered from the workspace (Stage 15e-2): a table
+    already in Databricks, named by its three parts, rather than one of the platform's landing tables."""
+    return table.count(".") == 2
 
 
 class SignConvention(StrEnum):
@@ -67,7 +78,7 @@ class DataSource(BaseModel):
     source_id: str = Field(pattern=SLUG)
     description: str = Field(default="", max_length=500)
     kind: Literal["table", "upload"] = "table"  # Stage 15e-1: a landing table, or files people upload
-    landing_table: str = Field(pattern=LANDING_TABLE)
+    landing_table: str = Field(pattern=SOURCE_TABLE)  # Stage 15e-2: or a table registered from the workspace
     file_columns: tuple[FileColumn, ...] = Field(default=(), max_length=60)  # an upload source's file layout
     identity_key: tuple[str, ...] = Field(min_length=1, max_length=8)
     mapping: dict[str, Expr] = Field(min_length=1, max_length=64)

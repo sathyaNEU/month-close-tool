@@ -5137,6 +5137,102 @@ def _gate_15e1() -> Gate:
 GATES["15e1"] = _gate_15e1()
 
 
+def _adr_15e2(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0038-tables-already-in-databricks-as-data-sources.md"
+    recorded = adr.exists() and "Status: proposed with Stage 15e-2" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0038 {'records' if recorded else 'does not record'} 15e-2's decisions"
+
+
+_15E2_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A data source may name a table already in Databricks by its three-part name, typed against the columns "
+        "registered for it (whole numbers as bigint, timestamp_ntz as timestamp, floating point never read); one the "
+        "app doesn't know is refused; the resolver finds it in the lake's external/ on the stack and by its Unity "
+        "Catalog name on Databricks, never in the install's own catalog",
+        lambda _: _tests("unit", "test_registered_tables_contract::", at_least=19),
+    ),
+    (
+        "A run reads a registered table at the version it pinned, typed as its snapshot carries the columns; a "
+        "snapshot without a table's columns is refused",
+        lambda _: _combine(
+            _tests("reference", "test_match_registered::", at_least=2),
+            _tests("spark", "test_registered_reference::", at_least=2),
+        ),
+    ),
+    (
+        "Reading a registered table's columns: on the stack its Delta schema in order (NOT NULL kept), none for a "
+        "table that isn't there; on a SQL warehouse the information schema's, the name only as parameters, none for "
+        "a table that isn't Delta or the app can't see; a name that isn't three parts, or is in the install's own "
+        "catalog, refused before any read; more than 500 columns refused; and the workspace's own information schema "
+        "read so, for the read path check's table",
+        lambda _: _combine(
+            _tests("platform", "test_tables_spark::", at_least=2),
+            _tests("workspace", "test_a_registered_tables_columns_come_from_the_information_schema"),
+            _tests(
+                "platform",
+                "test_query_warehouse::test_a_registered_tables_columns",
+                "test_query_warehouse::test_a_table_the_app_cant_see",
+                "test_query_warehouse::test_a_name_in_the_installs_own_catalog",
+                "test_query_warehouse::test_a_table_with_more_columns",
+                at_least=4,
+            ),
+        ),
+    ),
+    (
+        "The API: a platform administrator registers a table (its columns read from the workspace first; 404 for "
+        "one the app can't read, 422 for one in the install's own catalog or with no column the rules read), reads "
+        "its columns again, and removes one no data source names; anyone who reads configuration lists them, with "
+        "their column counts, and reads one with its columns; each step audited, changes need the ETag, which a "
+        "registration anew changes; a run's snapshot carries the columns; every POST replays, the authorization "
+        "matrix holds, every list is paged or bounded, migration 0026 goes down and up again",
+        lambda _: _combine(
+            _tests("app", "test_matching_tables::", at_least=4),
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("app", "test_every_list_is_paged_or_bounded_by_its_parent"),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "On the stack: a table in the lake's external/ registered by an administrator, its columns read through the "
+        "read path; a data source reads it, and its match set's run, pinned to the table's new version, matches an "
+        "appended credit with its payout; the table can't be removed while the data source names it",
+        lambda _: _tests("e2e", "test_a_registered_table_is_read_by_a_data_source_and_its_match_set_runs_on_the_stack"),
+    ),
+    (
+        "In the browser with axe: a table registered on its page (a malformed name refused before it is sent, one "
+        "that isn't there refused by the server), its columns and which the rules read; the builder offers it beside "
+        "the landing tables, with its columns; removed again",
+        lambda _: _browser_tests(
+            "a table already in Databricks: registered by an administrator, offered in the builder with its columns, "
+            "removed"
+        ),
+    ),
+    (
+        "The UI's unit tests: a registered table's name checked as the contracts check it, and its columns offered "
+        "to the builder with the rules' types, those the rules can't read left out",
+        lambda r: _combine(_vitest(r, at_least=111), _vitest_file(r, "src/matching/tables.test.ts")),
+    ),
+    ("ADR-0038 records 15e-2's decisions", _adr_15e2),
+]
+
+
+def _gate_15e2() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (15e-1): {name}", check)
+        for name, check in GATES["15e1"].criteria
+    ]
+    return Gate(
+        number="15e2",
+        title="Stage 15e-2: tables already in Databricks as data sources",
+        steps=_12a_steps("15e2"),
+        criteria=[*_15E2_CRITERIA, *regression],
+    )
+
+
+GATES["15e2"] = _gate_15e2()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

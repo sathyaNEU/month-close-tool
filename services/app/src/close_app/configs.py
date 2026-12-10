@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Final
@@ -37,11 +37,11 @@ from close_app import audit, close_configs, journal_configs, workflow_configs
 from close_app.errors import Problem
 from close_contracts.binding import bind
 from close_contracts.canonical_json import CanonicalJSONError
-from close_contracts.config.data_source import DataSource
+from close_contracts.config.data_source import DataSource, is_registered
 from close_contracts.config.envelope import ConfigKind, ConfigStatus, spec_hash
 from close_contracts.config.match_set import MatchSet
 from close_contracts.config.validate import match_set_issues
-from close_contracts.dsl import DslTypeError
+from close_contracts.dsl import DslType, DslTypeError
 
 RESOURCES: Final = {
     "data-sources": ConfigKind.DATA_SOURCE,
@@ -131,11 +131,19 @@ def _invalid(issues: list[dict[str, Any]]) -> Problem:
     return Problem(422, "The configuration is invalid", kind="validation-failed", issues=issues)
 
 
-def parse(kind: ConfigKind, spec: Any) -> Parsed:
+Registered = Callable[[str], Mapping[str, DslType] | None]
+
+
+def _none_registered(_name: str) -> Mapping[str, DslType] | None:
+    return None
+
+
+def parse(kind: ConfigKind, spec: Any, *, registered: Registered = _none_registered) -> Parsed:
     """The validated model, its id and entities. Its hash is worked out here too, so a value canonical JSON can't
     represent exactly (an integer beyond 2**53 - 1, say a "no limit" threshold of 10**18) is a 422 naming its path,
-    not a 500 when the version is stored."""
-    parsed = _parse(kind, spec)
+    not a 500 when the version is stored. ``registered`` gives a registered table's columns, which a data source
+    reading it is checked against (Stage 15e-2)."""
+    parsed = _parse(kind, spec, registered)
     try:
         spec_hash(parsed.model)
     except CanonicalJSONError as exc:
@@ -145,7 +153,7 @@ def parse(kind: ConfigKind, spec: Any) -> Parsed:
     return parsed
 
 
-def _parse(kind: ConfigKind, spec: Any) -> Parsed:
+def _parse(kind: ConfigKind, spec: Any, registered: Registered) -> Parsed:
     if kind in journal_configs.KINDS:
         model, config_id = journal_configs.parse(kind, spec)
         return Parsed(model, config_id, None)
@@ -158,7 +166,7 @@ def _parse(kind: ConfigKind, spec: Any) -> Parsed:
     try:
         if kind == ConfigKind.DATA_SOURCE:
             source = DataSource.model_validate(spec)
-            bind(source)
+            bind(source, registered(source.landing_table) if is_registered(source.landing_table) else None)
             return Parsed(source, source.source_id, None)
         match_set = MatchSet.model_validate(spec)
     except ValidationError as exc:

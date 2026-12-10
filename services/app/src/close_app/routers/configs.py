@@ -34,6 +34,7 @@ from close_app.errors import Denied, Problem
 from close_app.guard import Caller, deny, not_found, require, require_anywhere
 from close_app.identity import Principal
 from close_app.logs import request_id_var
+from close_app.matching import tables as matching_tables
 from close_contracts.config.envelope import ConfigKind
 
 router = APIRouter(prefix="/api/v1")
@@ -158,7 +159,7 @@ def _register(resource: str, kind: ConfigKind) -> None:
 
     def create_version(request: Request, p: Caller, body: VersionBody, config_id: str | None) -> Any:
         ctx = _ctx(request)
-        parsed = configs.parse(kind, body.spec)
+        parsed = configs.parse(kind, body.spec, registered=lambda name: matching_tables.dsl_columns(ctx.engine, name))
         if config_id is not None and parsed.config_id != config_id:
             raise Problem(422, "The id in the path and the specification differ", kind="validation-failed")
         _author_new(p, kind, parsed)
@@ -246,8 +247,9 @@ def _register(resource: str, kind: ConfigKind) -> None:
         body: VersionBody,
         if_match: IfMatch = None,  # noqa: ARG001 (read by _check_if_match; declared for the API)
     ) -> JSONResponse:
-        parsed = configs.parse(kind, body.spec)
-        with _ctx(request).engine.begin() as tx:
+        engine = _ctx(request).engine
+        parsed = configs.parse(kind, body.spec, registered=lambda name: matching_tables.dsl_columns(engine, name))
+        with engine.begin() as tx:
             row = _found(tx, kind, config_id, version, lock=True)
             _guard(p, kind, Action.CONFIG_AUTHOR, configs.entities(row), configs.target(row))
             _author_new(p, kind, parsed)

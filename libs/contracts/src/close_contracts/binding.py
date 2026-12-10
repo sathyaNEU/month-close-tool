@@ -8,10 +8,11 @@ problem at once.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
-from close_contracts.config.data_source import UPLOAD_ENTITY, DataSource
+from close_contracts.config.data_source import UPLOAD_ENTITY, DataSource, is_registered
 from close_contracts.dsl.ast import DslType
 from close_contracts.dsl.ir import Ir
 from close_contracts.dsl.typecheck import DslTypeError, Issue, typecheck
@@ -70,17 +71,50 @@ UPLOAD_TYPES: Final = {
 }
 
 
-def source_columns(source: DataSource) -> dict[str, DslType] | None:
-    """The columns a data source's expressions read: its landing table's; or an upload source's file layout and the
-    entity of the upload (Stage 15e-1). None when the landing table isn't registered."""
+_REGISTERED_TYPES: Final = {
+    **_DSL_TYPES,
+    "tinyint": DslType.BIGINT,
+    "smallint": DslType.BIGINT,
+    "integer": DslType.BIGINT,
+    "long": DslType.BIGINT,
+    "timestamp_ntz": DslType.TIMESTAMP,
+}
+
+
+def registered_type(column_type: str) -> DslType | None:
+    """The DSL type of a registered table's column, as the workspace names its type (Stage 15e-2): None for one the
+    DSL can't read, floating point included, which never carries money."""
+    found = column_type.strip().lower()
+    if found.startswith("decimal(") or found == "decimal":
+        return DslType.DECIMAL
+    return _REGISTERED_TYPES.get(found)
+
+
+def registered_columns(columns: Iterable[Mapping[str, Any]]) -> dict[str, DslType]:
+    """A registered table's columns (each a name and a type) as the DSL reads them, those it can't read left out."""
+    out: dict[str, DslType] = {}
+    for column in columns:
+        type_ = registered_type(str(column["type"]))
+        if type_ is not None:
+            out[str(column["name"])] = type_
+    return out
+
+
+def source_columns(source: DataSource, registered: Mapping[str, DslType] | None = None) -> dict[str, DslType] | None:
+    """The columns a data source's expressions read: its landing table's; an upload source's file layout and the
+    entity of the upload (Stage 15e-1); or a registered table's, as ``registered`` gives them (Stage 15e-2). None
+    when the table is neither a landing table nor given."""
     if source.kind == "upload":
         return {UPLOAD_ENTITY: DslType.STRING, **{c.name: UPLOAD_TYPES[c.type] for c in source.file_columns}}
+    if is_registered(source.landing_table):
+        return None if registered is None else dict(registered)
     table = next((t for t in REGISTRY if t.key == source.landing_table), None)
     return None if table is None else dsl_schema(REGISTRY[table])
 
 
-def bind(source: DataSource) -> BoundSource:
-    columns = source_columns(source)
+def bind(source: DataSource, registered: Mapping[str, DslType] | None = None) -> BoundSource:
+    """Typecheck the source; ``registered`` gives a registered table's columns (Stage 15e-2)."""
+    columns = source_columns(source, registered)
     if columns is None:
         raise DslTypeError([Issue("unknown_table", "/landing_table", f"{source.landing_table} is not registered")])
     issues: list[Issue] = []

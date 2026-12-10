@@ -254,3 +254,20 @@ def test_the_vault_reveals_a_landed_token_through_the_warehouse(warehouse: Wareh
     assert seller in {r.token for r in vault.search(entity, found.value)}
     assert vault.reveal("GLOBAL", [seller]) == []  # a seller belongs to an entity
     print("CLOSE_VAULT_CHECK " + json.dumps({"revealed": 1, "found_again": True, "column": found.source_column}))
+
+
+def test_a_registered_tables_columns_come_from_the_information_schema(warehouse: Warehouse, pinned: int) -> None:
+    """Stage 15e-2: the column lookup's two statements on the workspace's own information schema. The check's table is
+    read as another install would register it (an install's own catalog is never a data source's input), and comes
+    back with its columns in order; a table that isn't there has none."""
+    from close_contracts.resolver import ResolverError
+    from close_platform.query.warehouse import WarehouseTables
+
+    elsewhere = WarehouseTables(warehouse, resolver_for("uc://close_check_elsewhere"))
+    found = elsewhere.columns(f"{CATALOG}.ops.read_path_check")
+    assert found is not None, "the check's table, a Delta table, has no columns in the information schema"
+    assert [(c.name, c.type) for c in found] == [(c.name, c.type.lower()) for c in TABLE.columns]
+    assert [c.nullable for c in found] == [c.nullable for c in TABLE.columns]
+    assert elsewhere.columns(f"{CATALOG}.ops.no_such_table_here") is None
+    with pytest.raises(ResolverError, match="own catalog"):
+        WarehouseTables(warehouse, RESOLVER).columns(f"{CATALOG}.ops.read_path_check")

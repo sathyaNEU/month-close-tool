@@ -1,5 +1,22 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, evening: 15e-2 built)
+
+- **15e-2 built** ([stage-15e2-summary.md](stage-15e2-summary.md), [ADR-0038](../adr/0038-tables-already-in-databricks-as-data-sources.md)): tables already in Databricks as data sources, the second of the two kinds you decided on 2026-12-10.
+  - A platform administrator registers a table by its three-part name on Transaction Matching's new Registered tables page; its columns are read from the workspace (the information schema through the SQL warehouse; on the stack, a Delta table under the lake's `external/`). Only a Delta table the app may read is taken, never one in the install's own catalog.
+  - The data source builder offers registered tables beside the landing tables, with their columns. A source is typed against the registered columns, which a run's snapshot carries; a run reads the table at its pinned version.
+  - The customer's administrator grants the app's and the jobs' principals `SELECT` on each table; the administrator's guide has a new section on it.
+  - Migration 0026, the threat model's T64 (personal data in such tables, accepted for now) and T65, and gate 15e-2. Its end-to-end and browser tests run on the stack in the gate.
+- **The shared run of every gate from 9c to 15e-1** at 1f5ab0c is still going.
+- **Next:**
+  1. the shared run finishes; commit its reports, fixing anything that fails but step 44;
+  2. gate 15e-2 on a fresh stack (`make gates GATES="15e2"`);
+  3. 15e-3: reconciliations and journals from matching.
+- **Waiting for you:**
+  - AI assistance (in scope, and which provider);
+  - how `close-dev` gets the current sample (a new catalog, you deleting the old ledger, or leaving it);
+  - personal data in uploaded files and registered tables (T61, T64): tokenize the columns marked personal as they are read, or keep them out of data sources.
+
 ## Progress checkpoint (2026-12-10, afternoon: 15e-1 built)
 
 - **15e-1 built** ([stage-15e1-summary.md](stage-15e1-summary.md), [ADR-0037](../adr/0037-uploaded-files-as-data-sources.md)): uploaded files as a data source, the first of the two kinds you decided on 2026-12-10.

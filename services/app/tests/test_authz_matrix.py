@@ -42,6 +42,7 @@ from close_contracts.default_sources import BY_ID as SOURCES
 from close_contracts.queryable import MATCH_GROUP_ITEMS, MATCH_GROUPS, MATCH_ITEM_STATE_LOG, MATCH_ITEMS
 from close_contracts.templates import BY_ID as TEMPLATES
 from close_platform.query.reference import ReferenceBackend
+from close_platform.query.tables import TableColumn
 
 pytestmark = pytest.mark.pg
 
@@ -179,6 +180,7 @@ MC = "/api/v1/matching/commands"  # Stage 15b-2: people's commands on them
 MX = "/api/v1/matching/exceptions"  # Stage 15b-3: items left open too long
 MV = "/api/v1/matching/views"  # Stage 15d: the workspace's saved views
 MU = "/api/v1/matching/uploads"  # Stage 15e-1: files uploaded to data sources
+MT = "/api/v1/matching/tables"  # Stage 15e-2: tables already in Databricks, registered as data sources' inputs
 UPLOAD_SOURCE = DataSource.model_validate(
     {
         "source_id": "matrix_uploads",
@@ -321,6 +323,13 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", MU, in_us01(MATCH_READERS), None),
     ("GET", MU + "/{upload_id}", in_us01(MATCH_READERS), None),
     ("GET", MU + "/{upload_id}/rejects.csv", in_us01(MATCH_READERS), None),
+    # Stage 15e-2: registered tables, listed by any reader of configuration; an administrator registers one the world's
+    # workspace has (a 409 once registered), and refreshes or removes the world's (a 428 without the ETag)
+    ("GET", MT, anywhere(EVERYONE), None),
+    ("GET", MT + "/{table_name}", anywhere(EVERYONE), None),
+    ("POST", MT, global_(ADMINS), "table"),
+    ("POST", MT + "/{table_name}:refresh", global_(ADMINS), None),
+    ("POST", MT + "/{table_name}:remove", global_(ADMINS), None),
     ("GET", "/api/v1/gl/balances", in_us01(READERS), None),
     ("GET", "/api/v1/gl/roll-forward", in_us01(READERS), None),
     ("POST", "/api/v1/erp/trial-balances", in_us01(INTEGRATIONS), "erp-csv"),
@@ -479,6 +488,8 @@ def _body(kind: Any) -> Any:
         return {"group": "Matrix Group", "role": "auditor", "scope": "US01"}
     if kind == "command-batch":  # Stage 15d: the world's unmatch, as a batch of one
         return {"entity_id": "US01", "commands": [{k: v for k, v in _body("command").items() if k != "entity_id"}]}
+    if kind == "table":  # Stage 15e-2: one the world's workspace has
+        return {"table_name": "matrix.ext.other"}
     if kind == "view":
         return {"entity_id": "US01", "name": f"matrix {uuid.uuid4().hex[:8]}", "spec": {"sides": [{"role": "a"}]}}
     if kind == "view-change":
@@ -772,9 +783,17 @@ def _results() -> dict[str, list[dict[str, Any]]]:
     }
 
 
+class _Workspace:
+    """Stage 15e-2: the workspace's tables as the column lookup sees them: any in the matrix's catalog."""
+
+    def columns(self, name: str) -> list[TableColumn] | None:
+        return [TableColumn("line_id", "bigint", False)] if name.startswith("matrix.ext.") else None
+
+
 @pytest.fixture
-def world(client: TestClient, engine: Engine, lake: ReferenceBackend) -> dict[str, str]:
+def world(client: TestClient, engine: Engine, lake: ReferenceBackend, ctx: AppContext) -> dict[str, str]:
     set_up(engine)  # the Stage 7 configuration, active, and the journal people (journalkit)
+    ctx.tables = _Workspace()  # Stage 15e-2
     for table, rows in _results().items():  # Stage 15b: one match of the matrix's match set in US01
         lake.load(table, rows)
     for scope in ("US01", "GLOBAL"):
@@ -817,6 +836,12 @@ def world(client: TestClient, engine: Engine, lake: ReferenceBackend) -> dict[st
             {"id": command_id, "ms": MS_ID, "items": '[{"item_id": "i-matrix-a", "item_version": 1}]',
              "ids": ["i-matrix-a"]},
         )  # fmt: skip
+        tx.execute(
+            text(
+                "INSERT INTO matching_tables (table_name, columns, registered_by) VALUES ('matrix.ext.lines', "
+                """CAST('[{"name": "line_id", "type": "bigint", "nullable": false}]' AS jsonb), 'matrix-admin')"""
+            )
+        )  # Stage 15e-2: a table registered from the workspace
         upload_id = uuid.uuid4()  # Stage 15e-1: an upload of the world's upload source, landed, one row rejected
         tx.execute(
             text(
@@ -850,6 +875,7 @@ def world(client: TestClient, engine: Engine, lake: ReferenceBackend) -> dict[st
         "command_id": str(command_id),
         "exception_id": str(exception_id),
         "upload_id": str(upload_id),
+        "table_name": "matrix.ext.lines",
     }
 
 
@@ -963,7 +989,7 @@ def test_authorization_matrix_through_groups(
     allows, the same denials. The context is the fixtures' own, with the identity endpoint added."""
     ctx = build_context(
         settings, engine=engine, compute=ctx.compute, query=ctx.query, rates=ctx.rates, calendars=ctx.calendars,
-        history=ctx.history, vault=ctx.vault, groups=_GroupOfOne(),
+        history=ctx.history, vault=ctx.vault, tables=ctx.tables, groups=_GroupOfOne(),
     )  # fmt: skip
     unexpected: list[str] = []
     with TestClient(create_app(context=ctx)) as client:

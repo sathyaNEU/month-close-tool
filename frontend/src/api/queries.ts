@@ -43,6 +43,7 @@ import type {
   ConfigVersion,
   Journal,
   JournalDraft,
+  MatchingTableSummary,
   MatchingView,
   Person,
 } from "./types";
@@ -619,6 +620,59 @@ export const useMatchingCatalog = () =>
     queryFn: ({ signal }) => api.matchingCatalog(signal),
     staleTime: Number.POSITIVE_INFINITY,
   });
+
+/** The tables registered from the workspace (Stage 15e-2), each with its column count. */
+export const useMatchingTables = (enabled = true) =>
+  useQuery({
+    queryKey: ["matching-tables"] as const,
+    queryFn: ({ signal }) => api.matchingTables(signal),
+    enabled,
+  });
+
+/** One registered table with its columns, read when it is picked or opened. */
+export const useMatchingTable = (tableName: string | undefined) =>
+  useQuery({
+    queryKey: ["matching-tables", tableName ?? ""] as const,
+    queryFn: ({ signal }) => api.matchingTable(tableName ?? "", signal),
+    enabled: Boolean(tableName),
+  });
+
+/** Read one registered table now (the builder, as a table is picked), through the same cache as useMatchingTable. */
+export function useFetchMatchingTable() {
+  const client = useQueryClient();
+  return (tableName: string) =>
+    client.query({
+      queryKey: ["matching-tables", tableName] as const,
+      queryFn: ({ signal }) => api.matchingTable(tableName, signal),
+    });
+}
+
+/** Register a table; its key is made when the name is sent, so sending it again can't register it twice. */
+export function useRegisterMatchingTable() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tableName, key }: { tableName: string; key: string }) => api.registerMatchingTable(tableName, key),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["matching-tables"] }),
+  });
+}
+
+/** Read a registered table's columns again; it needs the ETag the list gave. */
+export function useRefreshMatchingTable() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (table: MatchingTableSummary) => api.refreshMatchingTable(table, newId()),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["matching-tables"] }),
+  });
+}
+
+/** Remove a registered table that no data source still names; it needs the ETag the list gave. */
+export function useRemoveMatchingTable() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (table: MatchingTableSummary) => api.removeMatchingTable(table, newId()),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["matching-tables"] }),
+  });
+}
 
 export const useFlux = (entityId: string | undefined, period: string | undefined) =>
   useQuery({

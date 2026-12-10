@@ -40,6 +40,7 @@ TABLES = {
     "matching_uploads",  # Stage 15e-1
     "matching_upload_rows",
     "matching_upload_rejects",
+    "matching_tables",  # Stage 15e-2
 }  # fmt: skip
 
 
@@ -137,6 +138,7 @@ def test_up_down_up_is_clean_and_keeps_the_privilege_rules(engine: Engine, admin
         "DELETE FROM matching_uploads",  # Stage 15e-1: an upload is kept, its rows and rejects as they were read
         "UPDATE matching_upload_rows SET row_values = '{}'",
         "DELETE FROM matching_upload_rejects",
+        "TRUNCATE matching_tables",  # Stage 15e-2: an administrator removes one registered table, never every one
     ):
         with pytest.raises(ProgrammingError, match="permission denied"), engine.begin() as tx:
             tx.execute(text(statement))

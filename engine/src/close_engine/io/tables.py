@@ -61,3 +61,34 @@ def table_exists(spark: SparkSession, resolver: TableResolver, t: LogicalTable) 
     if isinstance(resolver, PathTableResolver):
         return bool(DeltaTable.isDeltaTable(spark, resolver.location(t)))
     return bool(spark.catalog.tableExists(resolver.table(t)))
+
+
+# Stage 15e-2: a table registered from the workspace, by its three-part name. A run only ever reads one.
+
+
+def _registered_delta(spark: SparkSession, resolver: TableResolver, name: str) -> Any:
+    from delta.tables import DeltaTable
+
+    if isinstance(resolver, PathTableResolver):
+        return DeltaTable.forPath(spark, resolver.registered_location(name))
+    return DeltaTable.forName(spark, resolver.registered(name))
+
+
+def read_registered(
+    spark: SparkSession, resolver: TableResolver, name: str, *, version: int | None = None
+) -> DataFrame:
+    """A registered table as a DataFrame, optionally at a Delta version (a run reads it at the version it pinned)."""
+    reader = spark.read.format("delta")
+    if version is not None:
+        if version < 0:
+            raise ValueError(f"invalid Delta version {version}")
+        reader = reader.option("versionAsOf", version)
+    if isinstance(resolver, PathTableResolver):
+        return reader.load(resolver.registered_location(name))
+    return reader.table(resolver.registered(name))
+
+
+def registered_version(spark: SparkSession, resolver: TableResolver, name: str) -> int:
+    """A registered table's latest Delta version, which a run pins as it pins a landing table's."""
+    row = _registered_delta(spark, resolver, name).history(1).select("version").collect()[0]
+    return int(row["version"])

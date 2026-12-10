@@ -3,7 +3,8 @@
 // sign and how new rows are found. The landing tables and their columns come from the catalog, as do the canonical
 // fields; the server checks every mapping against both when it saves the draft. Stage 15e-1: a data source may read
 // files people upload instead, whose layout (each column's header, name, type, and whether it is required) the
-// builder lays out; its expressions read those columns and the upload's entity.
+// builder lays out; its expressions read those columns and the upload's entity. Stage 15e-2: it may read a table
+// registered from Databricks instead, offered beside the landing tables; that table's columns are read as it is picked.
 
 import {
   ActionIcon,
@@ -12,6 +13,7 @@ import {
   Checkbox,
   Code,
   Group,
+  Loader,
   MultiSelect,
   NumberInput,
   Paper,
@@ -28,7 +30,14 @@ import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import { newId } from "../../api/ids";
-import { useConfigChanges, useConfigVersion, useMatchingCatalog } from "../../api/queries";
+import {
+  useConfigChanges,
+  useConfigVersion,
+  useFetchMatchingTable,
+  useMatchingCatalog,
+  useMatchingTable,
+  useMatchingTables,
+} from "../../api/queries";
 import type { CatalogTable, ConfigVersion, MatchingCatalog } from "../../api/types";
 import { Loading, ProblemNotice } from "../../components/common";
 import { t, type MessageKey } from "../../i18n/i18n";
@@ -36,6 +45,7 @@ import { slugProblem } from "../../matching/builder";
 import { ExprInput } from "../../matching/ExprInput";
 import type { Expr } from "../../matching/expr";
 import { asDataSource, type DataSourceSpec, type FileColumnSpec } from "../../matching/spec";
+import { asCatalogTable, isRegistered } from "../../matching/tables";
 import { layoutProblems, nameFor, readable, uploadTable, withColumns, withKind } from "../../matching/uploads";
 import { Add, TrashCan } from "../../ui/icons";
 import { Panel } from "../../ui/page";
@@ -126,6 +136,10 @@ function Builder({ start, effective: startEffective, configId, editing }: {
   const catalog = useMatchingCatalog();
   const { save } = useConfigChanges("data-sources");
   const [spec, setSpec] = useState(start);
+  const registered = useMatchingTables(); // Stage 15e-2: the names; a picked table's columns are read on their own
+  const reading = spec.kind !== "upload" && isRegistered(spec.landing_table) ? spec.landing_table : undefined;
+  const picked = useMatchingTable(reading);
+  const fetchTable = useFetchMatchingTable();
   const [effective, setEffective] = useState(startEffective);
   const [unreadable, onValidity] = useUnreadable();
   const [key] = useState(newId); // one key for this draft: saving again can't make a second one
@@ -141,7 +155,13 @@ function Builder({ start, effective: startEffective, configId, editing }: {
     setSpec((was) => ({ ...was, ...change }));
   };
   const upload = spec.kind === "upload";
-  const table = upload ? uploadTable(spec) : catalog.data.landing_tables.find((tb) => tb.table === spec.landing_table);
+  const table = upload
+    ? uploadTable(spec)
+    : reading !== undefined
+      ? picked.data === undefined
+        ? undefined
+        : asCatalogTable(picked.data)
+      : catalog.data.landing_tables.find((tb) => tb.table === spec.landing_table);
   return (
     <BuilderFrame
       id="data-source"
@@ -168,12 +188,25 @@ function Builder({ start, effective: startEffective, configId, editing }: {
         spec={spec}
         set={set}
         catalog={catalog.data}
+        registered={(registered.data?.items ?? []).map((tb) => tb.table_name)}
         table={table}
+        tableLoading={reading !== undefined && picked.isPending}
         effective={effective}
         setEffective={setEffective}
         fixedId={configId !== undefined}
-        onTableChange={(next) => {
-          setSpec((was) => onTable(was, next, catalog.data));
+        onTableChange={(name) => {
+          if (name !== null && isRegistered(name)) {
+            void fetchTable(name).then(
+              (found) => {
+                setSpec((was) => onTable(was, asCatalogTable(found), catalog.data));
+              },
+              () => {
+                setSpec((was) => ({ ...was, landing_table: name })); // its problem shows beside the field
+              },
+            );
+            return;
+          }
+          setSpec((was) => onTable(was, catalog.data.landing_tables.find((tb) => tb.table === name), catalog.data));
         }}
         onValidity={onValidity}
         onKindChange={(kind) => {
@@ -193,22 +226,29 @@ function Builder({ start, effective: startEffective, configId, editing }: {
   );
 }
 
-function Reads({ spec, set, catalog, table, effective, setEffective, fixedId, onTableChange, onValidity, onKindChange }: {
+function Reads(props: {
   spec: DataSourceSpec;
   set: (change: Partial<DataSourceSpec>) => void;
   catalog: MatchingCatalog;
+  registered: string[];
   table: CatalogTable | undefined;
+  tableLoading: boolean;
   effective: string;
   setEffective: (day: string) => void;
   fixedId: boolean;
-  onTableChange: (table: CatalogTable | undefined) => void;
+  onTableChange: (name: string | null) => void;
   onValidity: Validity;
   onKindChange: (kind: "table" | "upload") => void;
 }) {
+  const { spec, set, catalog, registered, table, tableLoading, effective, setEffective, fixedId } = props;
+  const { onTableChange, onValidity, onKindChange } = props;
   const upload = spec.kind === "upload";
   const columns = (table?.columns ?? []).map((c) => c.name);
   const keyColumns = upload ? readable(spec.file_columns ?? []).map((c) => c.name) : columns;
-  const unknownTable = !upload && spec.landing_table !== "" && table === undefined;
+  const unknownTable = !upload && spec.landing_table !== "" && table === undefined && !tableLoading;
+  const tableProblem = isRegistered(spec.landing_table)
+    ? t("matching.sourceBuilder.unregisteredTable", { table: spec.landing_table })
+    : t("matching.sourceBuilder.unknownTable", { table: spec.landing_table });
   return (
     <Panel title={t("matching.source.reads")}>
       <Stack gap={4} mb="md">
@@ -251,14 +291,18 @@ function Reads({ spec, set, catalog, table, effective, setEffective, fixedId, on
             id="data-source-table"
             label={t("matching.source.table")}
             description={t("matching.sourceBuilder.tableHelp")}
-            data={catalog.landing_tables.map((tb) => tb.table)}
+            data={[
+              { group: t("matching.sourceBuilder.landingTables"), items: catalog.landing_tables.map((tb) => tb.table) },
+              ...(registered.length === 0 ? [] : [{ group: t("matching.sourceBuilder.registeredTables"), items: registered }]),
+            ]}
             value={spec.landing_table === "" ? null : spec.landing_table}
             searchable
             required
             allowDeselect={false}
-            error={unknownTable ? t("matching.sourceBuilder.unknownTable", { table: spec.landing_table }) : undefined}
+            rightSection={tableLoading ? <Loader size="xs" /> : undefined}
+            error={unknownTable ? tableProblem : undefined}
             onChange={(name) => {
-              onTableChange(catalog.landing_tables.find((tb) => tb.table === name));
+              onTableChange(name);
             }}
           />
         )}

@@ -47,7 +47,7 @@ from typing import Any, Final
 from close_contracts.binding import bind
 from close_contracts.config.data_source import DataSource
 from close_contracts.config.match_set import STAND_IN_RULE_KINDS, MatchSet
-from close_contracts.dsl import DslEvalError
+from close_contracts.dsl import DslEvalError, DslType
 from close_contracts.dsl.typecheck import DslTypeError
 from close_contracts.ids import hash_id
 from close_contracts.matching_commands import (
@@ -104,11 +104,13 @@ class CommandRefusedError(Exception):
 
 @dataclass(frozen=True)
 class SourceRows:
-    """One bound data source and its landing table's rows (every entity's), read at the Delta version given."""
+    """One bound data source and its landing table's rows (every entity's), read at the Delta version given; for a
+    table registered from the workspace, its columns as registered (Stage 15e-2)."""
 
     source: DataSource
     rows: Sequence[Mapping[str, Any]]
     version: int
+    columns: Mapping[str, DslType] | None = None
 
 
 @dataclass(frozen=True)
@@ -177,7 +179,7 @@ def _normalized(sources: Sequence[SourceRows], calendars: Calendars) -> _Sources
         if sid in items:
             continue  # a source bound to two roles is read once
         try:
-            normalized = normalize(bind(s.source), s.rows, calendars)
+            normalized = normalize(bind(s.source, s.columns), s.rows, calendars)
             raw = dict(unique_by_identity(s.rows, s.source.identity_key, s.source.landing_table))
         except (IdentityConflictError, DslTypeError, DslEvalError) as exc:
             raise RefusedError(f"{sid}: {exc}") from None

@@ -47,12 +47,13 @@ from close_platform.outbox import Relay
 from close_platform.query import QueryEngine
 from close_platform.query.calendars import CalendarLookup, DataFrameCalendars
 from close_platform.query.rates import DataFrameRates, RateLookup
+from close_platform.query.tables import DataFrameTables, TableLookup
 from close_platform.query.vault import MAX_TOKENS, DataFrameVault, VaultLookup
 from close_platform.query.writers import DataFrameHistory, HistoryReader
 from close_platform.runs import Attempt, Run
 from close_platform.scheduler import PeriodicTask, Scheduler
 
-SCHEMA_HEAD = "0025"  # must equal the Alembic head; asserted by tests/test_migrations.py
+SCHEMA_HEAD = "0026"  # must equal the Alembic head; asserted by tests/test_migrations.py
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 CREDENTIAL_REFRESH_S: Final = 60  # each instance checks its Lakebase token this often; it renews 10 min before expiry
 
@@ -183,6 +184,7 @@ class AppContext:
     calendars: CalendarLookup | None = None  # Stage 8b: the narrow business-calendar lookup, over the same pool
     history: HistoryReader | None = None  # Stage 11a: the engine's tables' commit history, for the writer check
     vault: VaultLookup | None = None  # Stage 11d: the narrow vault lookup, for pii.read only
+    tables: TableLookup | None = None  # Stage 15e-2: a registered table's columns, read when it is registered
     memberships: Memberships | None = None  # Stage 13a: people's groups, read with their own tokens
     directory: Directory | None = None  # Stage 13c: the workspace's users, read with the app's own identity
     readiness: list[tuple[str, ReadinessCheck]] = field(default_factory=list)
@@ -281,7 +283,7 @@ class AppContext:
                 log.exception("renewing the database credential failed; retrying")
 
 
-ReadPath = tuple[QueryEngine, RateLookup, CalendarLookup, HistoryReader, VaultLookup, ReadinessCheck]
+ReadPath = tuple[QueryEngine, RateLookup, CalendarLookup, HistoryReader, VaultLookup, TableLookup, ReadinessCheck]
 
 
 def read_path(settings: Settings) -> ReadPath:
@@ -307,8 +309,8 @@ def read_path(settings: Settings) -> ReadPath:
         return sessions.readiness(settings.spark_version, PINNED_SPARK_CONF)
 
     rates, calendars = DataFrameRates(sessions.run, resolver), DataFrameCalendars(sessions.run, resolver)
-    vault = DataFrameVault(sessions.run, resolver)
-    return engine, rates, calendars, DataFrameHistory(sessions.run, resolver), vault, check
+    vault, tables = DataFrameVault(sessions.run, resolver), DataFrameTables(sessions.run, resolver)
+    return engine, rates, calendars, DataFrameHistory(sessions.run, resolver), vault, tables, check
 
 
 def warehouse_read_path(settings: Settings) -> ReadPath:
@@ -321,6 +323,7 @@ def warehouse_read_path(settings: Settings) -> ReadPath:
         WarehouseCalendars,
         WarehouseHistory,
         WarehouseRates,
+        WarehouseTables,
         WarehouseVault,
     )
 
@@ -354,8 +357,8 @@ def warehouse_read_path(settings: Settings) -> ReadPath:
         return True, f"SQL warehouse {warehouse.warehouse_id} ({state}; started on demand)"
 
     rates, calendars = WarehouseRates(warehouse, resolver), WarehouseCalendars(warehouse, resolver)
-    vault = WarehouseVault(warehouse, resolver)
-    return engine, rates, calendars, WarehouseHistory(warehouse, resolver), vault, check
+    vault, tables = WarehouseVault(warehouse, resolver), WarehouseTables(warehouse, resolver)
+    return engine, rates, calendars, WarehouseHistory(warehouse, resolver), vault, tables, check
 
 
 def _workspace_groups(settings: Settings) -> GroupSource | None:
@@ -390,6 +393,7 @@ def build_context(
     calendars: CalendarLookup | None = None,
     history: HistoryReader | None = None,
     vault: VaultLookup | None = None,
+    tables: TableLookup | None = None,
     groups: GroupSource | None = None,
     directory: Directory | None = None,
 ) -> AppContext:
@@ -411,18 +415,22 @@ def build_context(
         if job_ids:  # a deployment without jobs (Stage 10a) has no Jobs API dependency to check
             readiness.append(("jobs_api", jobs_readiness(next(iter(job_ids.values())))))
     if query is None and settings.spark_remote:
-        query, found_rates, found_calendars, found_history, found_vault, spark_ready = read_path(settings)
+        query, found_rates, found_calendars, found_history, found_vault, found_tables, spark_ready = read_path(settings)
         rates = rates or found_rates
         calendars = calendars or found_calendars
         history = history or found_history
         vault = vault or found_vault
+        tables = tables or found_tables
         readiness.append(("spark_connect", spark_ready))
     elif query is None and settings.sql_warehouse_id:
-        query, found_rates, found_calendars, found_history, found_vault, warehouse_ready = warehouse_read_path(settings)
+        query, found_rates, found_calendars, found_history, found_vault, found_tables, warehouse_ready = (
+            warehouse_read_path(settings)
+        )
         rates = rates or found_rates
         calendars = calendars or found_calendars
         history = history or found_history
         vault = vault or found_vault
+        tables = tables or found_tables
         readiness.append(("sql_warehouse", warehouse_ready))
     coordinator = RunCoordinator(
         engine,
@@ -444,6 +452,7 @@ def build_context(
         calendars,
         history=history,
         vault=vault,
+        tables=tables,
         memberships=Memberships(
             engine, groups or _workspace_groups(settings), ttl_s=settings.groups_ttl_s, stale_s=settings.groups_stale_s
         ),

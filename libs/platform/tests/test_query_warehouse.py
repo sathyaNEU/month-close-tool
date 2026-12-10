@@ -35,7 +35,7 @@ from hypothesis import HealthCheck, given, settings
 from querykit import TABLE, grouped_specs, row_specs
 
 from close_contracts.fx import RateKey
-from close_contracts.resolver import CatalogTableResolver
+from close_contracts.resolver import CatalogTableResolver, ResolverError
 from close_contracts.tables import Tables
 from close_platform.query.calendars import EntityCalendar
 from close_platform.query.engine import (
@@ -46,6 +46,7 @@ from close_platform.query.engine import (
     TableMissingError,
 )
 from close_platform.query.sql import render
+from close_platform.query.tables import MAX_COLUMNS, TableColumn
 from close_platform.query.vault import MAX_FOUND, Revealed, VaultRequestError
 from close_platform.query.warehouse import (
     JOB,
@@ -55,6 +56,7 @@ from close_platform.query.warehouse import (
     WarehouseCalendars,
     WarehouseHistory,
     WarehouseRates,
+    WarehouseTables,
     WarehouseVault,
 )
 from close_platform.query.writers import Commit
@@ -422,3 +424,61 @@ def test_the_vault_refuses_a_bad_request_before_reading_and_reads_nothing_for_no
 def test_a_vault_not_written_yet_reveals_nothing() -> None:
     missing = ended(StatementState.FAILED, "[TABLE_OR_VIEW_NOT_FOUND] The table `pii`.`vault` cannot be found")
     assert WarehouseVault(warehouse(FakeStatements(missing)), RESOLVER).reveal("US01", [TOKEN_A]) == []
+
+
+# ------------------------------------------------------------------------------------------- registered tables (15e-2)
+
+FORMAT = [("data_source_format", ColumnInfoTypeName.STRING)]
+COLUMNS = [
+    ("column_name", ColumnInfoTypeName.STRING),
+    ("full_data_type", ColumnInfoTypeName.STRING),
+    ("is_nullable", ColumnInfoTypeName.STRING),
+]
+
+
+def test_a_registered_tables_columns_come_from_the_information_schema_with_its_name_as_parameters() -> None:
+    statements = FakeStatements(
+        answer(FORMAT, [["DELTA"]]),
+        answer(
+            COLUMNS, [["line_id", "STRING", "NO"], ["amount", "DECIMAL(18,2)", "YES"], ["booked_on", "date", "YES"]]
+        ),
+    )
+    found = WarehouseTables(warehouse(statements), RESOLVER).columns("erp_ext.sales.settlement_lines")
+    assert found == [
+        TableColumn("line_id", "string", False),
+        TableColumn("amount", "decimal(18,2)", True),
+        TableColumn("booked_on", "date", True),
+    ]
+    first, second = statements.calls
+    for call in (first, second):
+        assert params_of(call) == {
+            "catalog": ("STRING", "erp_ext"), "schema": ("STRING", "sales"), "table": ("STRING", "settlement_lines"),
+        }  # fmt: skip
+        assert "erp_ext" not in call["statement"]
+        assert "settlement_lines" not in call["statement"]
+    assert "system.information_schema.tables" in first["statement"]
+    assert "system.information_schema.columns" in second["statement"]
+    assert second["statement"].endswith("ORDER BY `ordinal_position`")
+
+
+def test_a_table_the_app_cant_see_or_that_isnt_delta_has_no_columns() -> None:
+    for formats in ([], [["PARQUET"]], [["DELTASHARING"]], [[None]]):
+        statements = FakeStatements(answer(FORMAT, formats))
+        assert WarehouseTables(warehouse(statements), RESOLVER).columns("erp_ext.sales.lines") is None
+        assert len(statements.calls) == 1  # its columns are never read
+
+
+def test_a_name_in_the_installs_own_catalog_or_not_three_parts_is_refused_before_any_read() -> None:
+    statements = FakeStatements()
+    tables = WarehouseTables(warehouse(statements), RESOLVER)
+    for name in ("close_dev.pii.vault", "close_dev.ledger.journal_lines", "sales.lines", "Erp.sales.lines", "a.b.c.d"):
+        with pytest.raises(ResolverError):
+            tables.columns(name)
+    assert statements.calls == []
+
+
+def test_a_table_with_more_columns_than_a_registered_table_may_have_is_refused() -> None:
+    many = [[f"c{n}", "string", "YES"] for n in range(MAX_COLUMNS + 1)]
+    statements = FakeStatements(answer(FORMAT, [["delta"]]), answer(COLUMNS, many))
+    with pytest.raises(ValueError, match=f"more than the {MAX_COLUMNS}"):
+        WarehouseTables(warehouse(statements), RESOLVER).columns("erp_ext.sales.wide")

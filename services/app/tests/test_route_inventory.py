@@ -120,6 +120,7 @@ BOUNDED_LISTS = {
     "/api/v1/matching/sets/{match_set_id}/comments": "one item's or group's comments: the first 500",  # Stage 15b-3
     "/api/v1/matching/sets/{match_set_id}/views": "one's own 50 views and the shared ones: the first 250",  # 15d
     "/api/v1/matching/sets/{match_set_id}/members": "the items of the groups asked for: 100 groups at most",
+    "/api/v1/matching/tables": "the tables administrators register from the workspace: 200 at most",  # Stage 15e-2
 }
 CONFIG_LISTS = "an administrator's configurations, or one configuration's versions"
 

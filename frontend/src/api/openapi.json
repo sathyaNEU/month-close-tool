@@ -8756,6 +8756,214 @@
         "title": "MatchingRunList",
         "type": "object"
       },
+      "MatchingTable": {
+        "additionalProperties": false,
+        "description": "A registered table with its columns, as the workspace gave them when it was registered or last refreshed.",
+        "properties": {
+          "column_count": {
+            "title": "Column Count",
+            "type": "integer"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/MatchingTableColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "refreshed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshed At"
+          },
+          "refreshed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshed By"
+          },
+          "registered_at": {
+            "title": "Registered At",
+            "type": "string"
+          },
+          "registered_by": {
+            "title": "Registered By",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "table_name": {
+            "title": "Table Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table_name",
+          "column_count",
+          "registered_by",
+          "registered_at",
+          "refreshed_by",
+          "refreshed_at",
+          "row_version",
+          "etag",
+          "columns"
+        ],
+        "title": "MatchingTable",
+        "type": "object"
+      },
+      "MatchingTableColumn": {
+        "additionalProperties": false,
+        "properties": {
+          "dsl_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dsl Type"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nullable": {
+            "title": "Nullable",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "nullable",
+          "dsl_type"
+        ],
+        "title": "MatchingTableColumn",
+        "type": "object"
+      },
+      "MatchingTableList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MatchingTableSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MatchingTableList",
+        "type": "object"
+      },
+      "MatchingTableRemoved": {
+        "additionalProperties": false,
+        "properties": {
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "table_name": {
+            "title": "Table Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table_name",
+          "removed"
+        ],
+        "title": "MatchingTableRemoved",
+        "type": "object"
+      },
+      "MatchingTableSummary": {
+        "additionalProperties": false,
+        "description": "A table already in Databricks, registered so data sources may read it (Stage 15e-2), as the list shows it: its\nname and how many columns it has.",
+        "properties": {
+          "column_count": {
+            "title": "Column Count",
+            "type": "integer"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "refreshed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshed At"
+          },
+          "refreshed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshed By"
+          },
+          "registered_at": {
+            "title": "Registered At",
+            "type": "string"
+          },
+          "registered_by": {
+            "title": "Registered By",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "table_name": {
+            "title": "Table Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table_name",
+          "column_count",
+          "registered_by",
+          "registered_at",
+          "refreshed_by",
+          "refreshed_at",
+          "row_version",
+          "etag"
+        ],
+        "title": "MatchingTableSummary",
+        "type": "object"
+      },
       "MatchingTotal": {
         "additionalProperties": false,
         "properties": {
@@ -12837,6 +13045,21 @@
           "items"
         ],
         "title": "SupportingRunList",
+        "type": "object"
+      },
+      "TableBody": {
+        "additionalProperties": false,
+        "properties": {
+          "table_name": {
+            "pattern": "^[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}$",
+            "title": "Table Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table_name"
+        ],
+        "title": "TableBody",
         "type": "object"
       },
       "TaskEvent": {
@@ -27934,7 +28157,7 @@
     },
     "/api/v1/matching/catalog": {
       "get": {
-        "description": "What a data source can read and map to, the rule language's functions, and the choices of every part of a match\nset: what the builders offer, for anyone who reads configuration.",
+        "description": "What a data source can read and map to, the rule language's functions, and the choices of every part of a match\nset: what the builders offer, for anyone who reads configuration. The tables registered from the workspace are\nlisted apart (``/matching/tables``), and a builder reads one table's columns when it picks it (Stage 15e-2).",
         "operationId": "matching_catalog_api_v1_matching_catalog_get",
         "responses": {
           "200": {
@@ -29993,6 +30216,279 @@
         },
         "summary": "Save Matching View",
         "x-close-access": "matching.read"
+      }
+    },
+    "/api/v1/matching/tables": {
+      "get": {
+        "description": "The tables registered from the workspace, by name, each with its column count: 200 at most, as administrators\nkeep them.",
+        "operationId": "list_matching_tables_api_v1_matching_tables_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingTableList",
+                  "title": "Response List Matching Tables Api V1 Matching Tables Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Matching Tables",
+        "x-close-access": "config.read"
+      },
+      "post": {
+        "description": "Register a table already in Databricks, so data sources may read it: its columns are read from the workspace\nfirst, and only a Delta table the app may read, outside the install's own catalog, is taken.",
+        "operationId": "register_matching_table_api_v1_matching_tables_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingTable",
+                  "title": "Response Register Matching Table Api V1 Matching Tables Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Matching Table",
+        "x-close-access": "matching.tables"
+      }
+    },
+    "/api/v1/matching/tables/{table_name}": {
+      "get": {
+        "description": "A registered table with its columns as the workspace gave them, each with the rule language's type where the\nrules read it, and its ETag.",
+        "operationId": "get_matching_table_api_v1_matching_tables__table_name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}$",
+              "title": "Table Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingTable",
+                  "title": "Response Get Matching Table Api V1 Matching Tables  Table Name  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Matching Table",
+        "x-close-access": "config.read"
+      }
+    },
+    "/api/v1/matching/tables/{table_name}:refresh": {
+      "post": {
+        "description": "Read a registered table's columns again, with its ETag.",
+        "operationId": "refresh_matching_table_api_v1_matching_tables__table_name__refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}$",
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingTable",
+                  "title": "Response Refresh Matching Table Api V1 Matching Tables  Table Name  Refresh Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Matching Table",
+        "x-close-access": "matching.tables"
+      }
+    },
+    "/api/v1/matching/tables/{table_name}:remove": {
+      "post": {
+        "description": "Unregister a table that no data source version still names (a 409 naming those that do), with its ETag.",
+        "operationId": "remove_matching_table_api_v1_matching_tables__table_name__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}$",
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingTableRemoved",
+                  "title": "Response Remove Matching Table Api V1 Matching Tables  Table Name  Remove Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Matching Table",
+        "x-close-access": "matching.tables"
       }
     },
     "/api/v1/matching/uploads": {

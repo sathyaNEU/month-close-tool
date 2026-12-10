@@ -139,6 +139,7 @@ function Frame() {
       entries: [
         { to: "/matching/sets", label: "nav.matchSets", shown: configures },
         { to: "/matching/data-sources", label: "nav.dataSources", shown: configures },
+        { to: "/matching/tables", label: "nav.matchingTables", shown: configures }, // Stage 15e-2
         { to: "/matching/runs", label: "nav.matchingRuns", shown: workspace.can("matching.read") },
         { to: "/matching/exceptions", label: "nav.matchingExceptions", shown: workspace.can("matching.read") },
       ],

@@ -29,6 +29,15 @@ _ROOT_RE: Final = re.compile(r"^[A-Za-z0-9_\-./:]+$")
 _CATALOG_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 _SOURCE_KEY_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 _PART_RE: Final = re.compile(r"^[A-Za-z0-9_\-.=]+$")
+_REGISTERED_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$")
+
+
+def registered_parts(name: str) -> tuple[str, str, str]:
+    """A registered table's catalog, schema and name (Stage 15e-2), or a refusal for anything else."""
+    if not _REGISTERED_RE.fullmatch(name):
+        raise ResolverError(f"invalid registered table {name!r}: expected catalog.schema.table")
+    catalog, schema, table = name.split(".")
+    return catalog, schema, table
 
 
 class ResolverError(ValueError):
@@ -45,6 +54,10 @@ class TableResolver(Protocol):
 
     def landing(self, source_key: str) -> str:
         """Identifier of a configured, source-owned landing table."""
+        ...
+
+    def registered(self, name: str) -> str:
+        """Identifier of a table registered from the workspace by its three-part name (Stage 15e-2)."""
         ...
 
     def evidence_uri(self, *parts: str) -> str:
@@ -92,6 +105,14 @@ class PathTableResolver:
     def table(self, t: LogicalTable) -> str:
         return f"delta.`{self.location(t)}`"
 
+    def registered_location(self, name: str) -> str:
+        """Where a registered table is on the stack, which has no metastore: a Delta table in the lake under
+        ``external/<catalog>/<schema>/<table>``, apart from every platform table (Stage 15e-2)."""
+        return "/".join((self.lake_root, "external", *registered_parts(name)))
+
+    def registered(self, name: str) -> str:
+        return f"delta.`{self.registered_location(name)}`"
+
     def landing(self, source_key: str) -> str:
         try:
             location = self.landing_tables[source_key]
@@ -124,6 +145,13 @@ class CatalogTableResolver:
 
     def table(self, t: LogicalTable) -> str:
         return f"`{self.catalog}`.`{t.schema.value}`.`{t.name}`"
+
+    def registered(self, name: str) -> str:
+        """A registered table by its Unity Catalog name, never one in the install's own catalog."""
+        catalog, schema, table = registered_parts(name)
+        if catalog == self.catalog:
+            raise ResolverError(f"{name} is in the install's own catalog: the platform's tables are no data source")
+        return f"`{catalog}`.`{schema}`.`{table}`"
 
     def landing(self, source_key: str) -> str:
         try:

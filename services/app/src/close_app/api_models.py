@@ -1625,3 +1625,39 @@ class MatchingUpload(_Described):
 class MatchingUploadList(_Described):
     items: list[MatchingUpload]
     next_cursor: str | None
+
+
+class MatchingTableColumn(_Described):
+    name: str
+    type: str  # as the workspace names it, for example decimal(18,2)
+    nullable: bool
+    dsl_type: str | None  # the rule language's type; None where the rules can't read it (floating point, arrays)
+
+
+class MatchingTableSummary(_Described):
+    """A table already in Databricks, registered so data sources may read it (Stage 15e-2), as the list shows it: its
+    name and how many columns it has."""
+
+    table_name: str  # catalog.schema.table
+    column_count: int
+    registered_by: str
+    registered_at: str
+    refreshed_by: str | None
+    refreshed_at: str | None
+    row_version: int
+    etag: str
+
+
+class MatchingTable(MatchingTableSummary):
+    """A registered table with its columns, as the workspace gave them when it was registered or last refreshed."""
+
+    columns: list[MatchingTableColumn]
+
+
+class MatchingTableList(_Described):
+    items: list[MatchingTableSummary]
+
+
+class MatchingTableRemoved(_Described):
+    table_name: str
+    removed: bool

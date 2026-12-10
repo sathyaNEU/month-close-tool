@@ -13,7 +13,7 @@
 // with a problem rejected and offered as CSV, and its good row landed in the lake.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
-import { apiAs, choose, expect, expectAccessible, navigate, signIn, test, textFile, unique, workIn } from "./kit";
+import { apiAs, choose, expect, expectAccessible, navigate, offered, signIn, test, textFile, unique, workIn } from "./kit";
 
 const SET = "Template 3: Stripe payouts to bai2 bank credits (US01)";
 const TEMPLATE = "t3_stripe_bank_bai2_us01";
@@ -567,7 +567,7 @@ test("an upload data source laid out in the builder, and a file uploaded with a 
   await page.getByRole("radiogroup", { name: "Reads from" }).getByText("Files people upload").click();
   const layout = page.getByRole("region", { name: "File layout" });
   await expect(layout).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Landing table" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Table", exact: true })).toHaveCount(0);
   await layout.getByRole("button", { name: "Add a column" }).click();
   await layout.getByRole("textbox", { name: "Header in the file, column 1" }).fill("Settlement ID");
   await expect(layout.getByRole("textbox", { name: "Name, column 1" })).toHaveValue("settlement_id");
@@ -639,4 +639,69 @@ test("an upload data source laid out in the builder, and a file uploaded with a 
   await expectAccessible(page);
 
   await retire(page, sourceUrl);
+});
+
+test("a table already in Databricks: registered by an administrator, offered in the builder with its columns, removed", async ({
+  page,
+  request,
+}) => {
+  const table = "sample_ext.bank.statement_lines"; // tools/ui_sample_data.py writes it to the stack's lake
+  const api = await apiAs(request, "dave");
+  const listed = (await (await api.get("/api/v1/matching/tables")).json()) as { items: { table_name: string; etag: string }[] };
+  const earlier = listed.items.find((t) => t.table_name === table);
+  if (earlier !== undefined) {
+    // a run before this one stopped before removing it
+    const removed = await api.post(`/api/v1/matching/tables/${table}:remove`, {
+      headers: { "If-Match": earlier.etag, "Idempotency-Key": unique("e2e-remove") },
+    });
+    expect(removed.ok()).toBe(true);
+  }
+
+  // dave, a platform administrator, registers it by its name; a name that isn't one is refused before it is sent.
+  await signIn(page, "dave");
+  await page.goto("/");
+  await navigate(page, "Transaction Matching", "Registered tables");
+  await expect(page.getByRole("heading", { level: 1, name: "Registered tables" })).toBeVisible();
+  const register = page.getByRole("region", { name: "Register a table" });
+  const name = register.getByRole("textbox", { name: "Table name" });
+  await name.fill("sample_ext.bank");
+  await expect(register.getByText("Three names joined by dots", { exact: false })).toBeVisible();
+  await expect(register.getByRole("button", { name: "Register" })).toBeDisabled();
+  await name.fill("sample_ext.bank.not_there");
+  await register.getByRole("button", { name: "Register" }).click();
+  await expect(register.getByRole("alert")).toBeVisible(); // no Delta table there the app may read
+  await expectAccessible(page);
+  await name.fill(table);
+  await register.getByRole("button", { name: "Register" }).click();
+  await expect(page.getByText(`${table} was registered with its 7 columns.`)).toBeVisible();
+  const columns = page.getByRole("region", { name: `Columns of ${table}` });
+  await expect(columns.getByText("The matching rules read 6 of its 7 columns.", { exact: false })).toBeVisible();
+  await expect(columns.getByRole("row").filter({ hasText: "rate" })).toContainText("Not read");
+  await expect(columns.getByRole("row").filter({ hasText: "amount" })).toContainText("decimal");
+  await expectAccessible(page);
+
+  // alice, who authors configuration, finds it in the builder beside the landing tables, and its columns with it.
+  await signIn(page, "alice");
+  await page.goto("/");
+  await workIn(page, "US01");
+  await navigate(page, "Transaction Matching", "Data sources");
+  await page.getByRole("link", { name: "New data source" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New data source" })).toBeVisible();
+  const tableField = page.getByRole("combobox", { name: "Table", exact: true });
+  await choose(tableField, table);
+  await expect(tableField).toHaveValue(table);
+  const identity = page.getByRole("combobox", { name: "A row is identified by" });
+  const keys = await offered(identity);
+  expect(keys).toEqual(expect.arrayContaining(["line_id", "payout", "credited_on"]));
+  expect(keys).not.toContain("rate"); // floating point: the rules don't read it
+  await expectAccessible(page);
+
+  // dave removes it again: no data source names it.
+  await signIn(page, "dave");
+  await page.goto("/matching/tables");
+  await page.getByRole("button", { name: `Remove ${table}` }).click();
+  const dialog = page.getByRole("dialog", { name: `Remove ${table}?` });
+  await dialog.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText(`${table} was removed.`)).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: table })).toHaveCount(0); // the stack suite's tables stay
 });

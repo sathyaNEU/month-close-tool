@@ -31,7 +31,7 @@ from databricks.sdk.errors.base import DatabricksError
 from close_contracts.fx import Rate, RateKey, check_keys, latest
 from close_contracts.query import QueryableTable, Row
 from close_contracts.queryable import QUERYABLE
-from close_contracts.resolver import TableResolver
+from close_contracts.resolver import TableResolver, registered_parts
 from close_contracts.tables import LogicalTable, Tables
 from close_platform.query.calendars import EntityCalendar, check_range
 from close_platform.query.engine import (
@@ -44,6 +44,7 @@ from close_platform.query.engine import (
 from close_platform.query.history import HISTORY_COLUMNS
 from close_platform.query.rates import COLUMNS as RATE_COLUMNS
 from close_platform.query.sql import render
+from close_platform.query.tables import TableColumn, checked
 from close_platform.query.vault import MAX_FOUND, Revealed, check_scope, check_search, check_tokens, found_rows
 from close_platform.query.writers import Commit, commit_of
 
@@ -378,3 +379,37 @@ class WarehouseVault:
     def search(self, scope: str, value: str) -> list[Revealed]:
         at, needle = check_scope(scope), check_search(value)
         return self._read("contains(v.`value`, :needle)", {"scope": at, "needle": needle}, MAX_FOUND)
+
+
+class WarehouseTables:
+    """The column lookup (``close_platform.query.tables``) on a SQL warehouse (Stage 15e-2): the information schema's
+    columns of a registered table, which show the app's service principal only what it may read, and only for a
+    Delta table, whose version a run pins."""
+
+    def __init__(self, warehouse: Warehouse, resolver: TableResolver) -> None:
+        self._warehouse = warehouse
+        self._resolver = resolver
+
+    def columns(self, name: str) -> list[TableColumn] | None:
+        self._resolver.registered(name)  # a three-part name outside the install's own catalog, or a refusal
+        catalog, schema, table = registered_parts(name)
+        where = {"catalog": catalog, "schema": schema, "table": table}
+        formats = self._warehouse.rows(
+            "SELECT `data_source_format` FROM system.information_schema.tables "
+            "WHERE `table_catalog` = :catalog AND `table_schema` = :schema AND `table_name` = :table",
+            where,
+        )
+        if [str(r["data_source_format"] or "").upper() for r in formats] != ["DELTA"]:
+            return None  # none the app may read, or one that isn't Delta
+        rows = self._warehouse.rows(
+            "SELECT `column_name`, `full_data_type`, `is_nullable` FROM system.information_schema.columns "
+            "WHERE `table_catalog` = :catalog AND `table_schema` = :schema AND `table_name` = :table "
+            "ORDER BY `ordinal_position`",
+            where,
+        )
+        return checked(
+            [
+                TableColumn(str(r["column_name"]), str(r["full_data_type"]).lower(), str(r["is_nullable"]) == "YES")
+                for r in rows
+            ]
+        )

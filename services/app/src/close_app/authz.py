@@ -74,6 +74,7 @@ class Action(StrEnum):
     MATCHING_COMMAND = "matching.command"  # Stage 15b: confirm, reject, match by hand, unmatch, hold and release
     MATCHING_APPROVE = "matching.approve"  # approve or decline another person's command that needs a second person
     MATCHING_UPLOAD = "matching.upload"  # Stage 15e-1: upload a file to an upload data source in an entity
+    MATCHING_TABLES = "matching.tables"  # Stage 15e-2: register a table already in Databricks, refresh or remove it
 
 
 READ_ACTIONS: Final = frozenset(
@@ -97,7 +98,14 @@ _L2 = _L1 | {Action.JOURNAL_APPROVE_L2}
 _L3 = _L2 | {Action.JOURNAL_APPROVE_L3}
 POLICY: Final[dict[Role, frozenset[Action]]] = {
     Role.PLATFORM_ADMIN: frozenset(
-        {Action.CONFIG_READ, Action.AUDIT_READ, Action.ACCESS_READ, Action.ACCESS_GRANT, Action.ACCESS_REVIEW}
+        {
+            Action.CONFIG_READ,
+            Action.AUDIT_READ,
+            Action.ACCESS_READ,
+            Action.ACCESS_GRANT,
+            Action.ACCESS_REVIEW,
+            Action.MATCHING_TABLES,  # Stage 15e-2: which of the workspace's tables data sources may read
+        }
     ),
     Role.CONFIG_AUTHOR: frozenset({Action.CONFIG_READ, Action.CONFIG_AUTHOR}),
     Role.CONFIG_APPROVER: frozenset({Action.CONFIG_READ, Action.CONFIG_APPROVE, Action.CONFIG_ACTIVATE}),

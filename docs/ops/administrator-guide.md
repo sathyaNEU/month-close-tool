@@ -1,6 +1,6 @@
 # Administrator's guide
 
-For the workspace administrator who installs and runs the month-close app in their own Databricks workspace. It covers installing, people and their access, personal data, running the app, and upgrading. Restoring lost or damaged data is in the [disaster recovery runbook](disaster-recovery.md).
+For the workspace administrator who installs and runs the month-close app in their own Databricks workspace. It covers installing, people and their access, personal data, tables already in Databricks, running the app, and upgrading. Restoring lost or damaged data is in the [disaster recovery runbook](disaster-recovery.md).
 
 The data in a fresh install is empty, or sample data when installed with `--sample-data`. Sample data is generated, and is no one's accounting.
 
@@ -113,7 +113,27 @@ Personal values in the landing data (buyers, sellers, tracking numbers, bank tex
 - **`privacy_officer`** also erases a person from the vault, for a data-subject request. The tokens stay in the books, which keep balancing.
 - **The tokenizing key** lives in the `close-acme-pii` secret scope, which only the jobs' service principal reads. Never rotate it: a new key gives every value a new token.
 
-## 5. Running the app
+## 5. Tables already in Databricks
+
+A data source for matching may read a table already in your workspace, such as a bank feed, a processor's settlements or an ERP extract, instead of a landing table or uploaded files ([ADR-0038](../adr/0038-tables-already-in-databricks-as-data-sources.md)).
+
+1. **Grant read access** to two service principals: the app's (Databricks Apps makes one for `close-acme`), which reads the table's columns, and the jobs' (`close-acme-jobs`), which reads its rows. Each needs `USE CATALOG` on the table's catalog, `USE SCHEMA` on its schema, and `SELECT` on the table:
+
+   ```sql
+   GRANT USE CATALOG ON CATALOG finance TO `<principal>`;
+   GRANT USE SCHEMA ON SCHEMA finance.bank TO `<principal>`;
+   GRANT SELECT ON TABLE finance.bank.statement_lines TO `<principal>`;
+   ```
+
+   The installer grants nothing outside the install's own catalog, and the app finds only what it was granted.
+2. **Register the table** on Transaction Matching's Registered tables page, by its three-part name, as a `platform_admin`. Only a Delta table outside the install's own catalog is taken, since each run pins the version it reads: a view isn't. A table has 500 columns at most, and an install 200 tables.
+3. **Author a data source** that reads it, as any other: the builder offers it beside the landing tables, with its columns typed as the matching rules read them. Floating-point and nested columns aren't offered: amounts come from decimals.
+
+When the table's columns change, **read them again** on the same page. A data source version is checked against them when it is next saved, and a run reads them as they are when it starts. A table is **removed** once no data source version names it.
+
+Such a table's personal data isn't tokenized: 11d's tokens cover the landing data the platform writes. Map no personal column, or register a Delta table made without them (T64 in the [threat model](../security/threat-model.md)).
+
+## 6. Running the app
 
 - **Health.**
   - `/healthz` answers while the process runs.
@@ -128,7 +148,7 @@ Personal values in the landing data (buyers, sellers, tracking numbers, bank tex
   - purges of expired keys, delivered outbox events and old reminders.
 - **The audit log** is a hash chain. Administration's Audit log page verifies it to its head; an auditor may too.
 
-## 6. Upgrading
+## 7. Upgrading
 
 Upgrade with the new release's installer: `databricks_install.py apply --install acme`, with the same sizing.
 
@@ -136,14 +156,14 @@ Upgrade with the new release's installer: `databricks_install.py apply --install
 - Take a Lakebase snapshot first, or note the time: the runbook's first case restores the database to any second of the last 7 days.
 - `verify` afterwards checks the install as after a first install.
 
-## 7. Removing an install
+## 8. Removing an install
 
 `databricks_install.py remove --install acme --confirm close-acme` deletes the app, the jobs, the secret scopes, the catalog, the Lakebase project and the installer's folder, after the app's name is typed again.
 
 - The jobs' service principal leaves the workspace. It stays an identity of your account until an account admin deletes it, and a later install of the same name reuses it.
 - **Removal deletes the data.** Export what you need first: the period's evidence packs, and the audit log.
 
-## 8. Not yet in this release
+## 9. Not yet in this release
 
 - **Machine clients on Databricks** (13b): how an integration such as your ERP signs in waits for your decision (T42). Locally, the ERP holds `integration_client` through the same proxy as people.
 - **The match workbench** waits for the Spark rule compiler.

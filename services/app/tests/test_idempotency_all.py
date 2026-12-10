@@ -34,6 +34,7 @@ from close_platform.compute.base import JobStatus
 from close_platform.compute.fake import FakeComputeBackend
 from close_platform.outbox import Relay
 from close_platform.query.reference import ReferenceBackend
+from close_platform.query.tables import TableColumn
 
 pytestmark = pytest.mark.pg
 
@@ -424,7 +425,7 @@ def _reconciliations(r: Replayer, client: TestClient, ctx: AppContext, fake: Fak
     r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active["etag"])
 
 
-def _matching_commands(r: Replayer, lake: ReferenceBackend, run_id: str) -> None:
+def _matching_commands(r: Replayer, lake: ReferenceBackend, run_id: str, ctx: AppContext) -> None:
     """Stage 15b-2: commands on the match set's results while its run is in progress, so each waits for the next
     run: matches by hand (one approved by a controller, one declined), an unmatch, and a release its maker cancels."""
     at = 1_790_000_000_000_000  # microseconds since the epoch
@@ -513,6 +514,7 @@ def _matching_commands(r: Replayer, lake: ReferenceBackend, run_id: str) -> None
     removed = f"/api/v1/matching/views/{view['view_id']}:remove"
     assert r.post("/api/v1/matching/views/{view_id}:remove", removed, RUNNER, None, view["etag"])["removed"] is True
     _upload(r)
+    _registered_tables(r, ctx)
 
 
 def _upload(r: Replayer) -> None:
@@ -525,6 +527,22 @@ def _upload(r: Replayer) -> None:
         csv="Reference,Booked on,Amount\nR-1,2026-10-01,12.50\nR-2,,1.00\n",
     )
     assert (sent["rows_accepted"], sent["rows_rejected"], sent["status"]) == (1, 1, "ingesting")
+
+
+class _Workspace:
+    """Stage 15e-2: the workspace's tables as the column lookup sees them."""
+
+    def columns(self, name: str) -> list[TableColumn] | None:
+        return [TableColumn("line_id", "bigint", False)] if name.startswith("replay.ext.") else None
+
+
+def _registered_tables(r: Replayer, ctx: AppContext) -> None:
+    """Stage 15e-2: a table registered from the workspace, its columns read again, and removed, each with its ETag."""
+    ctx.tables = _Workspace()
+    made = r.post("/api/v1/matching/tables", "/api/v1/matching/tables", ADMIN, {"table_name": "replay.ext.lines"})
+    one = "/api/v1/matching/tables/replay.ext.lines"
+    again = r.post("/api/v1/matching/tables/{table_name}:refresh", f"{one}:refresh", ADMIN, None, made["etag"])
+    assert r.post("/api/v1/matching/tables/{table_name}:remove", f"{one}:remove", ADMIN, None, again["etag"])["removed"]
 
 
 def _retire_workflow(r: Replayer, active: dict[str, dict[str, Any]]) -> None:
@@ -563,7 +581,7 @@ def test_every_post_replays_byte_identically_without_a_second_effect(
         {"match_set_id": "t1_orders_stripe", "entity_id": "US01"},
     )
     assert (started["status"], started["match_set_version"]) == ("running", 1)
-    _matching_commands(r, lake, started["run_id"])
+    _matching_commands(r, lake, started["run_id"], ctx)
     for base, config_id, spec in (
         (DS, "orders", SOURCES["orders"].model_dump(mode="json")),
         (MS, "t1_orders_stripe", ms_spec),

@@ -41,8 +41,9 @@ from typing import Any, Final
 from pyspark.sql import Column, SparkSession
 from pyspark.sql import functions as F
 
+from close_contracts.binding import registered_columns
 from close_contracts.canonical_json import content_sha256
-from close_contracts.config.data_source import DataSource
+from close_contracts.config.data_source import DataSource, is_registered
 from close_contracts.config.match_set import MatchSet
 from close_contracts.matching_commands import MatchingCommand
 from close_contracts.resolver import TableResolver, resolver_for
@@ -53,7 +54,7 @@ from close_engine.faults import pause_point
 from close_engine.io.fence import Fence, FencedError
 from close_engine.io.manifest import write_manifest
 from close_engine.io.rows import insert_missing, upsert
-from close_engine.io.tables import current_version, read_table
+from close_engine.io.tables import current_version, read_registered, read_table, registered_version
 from close_engine.jobs import RESULT_PREFIX
 from close_engine.jobs.journal_reference import calendars_from
 from close_engine.ledger_reader import Lakebase, add_lakebase_args, fetch, lakebase_from_args
@@ -119,11 +120,35 @@ def configuration_hash(snapshot: Mapping[str, Any]) -> str:
     return content_sha256({"match_set": snapshot["match_set"], "data_sources": snapshot["data_sources"]})
 
 
-def _landing(source: DataSource) -> LogicalTable:
+def _landing(source: DataSource) -> LogicalTable | str:
+    """The table a source reads: a platform landing table, or a table registered from the workspace by its three-part
+    name (Stage 15e-2)."""
+    if is_registered(source.landing_table):
+        return source.landing_table
     table = BY_KEY.get(source.landing_table)
     if table is None:
         raise RefusedError(f"{source.source_id} reads {source.landing_table}, which is not a registered table")
     return table
+
+
+def _key(table: LogicalTable | str) -> str:
+    """How a run pins a table: a platform table by its key, a registered one by its name."""
+    return table if isinstance(table, str) else table.key
+
+
+def tables_from(snapshot: Mapping[str, Any], sources: Sequence[DataSource]) -> dict[str, dict[str, Any]]:
+    """The columns of each registered table the sources read, as the app put them in the snapshot (Stage 15e-2): the
+    run never reads the app's registry. Refused when one is missing."""
+    given = snapshot.get("tables") or {}
+    found: dict[str, dict[str, Any]] = {}
+    for s in sources:
+        if not is_registered(s.landing_table):
+            continue
+        columns = given.get(s.landing_table)
+        if not isinstance(columns, list) or not columns:
+            raise RefusedError(f"the snapshot lacks the columns of {s.landing_table}, which {s.source_id} reads")
+        found[s.landing_table] = dict(registered_columns(columns))
+    return found
 
 
 def _rows(
@@ -158,18 +183,26 @@ class _Job:
             raise _StoppedError(err) from None
         pause_point(stage)
 
-    def pins(self, tables: Sequence[LogicalTable]) -> dict[str, int]:
-        """The Delta version of each input for the run: recorded once, by the run's first attempt to get here."""
+    def pins(self, tables: Sequence[LogicalTable | str]) -> dict[str, int]:
+        """The Delta version of each input for the run: recorded once, by the run's first attempt to get here. A
+        table registered from the workspace is pinned as a landing table is (Stage 15e-2)."""
         metrics = read_table(self.spark, self.resolver, Tables.OPS_RUN_METRICS)
         earlier = metrics.where((F.col("run_id") == F.lit(self.ctx.run_id)) & (F.col("metric") == F.lit(PIN)))
         pinned = {str(r["dimension"]): int(r["value"]) for r in earlier.toArrow().to_pylist()}
-        missing = [t for t in tables if t.key not in pinned]
+        missing = [t for t in tables if _key(t) not in pinned]
         if missing:
-            now = {t.key: current_version(self.spark, self.resolver, t) for t in missing}
+            now = {
+                _key(t): (
+                    registered_version(self.spark, self.resolver, t)
+                    if isinstance(t, str)
+                    else current_version(self.spark, self.resolver, t)
+                )
+                for t in missing
+            }
             self.check("before_pins")
             self.write(REGISTRY[Tables.OPS_RUN_METRICS], [self.metric(PIN, k, v) for k, v in now.items()], None)
             pinned |= now
-        return {t.key: pinned[t.key] for t in tables}
+        return {_key(t): pinned[_key(t)] for t in tables}
 
     def metric(self, name: str, dimension: str, value: int | None, text: str | None = None) -> dict[str, Any]:
         return {
@@ -335,17 +368,22 @@ def _prepare(
     if (match_set.match_set_id, snapshot_entity) != (match_set_id, entity_id):
         raise RefusedError(f"the snapshot is {match_set.match_set_id} for {snapshot_entity}, not this run's")
     landing = {s.source_id: _landing(s) for s in sources}
-    pins = job.pins([*STATE, Tables.REF_CALENDARS, *sorted(set(landing.values()))])
+    registered = tables_from(snapshot, sources)
+    pins = job.pins([*STATE, Tables.REF_CALENDARS, *sorted(set(landing.values()), key=_key)])
     calendars = calendars_from(_rows(job.spark, job.resolver, Tables.REF_CALENDARS, pins[Tables.REF_CALENDARS.key]))
     rows = []
     for s in sources:
-        version = pins[landing[s.source_id].key]
-        if s.kind == "upload":  # Stage 15e-1: its rows for the entity in landing.matching_uploads, typed by its layout
+        table = landing[s.source_id]
+        version = pins[_key(table)]
+        if isinstance(table, str):  # Stage 15e-2: a registered table, read at its pinned version
+            found = read_registered(job.spark, job.resolver, table, version=version).toArrow().to_pylist()
+            rows.append(SourceRows(s, found, version, registered[table]))
+        elif s.kind == "upload":  # Stage 15e-1: its rows for the entity in landing.matching_uploads, typed by layout
             mine = (F.col("source_id") == s.source_id) & (F.col("entity_id") == entity_id)
-            uploaded = _rows(job.spark, job.resolver, landing[s.source_id], version, mine)
+            uploaded = _rows(job.spark, job.resolver, table, version, mine)
             rows.append(SourceRows(keyed(s), upload_rows(s, uploaded), version))
         else:
-            rows.append(SourceRows(s, _rows(job.spark, job.resolver, landing[s.source_id], version), version))
+            rows.append(SourceRows(s, _rows(job.spark, job.resolver, table, version), version))
     at = job.ctx.requested_at.astimezone(UTC)  # the run's clock: jobs never read the wall clock
     state = job.state(match_set_id, [s.source_id for s in sources], pins)
     plan = plan_run(

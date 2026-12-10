@@ -19,6 +19,11 @@
    credit for one of tiny's payouts and a row she got wrong. The good row lands in the lake through the upload_ref
    job, the wrong one is kept with why, and the match set reading the source runs by itself and matches the credit
    with its payout. carol, with no entities, can't read the upload.
+10. Stage 15e-2, on a copy of the bank template whose side b reads a table already "in Databricks" (on the stack, a
+   Delta table under the lake's ``external/``): dave registers the table, its columns read through the read path;
+   alice can't. alice's data source reads it, and her match set's first run finds it empty; a credit for one of tiny's
+   payouts is appended, and the next run, pinned to the table's new version, matches it with its payout. The table
+   can't be removed while the data source names it.
 6. Stage 15b-2, on a match set of its own: alice unmatches two matches, and each command starts the run that applies
    it (or waits for the one in progress); their items are held, and the waterfall doesn't match them again. She
    matches them across by hand, which leaves a difference: dave, a controller, approves one and declines the other,
@@ -36,7 +41,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from stacklib import User, wait_until
+from stacklib import User, external_table, wait_until
 from test_13_journals import _post
 from test_15_fx_journals import _rates_in_the_lake
 
@@ -419,3 +424,76 @@ def test_an_uploaded_file_lands_and_the_match_set_reading_it_runs_on_the_stack()
     listed = dave.http.get(f"/api/v1/matching/uploads?entity_id=US01&data_source_id={credits['source_id']}").json()
     assert [u["upload_id"] for u in listed["items"]] == [upload["upload_id"]]
     assert carol.http.get(f"/api/v1/matching/uploads/{upload['upload_id']}").status_code in {403, 404}
+
+
+REGISTERED_COLUMNS = (  # Stage 15e-2: bank credits in a table already in Databricks
+    "entity_code STRING, line_id BIGINT, credited_on DATE, amount DECIMAL(18,2), currency STRING, payout STRING, "
+    "rate DOUBLE"
+)
+
+
+def test_a_registered_table_is_read_by_a_data_source_and_its_match_set_runs_on_the_stack() -> None:
+    alice, dave = User("alice"), User("dave")
+    suffix = uuid.uuid4().hex[:8]
+    table = f"e2e_ext_{suffix}.bank.credits"
+    first_version = external_table(table, REGISTERED_COLUMNS, [])
+    assert first_version == 0
+
+    assert _post(alice, "/api/v1/matching/tables", {"table_name": table}).status_code == 403  # an author registers none
+    made = _post(dave, "/api/v1/matching/tables", {"table_name": table})
+    assert made.status_code == 201, made.text
+    assert made.json()["column_count"] == 7
+    one = alice.http.get(f"/api/v1/matching/tables/{table}").json()
+    assert {c["name"]: c["dsl_type"] for c in one["columns"]} == {
+        "entity_code": "string", "line_id": "bigint", "credited_on": "date", "amount": "decimal", "currency": "string",
+        "payout": "string", "rate": None,
+    }  # fmt: skip
+    nothing = _post(dave, "/api/v1/matching/tables", {"table_name": f"e2e_ext_{suffix}.bank.nothing"})
+    assert nothing.status_code == 404, nothing.text  # no Delta table there
+
+    credits = {
+        "source_id": f"credits_tb_{suffix}",
+        "landing_table": table,
+        "identity_key": ["line_id"],
+        "mapping": {
+            "entity_id": {"col": "entity_code"},
+            "currency": {"col": "currency"},
+            "amount_minor": {"fn": "to_minor_units", "args": [{"col": "amount"}, {"col": "currency"}]},
+            "transaction_date": {"col": "credited_on"},
+            "value_date": {"col": "credited_on"},
+            "reference": {"col": "payout"},
+        },
+    }
+    payouts = SOURCES["stripe_payouts"].model_dump(mode="json") | {"source_id": f"stripe_payo_{suffix}"}
+    for spec in (credits, payouts):
+        _activate(alice, dave, "data-sources", spec)
+    match_set = BY_ID[TEMPLATE].model_dump(mode="json") | {"match_set_id": f"t3_tb_{suffix}", "entity_ids": ["US01"]}
+    match_set["sources"] = [{"role": "a", "source_id": payouts["source_id"], "scope": None},
+                            {"role": "b", "source_id": credits["source_id"], "scope": None}]  # fmt: skip
+    _activate(alice, dave, "match-sets", match_set)
+    _rates_in_the_lake(alice)  # the generator's tiny data, written once
+    ms = match_set["match_set_id"]
+    first = _match(alice, ms)  # the table is empty
+    assert first["status"] == "succeeded", first
+    items = alice.http.get(f"/api/v1/matching/sets/{ms}/items?entity_id=US01&page_size=500").json()["items"]
+    assert not [i for i in items if i["data_source_id"] == credits["source_id"]]
+    payout = next(i for i in sorted(items, key=lambda i: i["item_id"]) if i["reference_2"] and i["currency"] == "USD")
+
+    amount = float(Decimal(payout["amount_minor"]).scaleb(-2))  # USD's two decimals, sent as a JSON number
+    row = {"entity_code": "US01", "line_id": 1, "credited_on": payout["value_date"], "amount": amount,
+           "currency": "USD", "payout": payout["reference_2"], "rate": 1.0}  # fmt: skip
+    assert external_table(table, REGISTERED_COLUMNS, [row]) == 1
+    second = _match(alice, ms)
+    assert second["status"] == "succeeded", second
+    items = alice.http.get(f"/api/v1/matching/sets/{ms}/items?entity_id=US01&page_size=500").json()["items"]
+    [credit] = [i for i in items if i["data_source_id"] == credits["source_id"]]
+    assert (credit["status"], credit["amount_minor"], credit["reference"]) == (
+        "matched", payout["amount_minor"], payout["reference_2"]
+    )  # fmt: skip
+    matched = next(i for i in items if i["item_id"] == payout["item_id"])
+    assert (matched["status"], matched["group_id"]) == ("matched", credit["group_id"])
+
+    listed = dave.http.get("/api/v1/matching/tables").json()["items"]
+    [summary] = [t for t in listed if t["table_name"] == table]
+    busy = _post(dave, f"/api/v1/matching/tables/{table}:remove", None, etag=summary["etag"])
+    assert busy.status_code == 409, busy.text  # the data source names it

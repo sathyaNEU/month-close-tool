@@ -138,6 +138,24 @@ def job_processes() -> list[str]:
     return [line for line in compose("exec", "-T", "jobs", "python", "-c", code).stdout.splitlines() if line.strip()]
 
 
+# ---------------------------------------------------------------- a table already "in Databricks" (Stage 15e-2)
+
+
+def external_table(name: str, columns: str, rows: list[dict[str, Any]]) -> int:
+    """Create (if need be) and append to the Delta table the stack keeps for a table registered from Databricks:
+    ``<lake>/external/<catalog>/<schema>/<table>``, written in the jobs container (tools/stack_external_table.py),
+    since the stack has no workspace. Returns the table's version."""
+    location = "/".join((LAKE_ROOT, "external", *name.split(".")))
+    cmd = [*COMPOSE, "exec", "-T", "jobs", "python", "-", location, columns, json.dumps(rows)]
+    with (REPO / "tools" / "stack_external_table.py").open("rb") as script:
+        proc = subprocess.run(cmd, cwd=REPO, stdin=script, capture_output=True, check=False, timeout=600)
+    out = proc.stdout.decode()
+    versions = [line.split()[-1] for line in out.splitlines() if line.startswith("EXTERNAL_TABLE_VERSION")]
+    if proc.returncode != 0 or not versions:
+        raise AssertionError(f"{name} was not written ({proc.returncode}):\n{proc.stderr.decode()[-3000:]}")
+    return int(versions[-1])
+
+
 # ---------------------------------------------------------------- pause points (files in .local/faults)
 
 
