@@ -44,6 +44,7 @@ import { PeoplePicker } from "../../components/PeoplePicker";
 import { formatDate, formatDateTime, formatMoney, formatPeriod, parseAmount } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import { Empty, Facts, Notice, Panel, RecordTable, type Fact, type TableColumn } from "../../ui/page";
+import { ChecklistPanel, StatementDialog } from "./ReconciliationChecklist";
 import { DoneForm, PlanForm, PlanSummary } from "./ReconciliationPlans";
 import { AddLine, BankPanel, SchedulePanel } from "./ReconciliationSchedule";
 import { finishable, plannable, planOf } from "./plans";
@@ -58,6 +59,7 @@ export function ReconciliationPage() {
   const workspace = useWorkspace();
   const changes = useReconciliationChanges(entityId, period);
   const [asking, setAsking] = useState<Asking>(null);
+  const [affirming, setAffirming] = useState<"prepare" | "review" | "approve" | null>(null); // Stage 17c-2
   const [reason, setReason] = useState("");
   const [said, setSaid] = useState<string | null>(null);
   if (rec.isPending) return <Loading />;
@@ -72,7 +74,8 @@ export function ReconciliationPage() {
     changes.addLine.isPending ||
     changes.moveLine.isPending ||
     changes.setPlan.isPending ||
-    changes.completePlan.isPending;
+    changes.completePlan.isPending ||
+    changes.answer.isPending;
   // Stage 15e-3: a refresh of a reconciliation supported by a match set reads its items too, and says so
   const fromMatching = r.supporting_source === "match_set";
   const move = (verb: ReconVerb, body?: object) => {
@@ -133,7 +136,12 @@ export function ReconciliationPage() {
                   variant={verb === "refresh" ? "default" : "filled"}
                   disabled={busy}
                   onClick={() => {
-                    move(verb);
+                    // Stage 17c-2: a sign-off with a statement is affirmed in a dialog first
+                    if ((verb === "prepare" || verb === "review" || verb === "approve") && r.statements[verb]) {
+                      setAffirming(verb);
+                    } else {
+                      move(verb);
+                    }
                   }}
                 >
                   {verb === "refresh" && fromMatching ? t("recs.action.refreshMatching") : t(`recs.action.${verb}`)}
@@ -242,6 +250,18 @@ export function ReconciliationPage() {
               {r.matching_support !== null && r.matching_support !== undefined && (
                 <MatchingItems rec={r} exponent={exponent} />
               )}
+              {r.checklist.length > 0 && (
+                <ChecklistPanel
+                  key={String(r.row_version)}
+                  rec={r}
+                  editable={allowed.has("edit")}
+                  busy={busy}
+                  error={changes.answer.error}
+                  onSave={(answers) => {
+                    changes.answer.mutate({ profileId, answers });
+                  }}
+                />
+              )}
               {allowed.has("edit") && (
                 <AddItem
                   periodEnd={r.period_end}
@@ -290,6 +310,18 @@ export function ReconciliationPage() {
           </Grid.Col>
         </Grid>
       </Stack>
+      <StatementDialog
+        step={affirming}
+        statement={affirming === null ? undefined : r.statements[affirming]}
+        busy={busy}
+        onClose={() => {
+          setAffirming(null);
+        }}
+        onAffirm={() => {
+          if (affirming !== null) move(affirming, { affirmed: r.statement_sha256[affirming] });
+          setAffirming(null);
+        }}
+      />
       <Modal
         opened={asking !== null}
         onClose={() => {

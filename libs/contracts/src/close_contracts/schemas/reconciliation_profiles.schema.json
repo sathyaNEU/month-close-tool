@@ -1,5 +1,28 @@
 {
   "$defs": {
+    "ChecklistQuestion": {
+      "additionalProperties": false,
+      "description": "A question the preparer answers before preparing (Stage 17c-2): yes, no, or not applicable.",
+      "properties": {
+        "question_id": {
+          "pattern": "^[a-z][a-z0-9_]{0,40}$",
+          "title": "Question Id",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question_id",
+        "text"
+      ],
+      "title": "ChecklistQuestion",
+      "type": "object"
+    },
     "MatchingSupport": {
       "additionalProperties": false,
       "description": "Where a reconciliation supported by a match set reads its supporting balance (Stage 15e-3): the side's items in\nthe entity that were open at the period's end, their amounts negated when the account carries the opposite sign\n(a liability supported by the payments it owes, say).",
@@ -69,6 +92,15 @@
           ],
           "default": null,
           "title": "Auto Certify"
+        },
+        "checklist": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ChecklistQuestion"
+          },
+          "maxItems": 20,
+          "title": "Checklist",
+          "type": "array"
         },
         "entities": {
           "default": [],
@@ -198,6 +230,56 @@
       ],
       "title": "ReconProfile",
       "type": "object"
+    },
+    "Statements": {
+      "additionalProperties": false,
+      "description": "What each sign-off affirms (Stage 17c-2), when the profile set names it.",
+      "properties": {
+        "approve": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Approve"
+        },
+        "prepare": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prepare"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review"
+        }
+      },
+      "title": "Statements",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -221,6 +303,9 @@
       "pattern": "^[a-z][a-z0-9_]{2,63}$",
       "title": "Profiles Id",
       "type": "string"
+    },
+    "statements": {
+      "$ref": "#/$defs/Statements"
     }
   },
   "required": [

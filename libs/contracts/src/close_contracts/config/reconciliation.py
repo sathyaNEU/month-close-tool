@@ -17,6 +17,9 @@ reconciliation.
   certified at the same balance; or a balance within the tolerance of the previous certified one. Stage 17a adds
   ``matched``, for a reconciliation supported by a match set: its latest run settled after the period's end, and no
   item still open from the period's end is older than ``stale_after_days``.
+- **Checklists and statements** (Stage 17c-2): a profile asks its preparer up to 20 questions before preparing
+  (:func:`checklist_gaps`), and a profile set may name what each sign-off affirms, known by its SHA-256
+  (:func:`statement_sha256`).
 - **Templates** (Stage 17b): ``standard``, ``bank``, ``prepaid`` or ``accrual``. A prepaid or accrual reconciliation's
   supporting balance is its schedule's (:func:`schedule_balance`): a prepaid line amortizes straight-line
   (:func:`amortized_by`), and an accrual is open until the month it settles (:func:`accrual_open`). A bank
@@ -25,8 +28,9 @@ reconciliation.
 
 from __future__ import annotations
 
+import hashlib
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from typing import Any, Final, Literal, Self
 
@@ -57,6 +61,10 @@ BPS: Final = 10_000  # basis points in a whole
 STALE_AFTER_DAYS: Final = 30  # the matched rule's default: an older open item is not in transit
 MAX_TERM_MONTHS: Final = 360  # Stage 17b: a prepaid line's term
 MAX_SCHEDULE_LINES: Final = 1000  # a reconciliation's live schedule lines
+MAX_QUESTIONS: Final = 20  # Stage 17c-2: a profile's checklist
+Answer = Literal["yes", "no", "na"]
+SignOff = Literal["prepare", "review", "approve"]
+SIGN_OFFS: Final[tuple[SignOff, ...]] = ("prepare", "review", "approve")
 
 
 class _Strict(BaseModel):
@@ -71,6 +79,25 @@ class MatchingSupport(_Strict):
     match_set_id: str = Field(pattern=SLUG)
     side: Side
     negate: bool = False
+
+
+class ChecklistQuestion(_Strict):
+    """A question the preparer answers before preparing (Stage 17c-2): yes, no, or not applicable."""
+
+    question_id: str = Field(pattern=NAME)
+    text: str = Field(min_length=1, max_length=500)
+
+
+class Statements(_Strict):
+    """What each sign-off affirms (Stage 17c-2), when the profile set names it."""
+
+    prepare: str | None = Field(default=None, min_length=1, max_length=2000)
+    review: str | None = Field(default=None, min_length=1, max_length=2000)
+    approve: str | None = Field(default=None, min_length=1, max_length=2000)
+
+    def named(self) -> dict[str, str]:
+        """The statements given, by sign-off."""
+        return {step: text for step in SIGN_OFFS if (text := getattr(self, step)) is not None}
 
 
 class ReconProfile(_Strict):
@@ -91,6 +118,7 @@ class ReconProfile(_Strict):
     auto_certify: AutoRule | None = None
     stale_after_days: int | None = Field(default=None, ge=1, le=3650)  # with matched only; None means 30
     instructions: str = Field(default="", max_length=4000)
+    checklist: tuple[ChecklistQuestion, ...] = Field(default=(), max_length=MAX_QUESTIONS)  # Stage 17c-2
 
     @model_validator(mode="after")
     def _shape(self) -> Self:
@@ -113,6 +141,9 @@ class ReconProfile(_Strict):
             raise ValueError("only a reconciliation supported by a match set is certified by its matching")
         if self.stale_after_days is not None and self.auto_certify != "matched":
             raise ValueError("stale_after_days is the matched rule's, and only with it")
+        questions = [q.question_id for q in self.checklist]
+        if len(set(questions)) != len(questions):
+            raise ValueError("a checklist's question ids must be unique")
         bad = [e for e in self.entities if not re.fullmatch(ENTITY, e)]
         if bad or len(set(self.entities)) != len(self.entities):
             raise ValueError(f"entities must be distinct entity ids: {bad}")
@@ -140,6 +171,7 @@ class ReconProfiles(_Strict):
     profiles_id: str = Field(pattern=SLUG)
     name: str = Field(min_length=1, max_length=200)
     profiles: tuple[ReconProfile, ...] = Field(min_length=1, max_length=2000)
+    statements: Statements = Field(default_factory=Statements)  # Stage 17c-2: what each sign-off affirms
 
     @model_validator(mode="after")
     def _unique(self) -> Self:
@@ -163,6 +195,21 @@ class ReconProfiles(_Strict):
 
 
 # ---------------------------------------------------------------------------------------------- the arithmetic
+
+
+def statement_sha256(text: str) -> str:
+    """A statement's SHA-256 over its UTF-8 text (Stage 17c-2): a sign-off affirms the statement it was shown by it."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def checklist_gaps(checklist: Sequence[Mapping[str, Any]], answers: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """The questions not answered yet, or answered no without a comment, in the checklist's order (Stage 17c-2)."""
+    gaps = []
+    for question in checklist:
+        found = answers.get(str(question["question_id"]))
+        if found is None or (found.get("answer") == "no" and not str(found.get("comment") or "").strip()):
+            gaps.append(str(question["question_id"]))
+    return gaps
 
 
 def months_from(start: str, period: str) -> int:

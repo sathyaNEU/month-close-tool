@@ -432,6 +432,7 @@ RECONCILIATION_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8c: assigned 
     ("POST", RCO + "/items/{item_id}/plan", in_us01(CLOSE_PREPARERS), ACTION_PLAN),  # Stage 17c-1
     ("POST", RCO + "/plans/{plan_id}:done", in_us01(CLOSE_PREPARERS), {"note": "matrix"}),
     ("GET", RC + "/action-plans", in_us01(READERS), None),
+    ("POST", RCO + ":answer", in_us01(CLOSE_PREPARERS), {"answers": [{"question_id": "q", "answer": "yes"}]}),
     ("POST", RCO + ":prepare", in_us01(CLOSE_PREPARERS), None),
     ("POST", RCO + ":review", in_us01(CLOSE_REVIEWERS), None),
     ("POST", RCO + ":approve", in_us01(CLOSE_REVIEWERS), None),

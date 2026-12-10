@@ -6256,6 +6256,71 @@ def _gate_17c1() -> Gate:
 GATES["17c1"] = _gate_17c1()
 
 
+def _adr_17c2(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0046-reconciliation-action-plans-checklists-statements.md"
+    content = adr.read_text(encoding="utf-8") if adr.exists() else ""
+    recorded = "### Checklists and statements (17c-2)" in content
+    return recorded, f"ADR-0046 {'records' if recorded else 'does not record'} 17c-2's decisions"
+
+
+_17C2_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A profile's checklist has up to 20 questions with distinct ids; a profile set's statements are up to 2,000 "
+        "characters each; a checklist is answered when every question is, and every no says why; a statement is "
+        "known by the SHA-256 of its text",
+        lambda _: _combine(
+            _tests("unit", "test_reconciliation::test_a_checklist_and_statements_have_their_limits"),
+            _tests("unit", "test_reconciliation::test_a_checklist_is_answered_when_every_no_says_why"),
+            _tests("unit", "test_reconciliation::test_a_statement_is_known_by_its_sha256"),
+        ),
+    ),
+    (
+        "A reconciliation copies its checklist and statements when generated; its preparer answers while it is open, "
+        "a no with its comment; preparing is refused until it is answered, and the preparation's history keeps the "
+        "answers; sending back keeps them; each sign-off with a statement is refused without its SHA-256 or with "
+        "another's, and the history records which it affirmed",
+        lambda _: _tests("app", "test_reconciliation_checklists::", at_least=2),
+    ),
+    (
+        "The answer route is replayed byte for byte and refused to those without the close's preparer role; the "
+        "sample's sign-offs are replayed with their statements affirmed; migration 0037 goes down and up again",
+        lambda _: _combine(
+            _tests("app", "test_idempotency_all::test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authz_matrix::test_authorization_matrix", at_least=2),
+            _tests("app", "test_authz_matrix::test_the_matrix_covers_every_operation"),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "Only the changed answers are sent, a no needs its comment, the reviewers read the answers, and a sign-off "
+        "waits until its statement is affirmed",
+        lambda r: _combine(_vitest(r, at_least=174), _vitest_file(r, "src/pages/close/checklist.test.tsx")),
+    ),
+    (
+        "In the browser with axe: operating cash's checklist answered, a no with its reason, and each sign-off "
+        "affirming its statement in a dialog, from preparation to approval",
+        lambda _: _browser_tests("a high-risk reconciliation goes from its preparer through review to approval"),
+    ),
+    ("ADR-0046 records 17c-2's decisions", _adr_17c2),
+]
+
+
+def _gate_17c2() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (17c-1): {name}", check)
+        for name, check in GATES["17c1"].criteria
+    ]
+    return Gate(
+        number="17c2",
+        title="Stage 17c-2: checklists and certification statements",
+        steps=_12a_steps("17c2"),
+        criteria=[*_17C2_CRITERIA, *regression],
+    )
+
+
+GATES["17c2"] = _gate_17c2()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

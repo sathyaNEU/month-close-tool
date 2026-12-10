@@ -30,6 +30,7 @@ import {
   type MatchingItemQuery,
   type NewReconItem,
   type ActionPlanQuery,
+  type ChecklistAnswer,
   type NewActionPlan,
   type NewScheduleLine,
   type NewView,
@@ -527,7 +528,13 @@ export function useReconciliationChanges(entityId: string, period: string) {
       api.completeActionPlan(entityId, period, profileId, planId, note, newId()),
     onSuccess: refresh,
   });
-  return { generate, refreshAll, move, addItem, moveItem, addLine, moveLine, setPlan, completePlan };
+  // Stage 17c-2: its checklist answered
+  const answer = useMutation({
+    mutationFn: ({ profileId, answers }: { profileId: string; answers: ChecklistAnswer[] }) =>
+      api.answerChecklist(entityId, period, profileId, answers, newId()),
+    onSuccess: refresh,
+  });
+  return { generate, refreshAll, move, addItem, moveItem, addLine, moveLine, setPlan, completePlan, answer };
 }
 
 /** An entity's supporting-balances runs, refreshed while one is working (Stage 8c-2). */

@@ -4650,6 +4650,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Reconciliation Checklist
+         * @description Its preparer answers questions of its checklist (Stage 17c-2): yes, no or not applicable, a comment for no.
+         */
+        post: operations["answer_reconciliation_checklist_api_v1_reconciliations__entity_id___period___profile_id__answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:approve": {
         parameters: {
             query?: never;
@@ -4676,7 +4696,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Prepare Reconciliation */
+        /**
+         * Prepare Reconciliation
+         * @description Its preparer prepares it: its checklist answered, the difference within the allowance, and its statement
+         *     affirmed if it has one (Stage 17c-2).
+         */
         post: operations["prepare_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__prepare_post"];
         delete?: never;
         options?: never;
@@ -5694,6 +5718,30 @@ export interface components {
              * @default []
              */
             ranges: components["schemas"]["AccountRange"][];
+        };
+        /** AnswerBody */
+        AnswerBody: {
+            /**
+             * Answer
+             * @enum {string}
+             */
+            answer: "yes" | "no" | "na";
+            /**
+             * Comment
+             * @description Why, for a no; it is needed then.
+             * @default
+             */
+            comment: string;
+            /** Question Id */
+            question_id: string;
+        };
+        /**
+         * AnswersBody
+         * @description Answers to a reconciliation's checklist (Stage 17c-2); a later answer replaces an earlier one.
+         */
+        AnswersBody: {
+            /** Answers */
+            answers: components["schemas"]["AnswerBody"][];
         };
         /** Approval */
         Approval: {
@@ -7177,6 +7225,14 @@ export interface components {
             auto_rule: ("zero_balance" | "no_activity" | "within_tolerance_of_last" | "matched") | null;
             /** Certified At */
             certified_at: string | null;
+            /** Checklist */
+            checklist: components["schemas"]["ReconChecklistQuestion"][];
+            /** Checklist Answers */
+            checklist_answers: {
+                [key: string]: components["schemas"]["ReconAnswer"];
+            };
+            /** Checklist Gaps */
+            checklist_gaps: string[];
             /** Currency */
             currency: string;
             /** Current */
@@ -7239,6 +7295,14 @@ export interface components {
             row_version: number;
             /** Stale After Days */
             stale_after_days: number | null;
+            /** Statement Sha256 */
+            statement_sha256: {
+                [key: string]: string;
+            };
+            /** Statements */
+            statements: {
+                [key: string]: string;
+            };
             /**
              * Status
              * @enum {string}
@@ -8308,6 +8372,14 @@ export interface components {
             auto_rule: ("zero_balance" | "no_activity" | "within_tolerance_of_last" | "matched") | null;
             /** Certified At */
             certified_at: string | null;
+            /** Checklist */
+            checklist: components["schemas"]["ReconChecklistQuestion"][];
+            /** Checklist Answers */
+            checklist_answers: {
+                [key: string]: components["schemas"]["ReconAnswer"];
+            };
+            /** Checklist Gaps */
+            checklist_gaps: string[];
             /** Currency */
             currency: string;
             /** Current */
@@ -8370,6 +8442,14 @@ export interface components {
             row_version: number;
             /** Stale After Days */
             stale_after_days: number | null;
+            /** Statement Sha256 */
+            statement_sha256: {
+                [key: string]: string;
+            };
+            /** Statements */
+            statements: {
+                [key: string]: string;
+            };
             /**
              * Status
              * @enum {string}
@@ -9483,6 +9563,14 @@ export interface components {
             auto_rule: ("zero_balance" | "no_activity" | "within_tolerance_of_last" | "matched") | null;
             /** Certified At */
             certified_at: string | null;
+            /** Checklist */
+            checklist: components["schemas"]["ReconChecklistQuestion"][];
+            /** Checklist Answers */
+            checklist_answers: {
+                [key: string]: components["schemas"]["ReconAnswer"];
+            };
+            /** Checklist Gaps */
+            checklist_gaps: string[];
             /** Currency */
             currency: string;
             /** Current */
@@ -9545,6 +9633,14 @@ export interface components {
             row_version: number;
             /** Stale After Days */
             stale_after_days: number | null;
+            /** Statement Sha256 */
+            statement_sha256: {
+                [key: string]: string;
+            };
+            /** Statements */
+            statements: {
+                [key: string]: string;
+            };
             /**
              * Status
              * @enum {string}
@@ -9794,6 +9890,30 @@ export interface components {
             status: "open" | "done" | "withdrawn" | "carried";
         };
         /**
+         * ReconAnswer
+         * @description A checklist question's answer (Stage 17c-2), and who gave it when.
+         */
+        ReconAnswer: {
+            /**
+             * Answer
+             * @enum {string}
+             */
+            answer: "yes" | "no" | "na";
+            /** At */
+            at: string;
+            /** By */
+            by: string;
+            /** Comment */
+            comment: string;
+        };
+        /** ReconChecklistQuestion */
+        ReconChecklistQuestion: {
+            /** Question Id */
+            question_id: string;
+            /** Text */
+            text: string;
+        };
+        /**
          * Reconciliation
          * @description A reconciliation (Stage 8c): a frozen copy of its profile, the balances last recorded and its sign-offs.
          *     ``unexplained_minor`` is the GL balance less the supporting balance less the listed items, once both balances
@@ -9825,6 +9945,14 @@ export interface components {
             auto_rule: ("zero_balance" | "no_activity" | "within_tolerance_of_last" | "matched") | null;
             /** Certified At */
             certified_at: string | null;
+            /** Checklist */
+            checklist: components["schemas"]["ReconChecklistQuestion"][];
+            /** Checklist Answers */
+            checklist_answers: {
+                [key: string]: components["schemas"]["ReconAnswer"];
+            };
+            /** Checklist Gaps */
+            checklist_gaps: string[];
             /** Currency */
             currency: string;
             /** Current */
@@ -9885,6 +10013,14 @@ export interface components {
             row_version: number;
             /** Stale After Days */
             stale_after_days: number | null;
+            /** Statement Sha256 */
+            statement_sha256: {
+                [key: string]: string;
+            };
+            /** Statements */
+            statements: {
+                [key: string]: string;
+            };
             /**
              * Status
              * @enum {string}
@@ -9959,6 +10095,14 @@ export interface components {
             auto_rule: ("zero_balance" | "no_activity" | "within_tolerance_of_last" | "matched") | null;
             /** Certified At */
             certified_at: string | null;
+            /** Checklist */
+            checklist: components["schemas"]["ReconChecklistQuestion"][];
+            /** Checklist Answers */
+            checklist_answers: {
+                [key: string]: components["schemas"]["ReconAnswer"];
+            };
+            /** Checklist Gaps */
+            checklist_gaps: string[];
             /** Currency */
             currency: string;
             /** Current */
@@ -10029,6 +10173,14 @@ export interface components {
             schedule: components["schemas"]["ReconSchedule"] | null;
             /** Stale After Days */
             stale_after_days: number | null;
+            /** Statement Sha256 */
+            statement_sha256: {
+                [key: string]: string;
+            };
+            /** Statements */
+            statements: {
+                [key: string]: string;
+            };
             /**
              * Status
              * @enum {string}
@@ -10093,6 +10245,14 @@ export interface components {
             auto_rule: ("zero_balance" | "no_activity" | "within_tolerance_of_last" | "matched") | null;
             /** Certified At */
             certified_at: string | null;
+            /** Checklist */
+            checklist: components["schemas"]["ReconChecklistQuestion"][];
+            /** Checklist Answers */
+            checklist_answers: {
+                [key: string]: components["schemas"]["ReconAnswer"];
+            };
+            /** Checklist Gaps */
+            checklist_gaps: string[];
             /** Currency */
             currency: string;
             /** Current */
@@ -10159,6 +10319,14 @@ export interface components {
             row_version: number;
             /** Stale After Days */
             stale_after_days: number | null;
+            /** Statement Sha256 */
+            statement_sha256: {
+                [key: string]: string;
+            };
+            /** Statements */
+            statements: {
+                [key: string]: string;
+            };
             /**
              * Status
              * @enum {string}
@@ -10219,7 +10387,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "generate" | "refresh" | "support" | "add_item" | "remove_item" | "link_item" | "prepare" | "review" | "approve" | "auto_certify" | "send_back" | "reopen" | "reassign" | "add_line" | "remove_line" | "settle_line" | "set_plan" | "plan_done";
+            action: "generate" | "refresh" | "support" | "add_item" | "remove_item" | "link_item" | "prepare" | "review" | "approve" | "auto_certify" | "send_back" | "reopen" | "reassign" | "add_line" | "remove_line" | "settle_line" | "set_plan" | "plan_done" | "answer";
             /** Actor */
             actor: string;
             /** At */
@@ -10823,6 +10991,14 @@ export interface components {
             statuses?: ("open" | "matched" | "suggested" | "in_transit" | "held" | "voided")[];
             /** To Date */
             to_date?: string | null;
+        };
+        /**
+         * SignOffBody
+         * @description Stage 17c-2: the SHA-256 of the statement the person affirmed, when the reconciliation has one for the step.
+         */
+        SignOffBody: {
+            /** Affirmed */
+            affirmed?: string | null;
         };
         /** SmokeRunRequest */
         SmokeRunRequest: {
@@ -22309,6 +22485,45 @@ export interface operations {
             };
         };
     };
+    answer_reconciliation_checklist_api_v1_reconciliations__entity_id___period___profile_id__answer_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+                period: string;
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswersBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reconciliation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     approve_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__approve_post: {
         parameters: {
             query?: never;
@@ -22322,7 +22537,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SignOffBody"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -22357,7 +22576,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SignOffBody"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -22505,7 +22728,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SignOffBody"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

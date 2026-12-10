@@ -3,6 +3,7 @@ reconciliation is exact."""
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date
 from typing import Any
 
@@ -12,6 +13,7 @@ from pydantic import ValidationError
 from close_contracts.config.reconciliation import (
     ReconProfile,
     ReconProfiles,
+    Statements,
     accrual_open,
     accrual_overdue,
     age_bucket,
@@ -20,11 +22,13 @@ from close_contracts.config.reconciliation import (
     amortized_by,
     amortized_in,
     auto_certifies,
+    checklist_gaps,
     last_month,
     month_after,
     months_from,
     previous_period,
     schedule_balance,
+    statement_sha256,
     unamortized,
     unexplained,
     within,
@@ -282,3 +286,46 @@ def test_a_schedules_balance_is_its_remainders_or_its_open_accruals_negated() ->
     assert schedule_balance("accrual", accruals, "2026-09") == -1_400  # a credit balance, as the GL shows it
     assert schedule_balance("accrual", accruals, "2026-08") == -2_500
     assert schedule_balance("prepaid", [], "2026-09") == 0
+
+
+def test_a_checklist_and_statements_have_their_limits() -> None:
+    """Stage 17c-2: up to 20 questions with distinct ids, each up to 500 characters; statements up to 2,000."""
+    question = {"question_id": "statement_attached", "text": "Is the bank statement attached?"}
+    assert profile(checklist=[question]).checklist[0].question_id == "statement_attached"
+    assert len(profile(checklist=[{"question_id": f"q{i}", "text": "x"} for i in range(20)]).checklist) == 20
+    for checklist, message in (
+        ([question, question], "unique"),
+        ([{"question_id": f"q{i}", "text": "x"} for i in range(21)], "at most 20"),
+        ([{"question_id": "Bad id", "text": "x"}], "pattern"),
+        ([{"question_id": "q", "text": "x" * 501}], "at most 500"),
+        ([{"question_id": "q", "text": ""}], "at least 1"),
+    ):
+        with pytest.raises(ValidationError, match=message):
+            profile(checklist=checklist)
+    statements = Statements(prepare="I prepared it.", approve="I approve it.")
+    assert statements.named() == {"prepare": "I prepared it.", "approve": "I approve it."}
+    found = ReconProfiles(profiles_id="stated", name="S", profiles=(profile(),), statements=statements)
+    assert found.statements.review is None
+    assert ReconProfiles(profiles_id="unstated", name="S", profiles=(profile(),)).statements.named() == {}
+    with pytest.raises(ValidationError):
+        Statements(review="x" * 2001)
+
+
+def test_a_checklist_is_answered_when_every_no_says_why() -> None:
+    checklist = [{"question_id": "a"}, {"question_id": "b"}, {"question_id": "c"}]
+    assert checklist_gaps(checklist, {}) == ["a", "b", "c"]
+    answers: dict[str, dict[str, str]] = {
+        "a": {"answer": "yes"},
+        "b": {"answer": "no", "comment": "  "},
+        "c": {"answer": "na"},
+    }
+    assert checklist_gaps(checklist, answers) == ["b"]
+    answers["b"]["comment"] = "the statement arrives on the 3rd"
+    assert checklist_gaps(checklist, answers) == []
+    assert checklist_gaps([], {}) == []
+
+
+def test_a_statement_is_known_by_its_sha256() -> None:
+    assert statement_sha256("I prepared it.") == hashlib.sha256(b"I prepared it.").hexdigest()
+    assert statement_sha256("Été") == hashlib.sha256("Été".encode()).hexdigest()
+    assert statement_sha256("I prepared it.") != statement_sha256("I prepared it")

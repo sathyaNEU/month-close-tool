@@ -1,5 +1,16 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, late night: 17c-2 built, so 17c is complete)
+
+- **17c-2 built** ([stage-17c2-summary.md](stage-17c2-summary.md), [ADR-0046](../adr/0046-reconciliation-action-plans-checklists-statements.md)).
+  - A profile's checklist is answered before preparing, a no with its reason.
+  - Each sign-off affirms its statement, checked by the statement's fingerprint.
+  - The sample's operating cash asks two questions, and the sample profiles name the three statements.
+  - Migration 0037, gate 17c2.
+- **Running now:** the shared gates run of 15e-2 to 16e-1 at 21affa2.
+- **Next:** that run's reports; a shared run of 16e2 to 17c2; then 17d (account groups, daily and quantity reconciliations, and the profiles builder).
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, late night: 17c-1 built)
 
 - **17c planned in detail** ([stage-17-plan.md](stage-17-plan.md)): two parts, action plans (17c-1), then checklists and statements (17c-2).

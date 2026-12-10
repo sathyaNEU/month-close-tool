@@ -23,8 +23,20 @@ A reconciliation lists a required adjustment as a reconciling item, and the item
 - **The record:** `reconciliation_action_plans` is insert-only for the app's role, except closing a plan: a column-level grant on its status and who closed it, when and why. Every move is in the reconciliation's history (`set_plan`, `plan_done`) and the audit trail, and the evidence pack carries `reconciliation_action_plans.csv`.
 - **On screen:** an adjustment's plan shows on the reconciliation, with forms to set one and to mark it done. The Action plans page, under Account Reconciliations, lists the entity's plans.
 
+### Checklists and statements (17c-2)
+
+- **A profile's checklist:** up to 20 questions, each an id (distinct within the profile) and its text, up to 500 characters. A reconciliation copies its profile's checklist when it is generated (migration 0037), so a later version never changes a close in progress.
+- **Answers:** the reconciliation's preparer answers while it is open: yes, no or not applicable, with a comment, which a no needs. A later answer replaces an earlier one. Every change is in the history (`answer`) and the audit trail, and each answer records who gave it and when.
+- **Preparing** is refused until every question is answered and every no says why, and the preparer isn't offered it before then. The preparation's history keeps the answers as they were. Sending back and reopening keep the answers, for the preparer to change.
+- **Statements:** a profile set may name what the preparer, the reviewer and the approver each affirm, up to 2,000 characters each. A reconciliation copies them when it is generated.
+- **Affirming:** each sign-off that has a statement sends `affirmed`, the SHA-256 of the statement's text. It is refused without it, or with another's: the person signs off on the words they were shown. The history records the statement's hash and the profile set's version. Without statements, the sign-offs are as before. A reconciliation certified by its rule affirms nothing, since no person signs it off.
+- **On screen:** a checklist panel, with the answers for the preparer to change and for the reviewers to read; and each sign-off's statement in a dialog, whose button stays disabled until the person ticks "I affirm this statement".
+- **The sample:** operating cash asks two questions, and the sample profile set names the three statements.
+
 ## Consequences
 
 - A required adjustment has an owner and a date, and stays visible across periods until it is booked.
 - Preparing isn't blocked by an adjustment without a plan: the plan records responsibility, and the tolerance still decides whether a reconciliation can be prepared.
 - A plan marked done doesn't check that the adjustment was booked. Its note says how, and the next period's reconciliation still lists the adjustment until its journal posts.
+- A checklist answered and a statement affirmed are part of the record an auditor sees, with who did each and when.
+- Every sign-off on a profile set with statements carries the statement's hash, so a client must show the statement before it can sign off.

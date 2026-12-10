@@ -20,6 +20,7 @@
     POST .../{profile_id}/schedule/{line_id}:settle             and settles an accrual in a month up to the period
     POST .../{profile_id}/items/{item_id}/plan                  its preparer sets an adjustment's action plan (17c-1)
     POST .../{profile_id}/plans/{plan_id}:done                  its owner or the preparer marks one done
+    POST .../{profile_id}:answer                                its preparer answers its checklist (Stage 17c-2)
     POST .../{profile_id}:prepare                               its preparer prepares it
     POST .../{profile_id}:review                                its reviewer reviews it (certifying, below high risk)
     POST .../{profile_id}:approve                               its approver certifies a high-risk one
@@ -40,7 +41,7 @@ from datetime import date
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Body, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, RowMapping
 from starlette.convertors import Convertor, register_url_convertor
@@ -74,8 +75,8 @@ from close_app.routers import periods as _periods  # noqa: F401 (registers the p
 from close_app.routers.journals import readable_entities
 from close_contracts.config.envelope import PRINCIPAL
 from close_contracts.config.journal_workflow import PERIOD
-from close_contracts.config.journaling import ENTITY
-from close_contracts.config.reconciliation import MAX_MINOR, MAX_TERM_MONTHS, ItemKind
+from close_contracts.config.journaling import ENTITY, NAME
+from close_contracts.config.reconciliation import MAX_MINOR, MAX_QUESTIONS, MAX_TERM_MONTHS, Answer, ItemKind
 
 
 class ProfileConvertor(Convertor[str]):
@@ -153,6 +154,27 @@ class PlanBody(BaseModel):
 class NoteBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     note: str = Field(min_length=1, max_length=2000)
+
+
+class AnswerBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question_id: str = Field(pattern=NAME)
+    answer: Answer
+    comment: str = Field(default="", max_length=2000, description="Why, for a no; it is needed then.")
+
+
+class AnswersBody(BaseModel):
+    """Answers to a reconciliation's checklist (Stage 17c-2); a later answer replaces an earlier one."""
+
+    model_config = ConfigDict(extra="forbid")
+    answers: list[AnswerBody] = Field(min_length=1, max_length=MAX_QUESTIONS)
+
+
+class SignOffBody(BaseModel):
+    """Stage 17c-2: the SHA-256 of the statement the person affirmed, when the reconciliation has one for the step."""
+
+    model_config = ConfigDict(extra="forbid")
+    affirmed: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class SettleBody(BaseModel):
@@ -851,6 +873,36 @@ def complete_reconciliation_action_plan(
 
 
 @router.post(
+    f"{ONE}:answer",
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="answer_reconciliation_checklist",
+    responses=described(Reconciliation),
+)
+def answer_reconciliation_checklist(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    body: AnswersBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Its preparer answers questions of its checklist (Stage 17c-2): yes, no or not applicable, a comment for no."""
+    answers = [reconciliations.NewAnswer(a.question_id, a.answer, a.comment) for a in body.answers]
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload=body.model_dump(mode="json"),
+        step=lambda tx: reconciliations.answer_checklist(
+            tx, entity_id, period, profile_id, answers, p=p, request_id=request_id_var.get()
+        ),
+    )
+
+
+@router.post(
     f"{ONE}:prepare",
     openapi_extra=access(Action.CLOSE_PREPARE),
     name="prepare_reconciliation",
@@ -863,16 +915,20 @@ def prepare_reconciliation(
     entity_id: str,
     period: str,
     profile_id: str,
+    body: Annotated[SignOffBody | None, Body()] = None,
     idempotency_key: IdempotencyKey = None,  # noqa: ARG001
 ) -> Any:
+    """Its preparer prepares it: its checklist answered, the difference within the allowance, and its statement
+    affirmed if it has one (Stage 17c-2)."""
+    signed = body or SignOffBody()
     return _move(
         request,
         p,
         where=(entity_id, period, profile_id),
         action=Action.CLOSE_PREPARE,
-        payload={},
+        payload=signed.model_dump(mode="json"),
         step=lambda tx: reconciliations.prepare(
-            tx, entity_id, period, profile_id, p=p, request_id=request_id_var.get()
+            tx, entity_id, period, profile_id, p=p, request_id=request_id_var.get(), affirmed=signed.affirmed
         ),
     )
 
@@ -890,15 +946,19 @@ def review_reconciliation(
     entity_id: str,
     period: str,
     profile_id: str,
+    body: Annotated[SignOffBody | None, Body()] = None,
     idempotency_key: IdempotencyKey = None,  # noqa: ARG001
 ) -> Any:
+    signed = body or SignOffBody()
     return _move(
         request,
         p,
         where=(entity_id, period, profile_id),
         action=Action.CLOSE_REVIEW,
-        payload={},
-        step=lambda tx: reconciliations.review(tx, entity_id, period, profile_id, p=p, request_id=request_id_var.get()),
+        payload=signed.model_dump(mode="json"),
+        step=lambda tx: reconciliations.review(
+            tx, entity_id, period, profile_id, p=p, request_id=request_id_var.get(), affirmed=signed.affirmed
+        ),
     )
 
 
@@ -915,16 +975,18 @@ def approve_reconciliation(
     entity_id: str,
     period: str,
     profile_id: str,
+    body: Annotated[SignOffBody | None, Body()] = None,
     idempotency_key: IdempotencyKey = None,  # noqa: ARG001
 ) -> Any:
+    signed = body or SignOffBody()
     return _move(
         request,
         p,
         where=(entity_id, period, profile_id),
         action=Action.CLOSE_REVIEW,
-        payload={},
+        payload=signed.model_dump(mode="json"),
         step=lambda tx: reconciliations.approve(
-            tx, entity_id, period, profile_id, p=p, request_id=request_id_var.get()
+            tx, entity_id, period, profile_id, p=p, request_id=request_id_var.get(), affirmed=signed.affirmed
         ),
     )
 

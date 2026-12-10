@@ -3,7 +3,7 @@
 // because it is high risk. December is a quarter's last month, so every sample profile is due in it. Stage 17b: the
 // cash reconciliation is laid out as a bank reconciliation, and the carrier accrual's supporting balance is its
 // schedule's.
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 import { apiAs, choose, expect, expectAccessible, signIn, test, workIn } from "./kit";
 
@@ -47,6 +47,16 @@ async function carrierOpen(request: APIRequestContext): Promise<void> {
     });
     expect(reopened.status(), await reopened.text()).toBe(200);
   }
+}
+
+/** A sign-off through its statement's dialog (Stage 17c-2): the statement affirmed, then signed off. */
+async function affirmAndSignOff(page: Page, button: string, dialog: string): Promise<void> {
+  await page.getByRole("button", { name: button, exact: true }).click();
+  const shown = page.getByRole("dialog", { name: dialog });
+  await expect(shown.getByRole("button", { name: button, exact: true })).toBeDisabled();
+  await shown.getByRole("checkbox", { name: "I affirm this statement" }).check();
+  await shown.getByRole("button", { name: button, exact: true }).click();
+  await expect(shown).toBeHidden();
 }
 
 test("@smoke a period's reconciliations are counted by status and risk", async ({ page }) => {
@@ -104,18 +114,31 @@ test("a high-risk reconciliation goes from its preparer through review to approv
   await expectAccessible(page);
   await page.getByRole("table", { name: "Reconciling items" }).getByRole("button", { name: "Remove" }).last().click();
   await expect(page.getByText("Fully explained")).toBeVisible();
-  await page.getByRole("button", { name: "Mark prepared" }).click();
+  // Stage 17c-2: the checklist answered, a no with its reason, then each sign-off affirms its statement
+  await expect(page.getByRole("button", { name: "Mark prepared" })).toHaveCount(0);
+  const checklist = page.getByRole("region", { name: "Checklist" });
+  const attached = checklist.getByRole("region", { name: /^1\. Is the bank statement/ });
+  await attached.getByText("Yes", { exact: true }).click();
+  const old = checklist.getByRole("region", { name: /^2\. Has every outstanding item/ });
+  await old.getByText("No", { exact: true }).click();
+  await old.getByLabel("Comment: why not").fill("Two cheques from November are with the bank's investigations team.");
+  const save = checklist.getByRole("button", { name: "Save the answers" });
+  if (await save.isEnabled()) await save.click(); // a stack the suite ran on before may hold these answers already
+  await expect(checklist.getByText(/to answer before it is prepared/)).toHaveCount(0);
+  await expectAccessible(page);
+  await affirmAndSignOff(page, "Mark prepared", "Prepare the reconciliation");
   await expect(page.getByText("Prepared.", { exact: true })).toBeVisible();
 
   await signIn(page, "dave");
   await page.goto(`/reconciliations/US01/${PERIOD}/cash_operating`);
-  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Checklist" }).getByText(/^No: Two cheques/)).toBeVisible();
+  await affirmAndSignOff(page, "Review", "Review the reconciliation");
   await expect(page.getByText("Reviewed.", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0); // its approver is erin
 
   await signIn(page, "erin");
   await page.goto(`/reconciliations/US01/${PERIOD}/cash_operating`);
-  await page.getByRole("button", { name: "Approve" }).click();
+  await affirmAndSignOff(page, "Approve", "Approve the reconciliation");
   await expect(page.getByText("Approved: the reconciliation is certified.")).toBeVisible();
   await expect(page.locator(".tag-row").first()).toContainText("Certified");
   await expect(page.getByRole("list").filter({ hasText: "Approved" }).first()).toBeVisible();

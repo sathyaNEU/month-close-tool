@@ -324,6 +324,15 @@ export const api = {
         ...(body === undefined ? {} : { body }),
       }),
     ),
+  // Stage 17c-2: a reconciliation's checklist answered
+  answerChecklist: (entityId: string, period: string, profileId: string, answers: ChecklistAnswer[], key: string) =>
+    data(
+      request<Reconciliation>(`${RC}/${entityId}/${period}/${profileId}:answer`, {
+        method: "POST",
+        body: { answers },
+        idempotencyKey: key,
+      }),
+    ),
   // Stage 17c-1: required adjustments' action plans
   setActionPlan: (entityId: string, period: string, profileId: string, itemId: string, plan: NewActionPlan,
     key: string) =>
@@ -872,6 +881,12 @@ export interface NewReconItem {
   arose_on: string;
   expected_clear_on?: string;
   journal_id?: string;
+}
+/** Stage 17c-2: a checklist question's answer: yes, no or na (not applicable), with a comment, needed for no. */
+export interface ChecklistAnswer {
+  question_id: string;
+  answer: "yes" | "no" | "na";
+  comment: string;
 }
 /** Stage 17c-1: a required adjustment's action plan: who books it, by when, and what they will do. */
 export interface NewActionPlan {

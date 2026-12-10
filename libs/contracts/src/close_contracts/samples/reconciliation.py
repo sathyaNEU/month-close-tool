@@ -12,13 +12,15 @@ reviews them, and erin 1005 approves the high-risk ones after him. The accounts 
 - **Templates** (Stage 17b): operating cash is a bank reconciliation, its supporting balance the statement's; the
   carrier accrual (labels shipped, not yet invoiced) is an accrual reconciliation, its supporting balance the accruals
   its schedule holds open. The sample chart has no prepaid account, so no sample profile is prepaid.
+- **A checklist and statements** (Stage 17c-2): operating cash asks its preparer two questions before preparing, and
+  each sign-off affirms the set's statement for it.
 """
 
 from __future__ import annotations
 
 from typing import Final
 
-from close_contracts.config.reconciliation import ReconProfile, ReconProfiles
+from close_contracts.config.reconciliation import ChecklistQuestion, ReconProfile, ReconProfiles, Statements
 
 ALICE, DAVE, ERIN = "1001", "1004", "1005"
 US01 = ("US01",)
@@ -38,6 +40,16 @@ SAMPLE_RECON_PROFILES: Final = ReconProfiles(
             approver=ERIN,
             template="bank",
             instructions="Tie the GL to the bank statement's closing balance; list outstanding items.",
+            checklist=(
+                ChecklistQuestion(
+                    question_id="statement_attached",
+                    text="Is the bank statement for the period's last day attached to the supporting balance's note?",
+                ),
+                ChecklistQuestion(
+                    question_id="old_items_investigated",
+                    text="Has every outstanding item older than 30 days been investigated?",
+                ),
+            ),
         ),
         ReconProfile(
             profile_id="psp_clearing",
@@ -108,5 +120,11 @@ SAMPLE_RECON_PROFILES: Final = ReconProfiles(
             tolerance_minor={"USD": 10_000},
             auto_certify="within_tolerance_of_last",
         ),
+    ),
+    statements=Statements(
+        prepare="I prepared this reconciliation from complete and accurate supporting documents, and every "
+        "reconciling item on it is explained.",
+        review="I reviewed this reconciliation and its supporting documents, and I agree with its conclusions.",
+        approve="I approve this reconciliation as a fair statement of the account's balance at the period's end.",
     ),
 )

@@ -9,6 +9,16 @@
           "account": "1010",
           "approver": "1005",
           "auto_certify": null,
+          "checklist": [
+            {
+              "question_id": "statement_attached",
+              "text": "Is the bank statement for the period's last day attached to the supporting balance's note?"
+            },
+            {
+              "question_id": "old_items_investigated",
+              "text": "Has every outstanding item older than 30 days been investigated?"
+            }
+          ],
           "entities": [
             "US01"
           ],
@@ -30,6 +40,7 @@
           "account": "1110",
           "approver": "1005",
           "auto_certify": null,
+          "checklist": [],
           "entities": [
             "US01"
           ],
@@ -51,6 +62,7 @@
           "account": "2210",
           "approver": null,
           "auto_certify": null,
+          "checklist": [],
           "entities": [
             "US01"
           ],
@@ -74,6 +86,7 @@
           "account": "2010",
           "approver": null,
           "auto_certify": null,
+          "checklist": [],
           "entities": [
             "US01"
           ],
@@ -97,6 +110,7 @@
           "account": "2410",
           "approver": null,
           "auto_certify": null,
+          "checklist": [],
           "entities": [
             "US01"
           ],
@@ -120,6 +134,7 @@
           "account": "9999",
           "approver": null,
           "auto_certify": "zero_balance",
+          "checklist": [],
           "entities": [
             "US01"
           ],
@@ -141,6 +156,7 @@
           "account": "2310",
           "approver": null,
           "auto_certify": "within_tolerance_of_last",
+          "checklist": [],
           "entities": [
             "US01"
           ],
@@ -161,7 +177,12 @@
           }
         }
       ],
-      "profiles_id": "sample_reconciliations"
+      "profiles_id": "sample_reconciliations",
+      "statements": {
+        "approve": "I approve this reconciliation as a fair statement of the account's balance at the period's end.",
+        "prepare": "I prepared this reconciliation from complete and accurate supporting documents, and every reconciling item on it is explained.",
+        "review": "I reviewed this reconciliation and its supporting documents, and I agree with its conclusions."
+      }
     }
   },
   "resource": "reconciliation-profiles"

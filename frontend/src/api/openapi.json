@@ -745,6 +745,58 @@
         "title": "AllowedAccounts",
         "type": "object"
       },
+      "AnswerBody": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "enum": [
+              "yes",
+              "no",
+              "na"
+            ],
+            "title": "Answer",
+            "type": "string"
+          },
+          "comment": {
+            "default": "",
+            "description": "Why, for a no; it is needed then.",
+            "maxLength": 2000,
+            "title": "Comment",
+            "type": "string"
+          },
+          "question_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,40}$",
+            "title": "Question Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question_id",
+          "answer"
+        ],
+        "title": "AnswerBody",
+        "type": "object"
+      },
+      "AnswersBody": {
+        "additionalProperties": false,
+        "description": "Answers to a reconciliation's checklist (Stage 17c-2); a later answer replaces an earlier one.",
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/AnswerBody"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Answers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "title": "AnswersBody",
+        "type": "object"
+      },
       "Approval": {
         "additionalProperties": false,
         "properties": {
@@ -5146,6 +5198,27 @@
             ],
             "title": "Certified At"
           },
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/ReconChecklistQuestion"
+            },
+            "title": "Checklist",
+            "type": "array"
+          },
+          "checklist_answers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReconAnswer"
+            },
+            "title": "Checklist Answers",
+            "type": "object"
+          },
+          "checklist_gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checklist Gaps",
+            "type": "array"
+          },
           "currency": {
             "title": "Currency",
             "type": "string"
@@ -5346,6 +5419,20 @@
             ],
             "title": "Stale After Days"
           },
+          "statement_sha256": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Statement Sha256",
+            "type": "object"
+          },
+          "statements": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Statements",
+            "type": "object"
+          },
           "status": {
             "enum": [
               "open",
@@ -5490,6 +5577,11 @@
           "within_tolerance",
           "current",
           "allowed_actions",
+          "checklist",
+          "checklist_answers",
+          "checklist_gaps",
+          "statements",
+          "statement_sha256",
           "item_id"
         ],
         "title": "ItemAdded",
@@ -8870,6 +8962,27 @@
             ],
             "title": "Certified At"
           },
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/ReconChecklistQuestion"
+            },
+            "title": "Checklist",
+            "type": "array"
+          },
+          "checklist_answers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReconAnswer"
+            },
+            "title": "Checklist Answers",
+            "type": "object"
+          },
+          "checklist_gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checklist Gaps",
+            "type": "array"
+          },
           "currency": {
             "title": "Currency",
             "type": "string"
@@ -9070,6 +9183,20 @@
             ],
             "title": "Stale After Days"
           },
+          "statement_sha256": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Statement Sha256",
+            "type": "object"
+          },
+          "statements": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Statements",
+            "type": "object"
+          },
           "status": {
             "enum": [
               "open",
@@ -9214,6 +9341,11 @@
           "within_tolerance",
           "current",
           "allowed_actions",
+          "checklist",
+          "checklist_answers",
+          "checklist_gaps",
+          "statements",
+          "statement_sha256",
           "line_id"
         ],
         "title": "LineAdded",
@@ -12602,6 +12734,27 @@
             ],
             "title": "Certified At"
           },
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/ReconChecklistQuestion"
+            },
+            "title": "Checklist",
+            "type": "array"
+          },
+          "checklist_answers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReconAnswer"
+            },
+            "title": "Checklist Answers",
+            "type": "object"
+          },
+          "checklist_gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checklist Gaps",
+            "type": "array"
+          },
           "currency": {
             "title": "Currency",
             "type": "string"
@@ -12802,6 +12955,20 @@
             ],
             "title": "Stale After Days"
           },
+          "statement_sha256": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Statement Sha256",
+            "type": "object"
+          },
+          "statements": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Statements",
+            "type": "object"
+          },
           "status": {
             "enum": [
               "open",
@@ -12946,6 +13113,11 @@
           "within_tolerance",
           "current",
           "allowed_actions",
+          "checklist",
+          "checklist_answers",
+          "checklist_gaps",
+          "statements",
+          "statement_sha256",
           "plan_id"
         ],
         "title": "PlanSet",
@@ -13629,6 +13801,60 @@
         "title": "ReconActionPlanRow",
         "type": "object"
       },
+      "ReconAnswer": {
+        "additionalProperties": false,
+        "description": "A checklist question's answer (Stage 17c-2), and who gave it when.",
+        "properties": {
+          "answer": {
+            "enum": [
+              "yes",
+              "no",
+              "na"
+            ],
+            "title": "Answer",
+            "type": "string"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "comment": {
+            "title": "Comment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer",
+          "comment",
+          "by",
+          "at"
+        ],
+        "title": "ReconAnswer",
+        "type": "object"
+      },
+      "ReconChecklistQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "question_id": {
+            "title": "Question Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question_id",
+          "text"
+        ],
+        "title": "ReconChecklistQuestion",
+        "type": "object"
+      },
       "ReconEvent": {
         "additionalProperties": false,
         "properties": {
@@ -13651,7 +13877,8 @@
               "remove_line",
               "settle_line",
               "set_plan",
-              "plan_done"
+              "plan_done",
+              "answer"
             ],
             "title": "Action",
             "type": "string"
@@ -14535,6 +14762,27 @@
             ],
             "title": "Certified At"
           },
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/ReconChecklistQuestion"
+            },
+            "title": "Checklist",
+            "type": "array"
+          },
+          "checklist_answers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReconAnswer"
+            },
+            "title": "Checklist Answers",
+            "type": "object"
+          },
+          "checklist_gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checklist Gaps",
+            "type": "array"
+          },
           "currency": {
             "title": "Currency",
             "type": "string"
@@ -14731,6 +14979,20 @@
             ],
             "title": "Stale After Days"
           },
+          "statement_sha256": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Statement Sha256",
+            "type": "object"
+          },
+          "statements": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Statements",
+            "type": "object"
+          },
           "status": {
             "enum": [
               "open",
@@ -14874,7 +15136,12 @@
           "allowance_from",
           "within_tolerance",
           "current",
-          "allowed_actions"
+          "allowed_actions",
+          "checklist",
+          "checklist_answers",
+          "checklist_gaps",
+          "statements",
+          "statement_sha256"
         ],
         "title": "Reconciliation",
         "type": "object"
@@ -15026,6 +15293,27 @@
               }
             ],
             "title": "Certified At"
+          },
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/ReconChecklistQuestion"
+            },
+            "title": "Checklist",
+            "type": "array"
+          },
+          "checklist_answers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReconAnswer"
+            },
+            "title": "Checklist Answers",
+            "type": "object"
+          },
+          "checklist_gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checklist Gaps",
+            "type": "array"
           },
           "currency": {
             "title": "Currency",
@@ -15268,6 +15556,20 @@
             ],
             "title": "Stale After Days"
           },
+          "statement_sha256": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Statement Sha256",
+            "type": "object"
+          },
+          "statements": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Statements",
+            "type": "object"
+          },
           "status": {
             "enum": [
               "open",
@@ -15412,6 +15714,11 @@
           "within_tolerance",
           "current",
           "allowed_actions",
+          "checklist",
+          "checklist_answers",
+          "checklist_gaps",
+          "statements",
+          "statement_sha256",
           "previous",
           "period_end",
           "items",
@@ -15570,6 +15877,27 @@
               }
             ],
             "title": "Certified At"
+          },
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/ReconChecklistQuestion"
+            },
+            "title": "Checklist",
+            "type": "array"
+          },
+          "checklist_answers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReconAnswer"
+            },
+            "title": "Checklist Answers",
+            "type": "object"
+          },
+          "checklist_gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checklist Gaps",
+            "type": "array"
           },
           "currency": {
             "title": "Currency",
@@ -15786,6 +16114,20 @@
             ],
             "title": "Stale After Days"
           },
+          "statement_sha256": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Statement Sha256",
+            "type": "object"
+          },
+          "statements": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Statements",
+            "type": "object"
+          },
           "status": {
             "enum": [
               "open",
@@ -15930,6 +16272,11 @@
           "within_tolerance",
           "current",
           "allowed_actions",
+          "checklist",
+          "checklist_answers",
+          "checklist_gaps",
+          "statements",
+          "statement_sha256",
           "oldest_item_days",
           "open_plans",
           "overdue_plans"
@@ -17092,6 +17439,26 @@
           "role"
         ],
         "title": "SideView",
+        "type": "object"
+      },
+      "SignOffBody": {
+        "additionalProperties": false,
+        "description": "Stage 17c-2: the SHA-256 of the statement the person affirmed, when the reconciliation has one for the step.",
+        "properties": {
+          "affirmed": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affirmed"
+          }
+        },
+        "title": "SignOffBody",
         "type": "object"
       },
       "SmokeRunRequest": {
@@ -41915,6 +42282,92 @@
         "x-close-access": "close.prepare"
       }
     },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:answer": {
+      "post": {
+        "description": "Its preparer answers questions of its checklist (Stage 17c-2): yes, no or not applicable, a comment for no.",
+        "operationId": "answer_reconciliation_checklist_api_v1_reconciliations__entity_id___period___profile_id__answer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswersBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Answer Reconciliation Checklist Api V1 Reconciliations  Entity Id   Period   Profile Id  Answer Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer Reconciliation Checklist",
+        "x-close-access": "close.prepare"
+      }
+    },
     "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:approve": {
       "post": {
         "operationId": "approve_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__approve_post",
@@ -41963,6 +42416,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SignOffBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -41992,6 +42462,7 @@
     },
     "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:prepare": {
       "post": {
+        "description": "Its preparer prepares it: its checklist answered, the difference within the allowance, and its statement\naffirmed if it has one (Stage 17c-2).",
         "operationId": "prepare_reconciliation_api_v1_reconciliations__entity_id___period___profile_id__prepare_post",
         "parameters": [
           {
@@ -42038,6 +42509,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SignOffBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -42358,6 +42846,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SignOffBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

@@ -605,6 +605,20 @@ class ReconMatchingRead(_Described):
     oldest_open_on: str | None = None  # Stage 17a: the oldest item still unmatched, in any currency
 
 
+class ReconChecklistQuestion(_Described):
+    question_id: str
+    text: str
+
+
+class ReconAnswer(_Described):
+    """A checklist question's answer (Stage 17c-2), and who gave it when."""
+
+    answer: Literal["yes", "no", "na"]
+    comment: str
+    by: str
+    at: str
+
+
 class Reconciliation(_Described):
     """A reconciliation (Stage 8c): a frozen copy of its profile, the balances last recorded and its sign-offs.
     ``unexplained_minor`` is the GL balance less the supporting balance less the listed items, once both balances
@@ -659,6 +673,11 @@ class Reconciliation(_Described):
     allowed_actions: list[ReconAction]
     matching_support: ReconMatchingSupport | None = None  # Stage 15e-3
     matching_read: ReconMatchingRead | None = None
+    checklist: list[ReconChecklistQuestion]  # Stage 17c-2: its profile's questions, as generated
+    checklist_answers: dict[str, ReconAnswer]  # by question id
+    checklist_gaps: list[str]  # the questions not answered yet, or answered no without a comment
+    statements: dict[str, str]  # what each sign-off affirms: prepare, review, approve
+    statement_sha256: dict[str, str]  # each statement's SHA-256, which its sign-off sends as affirmed
 
 
 class ReconMatchingItem(_Described):
@@ -759,6 +778,7 @@ class ReconEvent(_Described):
         "settle_line",
         "set_plan",  # Stage 17c-1
         "plan_done",
+        "answer",  # Stage 17c-2
     ]
     actor: str  # a user id, or ``system:auto-certification``
     at: str

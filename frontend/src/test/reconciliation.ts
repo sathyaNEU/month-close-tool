@@ -58,6 +58,11 @@ export function recOf(fields: Partial<ReconciliationDetail> = {}): Reconciliatio
     ages: {},
     schedule: null,
     plans: [],
+    checklist: [],
+    checklist_answers: {},
+    checklist_gaps: [],
+    statements: {},
+    statement_sha256: {},
     history: [],
     ...fields,
   };

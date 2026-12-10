@@ -35,6 +35,10 @@ close tasks (:mod:`close_app.close.checklists`).
 - **Schedules** (Stage 17b): a prepaid or accrual reconciliation's supporting balance is its schedule's, computed again
   whenever its preparer adds, removes or settles a line, and on each refresh; it can't be typed in. Generating carries
   the previous certified reconciliation's live lines: prepaid lines not fully amortized, and accruals still open.
+- **Checklists and statements** (Stage 17c-2): a reconciliation copies its profile's checklist and its profile set's
+  statements when it is generated. Its preparer answers the checklist while it is open; preparing is refused until
+  every question is answered and every no says why, and the preparation's history keeps the answers. Each sign-off
+  that has a statement must send the SHA-256 of the statement it affirmed.
 - **History.** Every move adds a row to the insert-only ``reconciliation_events`` and an audit event.
 """
 
@@ -69,8 +73,10 @@ from close_contracts.config.reconciliation import (
     allowance,
     amortized_in,
     auto_certifies,
+    checklist_gaps,
     last_month,
     schedule_balance,
+    statement_sha256,
     unamortized,
     unexplained,
     within,
@@ -85,7 +91,7 @@ FIELDS: Final = (
     "instructions", "status", "gl_minor", "activity_minor", "gl_lines", "gl_read_at", "supporting_minor",
     "supporting_note", "supporting_run_id", "prepared_by", "prepared_at", "reviewed_by", "reviewed_at", "approved_by",
     "approved_at", "certified_at", "auto_evidence", "generated_by", "generated_at", "row_version", "matching_support",
-    "matching_read", "tolerance_bps", "stale_after_days", "template",
+    "matching_read", "tolerance_bps", "stale_after_days", "template", "checklist", "checklist_answers", "statements",
 )  # fmt: skip
 ITEM_FIELDS: Final = (
     "item_id", "kind", "description", "reference", "amount_minor", "arose_on", "expected_clear_on", "journal_id",
@@ -115,9 +121,9 @@ _GENERATED: Final = text(
 _INSERT: Final = text(
     "INSERT INTO reconciliations (entity_id, period, profile_id, profiles_id, profiles_version, name, account, risk, "
     "frequency, preparer, reviewer, approver, supporting_source, currency, tolerance_minor, auto_rule, instructions, "
-    "status, generated_by, matching_support, tolerance_bps, stale_after_days, template) VALUES (:e, :p, :r, :pid, :pv, "
-    ":name, :account, :risk, :freq, :prep, :rev, :appr, :src, :cur, :tol, :auto, :ins, 'open', :by, "
-    "CAST(:ms AS jsonb), :bps, :stale, :tpl) "
+    "status, generated_by, matching_support, tolerance_bps, stale_after_days, template, checklist, statements) VALUES "
+    "(:e, :p, :r, :pid, :pv, :name, :account, :risk, :freq, :prep, :rev, :appr, :src, :cur, :tol, :auto, :ins, 'open', "
+    ":by, CAST(:ms AS jsonb), :bps, :stale, :tpl, CAST(:checklist AS jsonb), CAST(:statements AS jsonb)) "
     "ON CONFLICT (entity_id, period, profile_id) DO NOTHING RETURNING profile_id"
 )
 _PREVIOUS: Final = text(  # the latest earlier certified reconciliation of the profile
@@ -238,6 +244,10 @@ _LATEST_MATCHING_RUN: Final = text(
     "SELECT run_id, settled_at FROM matching_runs WHERE match_set_id = :ms AND entity_id = :e AND status = 'succeeded' "
     "ORDER BY settled_at DESC, run_id DESC LIMIT 1"
 )
+_ANSWERED: Final = text(  # Stage 17c-2: the checklist's answers as they now are
+    "UPDATE reconciliations SET checklist_answers = CAST(:answers AS jsonb), row_version = row_version + 1 "
+    "WHERE entity_id = :e AND period = :p AND profile_id = :r"
+)
 _SUPPORTED: Final = text(
     "UPDATE reconciliations SET supporting_minor = :s, supporting_note = :n, row_version = row_version + 1 "
     "WHERE entity_id = :e AND period = :p AND profile_id = :r"
@@ -355,6 +365,8 @@ def as_json(
     read = row["gl_read_at"]
     allows, allowed_from = allowed(row)
     out |= {
+        "statement_sha256": {step: statement_sha256(str(t)) for step, t in (row["statements"] or {}).items()},
+        "checklist_gaps": checklist_gaps(row["checklist"] or [], row["checklist_answers"] or {}),
         "items_minor": items_minor,
         "item_count": item_count,
         "unexplained_minor": left,
@@ -382,7 +394,8 @@ def allowed_actions(p: Principal, row: RowMapping, left: int | None, at: Moment)
         out.append("refresh")
         if status == "open":
             out.append("edit")
-            if current and left is not None and within(left, allowed(row)[0]):
+            answered = not checklist_gaps(row["checklist"] or [], row["checklist_answers"] or {})
+            if current and left is not None and within(left, allowed(row)[0]) and answered:
                 out.append("prepare")
     if reviews and status == "prepared" and row["reviewer"] == me:
         out += [*(["review"] if current and row["prepared_by"] != me else []), "send_back"]
@@ -643,6 +656,8 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
                 "bps": profile.tolerance_bps,  # Stage 17a
                 "stale": profile.stale_after(),
                 "tpl": profile.template,  # Stage 17b
+                "checklist": json.dumps([q.model_dump() for q in profile.checklist]),  # Stage 17c-2
+                "statements": json.dumps(profiles.statements.named()),
                 "auto": profile.auto_certify,
                 "ins": profile.instructions,
                 "by": p.user_id,
@@ -1380,13 +1395,86 @@ def settle_line(
     return new
 
 
+# ---------------------------------------------------------------------------------------------- checklists
+
+
+@dataclass(frozen=True)
+class NewAnswer:
+    """A checklist question's answer (Stage 17c-2): yes, no or na (not applicable), with a comment, needed for no."""
+
+    question_id: str
+    answer: str
+    comment: str
+
+
+def answer_checklist(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    answers: list[NewAnswer],
+    *,
+    p: Principal,
+    request_id: str | None,
+) -> RowMapping:
+    """Its preparer answers questions of the reconciliation's checklist while it is open; a later answer replaces an
+    earlier one, and the history keeps each."""
+    row = _open_for_preparer(tx, entity_id, period, profile_id, p=p)
+    asked = {str(q["question_id"]) for q in row["checklist"] or []}
+    if not asked:
+        raise _conflict("The reconciliation has no checklist", f"{profile_id}'s profile asks no questions")
+    unknown = sorted({a.question_id for a in answers} - asked)
+    if unknown:
+        raise _invalid("The checklist doesn't ask that", f"no question {', '.join(unknown)}")
+    if len({a.question_id for a in answers}) != len(answers):
+        raise _invalid("A question is answered once at a time", "send each question's answer once")
+    silent = [a.question_id for a in answers if a.answer == "no" and not a.comment.strip()]
+    if silent:
+        raise _invalid("A no needs a comment", f"say why for {', '.join(silent)}")
+    at = tx.execute(text("SELECT clock_timestamp()")).scalar_one()
+    now = dict(row["checklist_answers"] or {})
+    for a in answers:
+        now[a.question_id] = {"answer": a.answer, "comment": a.comment.strip(), "by": p.user_id, "at": at.isoformat()}
+    tx.execute(_ANSWERED, _key(row) | {"answers": json.dumps(now)})
+    new = _reload(tx, row)
+    detail = {a.question_id: {"answer": a.answer, "comment": a.comment.strip()} for a in answers}
+    _event(tx, new, "answer", p.user_id, detail=detail)
+    _audit(tx, p.user_id, "answer", new, request_id, answered=sorted(detail))
+    return new
+
+
+def _affirmed(row: RowMapping, step: str, affirmed: str | None) -> dict[str, Any]:
+    """Check the sign-off affirmed the reconciliation's statement for ``step``, if it has one (Stage 17c-2); what the
+    history records of it."""
+    statement = (row["statements"] or {}).get(step)
+    if statement is None:
+        return {}
+    want = statement_sha256(str(statement))
+    if affirmed is None:
+        why = f"the {step} statement is affirmed by sending its SHA-256 as affirmed"
+        raise _invalid("Affirm the statement first", why)
+    if affirmed != want:
+        raise _invalid("The statement affirmed isn't the reconciliation's", "read it again, and affirm it")
+    return {"statement_sha256": want, "profiles_version": row["profiles_version"]}
+
+
 # ---------------------------------------------------------------------------------------------- certification
 
 
 def prepare(
-    tx: Connection, entity_id: str, period: str, profile_id: str, *, p: Principal, request_id: str | None
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    *,
+    p: Principal,
+    request_id: str | None,
+    affirmed: str | None = None,
 ) -> RowMapping:
     row = _open_for_preparer(tx, entity_id, period, profile_id, p=p, verb="prepare")
+    gaps = checklist_gaps(row["checklist"] or [], row["checklist_answers"] or {})
+    if gaps:  # Stage 17c-2
+        raise _conflict("The checklist isn't answered", f"answer {', '.join(gaps)}, and say why for every no")
     if row["gl_read_at"] is None:
         raise _conflict("Refresh the GL balance first")
     if row["supporting_minor"] is None and row["supporting_source"] != "entered":
@@ -1403,6 +1491,7 @@ def prepare(
         of = "" if allowed_from == "amount" else f" ({row['tolerance_bps'] / 100:g}% of the GL balance)"
         why = f"{for_people(left, currency)} is unexplained; the tolerance is {for_people(allows, currency)}{of}"
         raise _conflict("The difference isn't explained", why)
+    stated = _affirmed(row, "prepare", affirmed)
     tx.execute(_PREPARED, _key(row) | {"by": p.user_id})
     new = _reload(tx, row)
     detail = {
@@ -1410,6 +1499,8 @@ def prepare(
         "supporting_minor": row["supporting_minor"],
         "items_minor": total,
         "unexplained_minor": left,
+        **({"checklist_answers": row["checklist_answers"]} if row["checklist"] else {}),
+        **stated,
     }
     _event(tx, new, "prepare", p.user_id, detail=detail)
     _audit(tx, p.user_id, "prepare", new, request_id, unexplained_minor=left)
@@ -1417,7 +1508,14 @@ def prepare(
 
 
 def review(
-    tx: Connection, entity_id: str, period: str, profile_id: str, *, p: Principal, request_id: str | None
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    *,
+    p: Principal,
+    request_id: str | None,
+    affirmed: str | None = None,
 ) -> RowMapping:
     """Its reviewer signs it off: certified, or for high risk ready for its approver."""
     _turn(tx, entity_id, period)
@@ -1428,15 +1526,23 @@ def review(
     if row["prepared_by"] == p.user_id:
         raise _conflict("A reviewer can't review their own preparation", f"{p.user_id} prepared {profile_id}")
     _current(tx, row)
+    stated = _affirmed(row, "review", affirmed)
     tx.execute(_REVIEWED if row["risk"] == "high" else _REVIEWED_CERTIFIED, _key(row) | {"by": p.user_id})
     new = _reload(tx, row)
-    _event(tx, new, "review", p.user_id)
+    _event(tx, new, "review", p.user_id, detail=stated or None)
     _audit(tx, p.user_id, "review", new, request_id)
     return new
 
 
 def approve(
-    tx: Connection, entity_id: str, period: str, profile_id: str, *, p: Principal, request_id: str | None
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    *,
+    p: Principal,
+    request_id: str | None,
+    affirmed: str | None = None,
 ) -> RowMapping:
     """Its approver certifies a high-risk reconciliation its reviewer has reviewed."""
     _turn(tx, entity_id, period)
@@ -1449,9 +1555,10 @@ def approve(
     if p.user_id in (row["prepared_by"], row["reviewed_by"]):
         raise _conflict("An approver can't approve their own preparation or review")
     _current(tx, row)
+    stated = _affirmed(row, "approve", affirmed)
     tx.execute(_APPROVED, _key(row) | {"by": p.user_id})
     new = _reload(tx, row)
-    _event(tx, new, "approve", p.user_id)
+    _event(tx, new, "approve", p.user_id, detail=stated or None)
     _audit(tx, p.user_id, "approve", new, request_id)
     return new
 

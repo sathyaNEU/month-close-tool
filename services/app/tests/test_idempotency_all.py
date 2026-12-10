@@ -27,8 +27,10 @@ from close_app.close import supporting
 from close_app.context import AppContext
 from close_app.groups import Identity, Memberships
 from close_app.journals import tasks as journal_tasks
+from close_contracts.config.reconciliation import statement_sha256
 from close_contracts.default_sources import BY_ID as SOURCES
 from close_contracts.queryable import MATCH_GROUPS, MATCH_ITEMS
+from close_contracts.samples.reconciliation import SAMPLE_RECON_PROFILES
 from close_contracts.templates import BY_ID as TEMPLATES
 from close_platform.compute.base import JobStatus
 from close_platform.compute.fake import FakeComputeBackend
@@ -420,14 +422,7 @@ def _reconciliations(r: Replayer, client: TestClient, ctx: AppContext, fake: Fak
     journal_id = client.get("/api/v1/journals?entity_id=US01&limit=1", headers=reader).json()["items"][0]["journal_id"]
     r.post(items + "/{item_id}:link", f"{at}:link", "1001", {"journal_id": journal_id})
     r.post(items + "/{item_id}:remove", f"{at}:remove", "1001")
-    move("seller_payables", "prepare", "1001")
-    assert move("seller_payables", "review", "1004")["status"] == "certified"  # medium risk
-    move("seller_payables", "reopen", ADMIN, {"reason": "a late payout"})
-    move("seller_payables", "prepare", "1001")
-    move("seller_payables", "send-back", "1004", {"reason": "attach the payout report"})
-    move("cash_operating", "prepare", "1001")
-    assert move("cash_operating", "review", "1004")["status"] == "reviewed"  # high risk: its approver certifies
-    assert move("cash_operating", "approve", "1005")["status"] == "certified"
+    _sign_offs(move)
     move("psp_clearing", "reassign", ADMIN, {"approver": APPROVER})
     _schedule(r)
     _handoffs(r)
@@ -452,6 +447,25 @@ def _journal_rule(r: Replayer) -> None:
     _versions_and_rejection(r, "journal-rules", config_id, body, 2)
     retire = {"effective_to": "2027-01-01"}
     r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active["etag"])
+
+
+def _sign_offs(move: Callable[..., Any]) -> None:
+    """October's sign-offs: seller payables prepared, reviewed, reopened and sent back; operating cash's checklist
+    answered (Stage 17c-2), then prepared, reviewed and approved. Each affirms the sample's statement for its step by
+    its SHA-256."""
+    statements = SAMPLE_RECON_PROFILES.statements.named()
+    affirm = {step: {"affirmed": statement_sha256(text)} for step, text in statements.items()}
+    move("seller_payables", "prepare", "1001", affirm["prepare"])
+    assert move("seller_payables", "review", "1004", affirm["review"])["status"] == "certified"  # medium risk
+    move("seller_payables", "reopen", ADMIN, {"reason": "a late payout"})
+    move("seller_payables", "prepare", "1001", affirm["prepare"])
+    move("seller_payables", "send-back", "1004", {"reason": "attach the payout report"})
+    answers = [{"question_id": q.question_id, "answer": "yes"} for q in SAMPLE_RECON_PROFILES.profiles[0].checklist]
+    move("cash_operating", "answer", "1001", {"answers": answers})
+    move("cash_operating", "prepare", "1001", affirm["prepare"])
+    reviewed = move("cash_operating", "review", "1004", affirm["review"])
+    assert reviewed["status"] == "reviewed"  # high risk: its approver certifies
+    assert move("cash_operating", "approve", "1005", affirm["approve"])["status"] == "certified"
 
 
 def _schedule(r: Replayer) -> None:
