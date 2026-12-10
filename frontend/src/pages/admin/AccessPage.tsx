@@ -1,42 +1,31 @@
-// Roles and assignments (Stage 9c): who holds which role where, granting a role to a colleague found by name, and
-// revoking one. Access administration is global, and nobody grants themselves a role (the server's rules).
-// Stage 12a: found on the server by a part of a person's id or name, a role or a scope, a page at a time.
+// Roles and assignments (Stage 9c; Closewise's design since Stage 14): who holds which role where, granting a role to a
+// colleague found by name, and revoking one. Access administration is global, and nobody grants themselves a role (the
+// server's rules). Stage 12a: found on the server by a part of a person's id or name, a role or a scope, a page at a
+// time.
 
-import {
-  Button,
-  ComboBox,
-  Modal,
-  Select,
-  SelectItem,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableHeader,
-  TableRow,
-  TableToolbar,
-  TableToolbarContent,
-  TableToolbarSearch,
-} from "@carbon/react";
-import { Add } from "@carbon/icons-react";
+import { Add, Search } from "@carbon/icons-react";
+import { Button, Group, Modal, Paper, Stack, Text, TextInput, VisuallyHidden } from "@mantine/core";
 import { useState } from "react";
 
-import { useAccessChanges, useAssignments, useRoles } from "../../api/queries";
+import { useAccessChanges, useAssignments } from "../../api/queries";
 import type { Assignment, Person } from "../../api/types";
 import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
 import { PeoplePicker } from "../../components/PeoplePicker";
 import { Pager, useDebounced, usePager } from "../../components/Pager";
-import { GroupGrants } from "./GroupGrants";
-import { DirectoryNotice, LeaverTag } from "./Leavers";
 import { formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
+import { ConfirmDialog, Empty, RecordTable, type Crumb } from "../../ui/page";
+import { RoleField, SCOPE, ScopeField } from "./fields";
+import { GroupGrants } from "./GroupGrants";
+import { DirectoryNotice, LeaverTag } from "./Leavers";
+
+const CRUMBS: Crumb[] = [{ label: t("nav.admin") }, { label: t("access.title") }];
 
 export function AccessPage() {
   const workspace = useWorkspace();
   if (!workspace.can("access.read", "GLOBAL")) {
-    return <PageHeader title={t("access.title")} subtitle={t("access.notAllowed")} />;
+    return <PageHeader title={t("access.title")} subtitle={t("access.notAllowed")} crumbs={CRUMBS} />;
   }
   return <Access mayGrant={workspace.can("access.grant", "GLOBAL")} />;
 }
@@ -55,10 +44,11 @@ function Access({ mayGrant }: { mayGrant: boolean }) {
       <PageHeader
         title={t("access.title")}
         subtitle={t("access.intro")}
+        crumbs={CRUMBS}
         actions={
           mayGrant && (
             <Button
-              renderIcon={Add}
+              leftSection={<Add size={16} />}
               onClick={() => {
                 setGranting(true);
               }}
@@ -68,78 +58,83 @@ function Access({ mayGrant }: { mayGrant: boolean }) {
           )
         }
       />
-      {revoke.isError && <ProblemNotice error={revoke.error} />}
-      <DirectoryNotice />
-      <TableContainer aria-busy={assignments.isFetching}>
-        <TableToolbar aria-label={t("access.title")}>
-          <TableToolbarContent>
-            <TableToolbarSearch
-              persistent
-              labelText={t("access.filter")}
+      <Stack gap="lg">
+        {revoke.isError && <ProblemNotice error={revoke.error} />}
+        <DirectoryNotice />
+        <Paper withBorder radius="md" p="md" shadow="xs" aria-busy={assignments.isFetching}>
+          <Stack gap="sm">
+            <TextInput
+              id="access-filter"
+              aria-label={t("access.filter")}
               placeholder={t("access.filter")}
-              onChange={(e) => {
-                setFilter(typeof e === "string" ? e : e.target.value);
+              leftSection={<Search size={16} />}
+              maw={420}
+              value={filter}
+              onChange={(event) => {
+                setFilter(event.currentTarget.value);
               }}
             />
-          </TableToolbarContent>
-        </TableToolbar>
-        {assignments.isPending ? (
-          <Loading />
-        ) : assignments.isError ? (
-          <ProblemNotice error={assignments.error} onRetry={() => void assignments.refetch()} />
-        ) : (
-          <div className="table-scroll" role="region" aria-label={t("access.title")} tabIndex={0}>
-            <Table size="md" aria-label={t("access.title")}>
-              <TableHead>
-                <TableRow>
-                  <TableHeader>{t("access.col.person")}</TableHeader>
-                  <TableHeader>{t("access.col.role")}</TableHeader>
-                  <TableHeader>{t("access.col.scope")}</TableHeader>
-                  <TableHeader>{t("access.col.grantedBy")}</TableHeader>
-                  <TableHeader>{t("access.col.granted")}</TableHeader>
-                  {mayGrant && <TableHeader>{""}</TableHeader>}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {shown.map((a) => (
-                  <TableRow key={a.assignment_id}>
-                    <TableCell>
-                      <PersonName id={a.user_id} /> <span className="muted">({a.user_id})</span> <LeaverTag item={a} />
-                    </TableCell>
-                    <TableCell>
-                      <code className="column-name">{a.role}</code>
-                    </TableCell>
-                    <TableCell>{a.scope}</TableCell>
-                    <TableCell>
-                      <PersonName id={a.granted_by} />
-                    </TableCell>
-                    <TableCell className="cell-date">{formatDateTime(a.granted_at)}</TableCell>
-                    {mayGrant && (
-                      <TableCell>
-                        <Button
-                          kind="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setRevoking(a);
-                          }}
-                        >
-                          {t("access.revoke")}
-                          <span className="cds--visually-hidden">
-                            {" "}
-                            {a.role} {a.scope} {a.user_id}
-                          </span>
-                        </Button>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </TableContainer>
-      <Pager pager={pager} nextCursor={assignments.data?.next_cursor} busy={assignments.isPlaceholderData} />
-      <GroupGrants mayGrant={mayGrant} />
+            {assignments.isPending ? (
+              <Loading />
+            ) : assignments.isError ? (
+              <ProblemNotice error={assignments.error} onRetry={() => void assignments.refetch()} />
+            ) : shown.length === 0 ? (
+              <Empty>{t("access.empty")}</Empty>
+            ) : (
+              <RecordTable
+                label={t("access.title")}
+                rows={shown}
+                rowKey={(a) => a.assignment_id}
+                columns={[
+                  {
+                    key: "person",
+                    header: t("access.col.person"),
+                    cell: (a) => (
+                      <>
+                        <PersonName id={a.user_id} />{" "}
+                        <Text span size="sm" c="dimmed">
+                          ({a.user_id})
+                        </Text>
+                        <LeaverTag item={a} />
+                      </>
+                    ),
+                  },
+                  { key: "role", header: t("access.col.role"), cell: (a) => <code className="column-name">{a.role}</code> },
+                  { key: "scope", header: t("access.col.scope"), cell: (a) => a.scope },
+                  { key: "by", header: t("access.col.grantedBy"), cell: (a) => <PersonName id={a.granted_by} /> },
+                  { key: "at", header: t("access.col.granted"), cell: (a) => formatDateTime(a.granted_at) },
+                  ...(mayGrant
+                    ? [
+                        {
+                          key: "revoke",
+                          header: "",
+                          cell: (a: Assignment) => (
+                            <Button
+                              variant="subtle"
+                              color="red"
+                              size="compact-sm"
+                              onClick={() => {
+                                setRevoking(a);
+                              }}
+                            >
+                              {t("access.revoke")}
+                              <VisuallyHidden>
+                                {" "}
+                                {a.role} {a.scope} {a.user_id}
+                              </VisuallyHidden>
+                            </Button>
+                          ),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            )}
+          </Stack>
+        </Paper>
+        <Pager pager={pager} nextCursor={assignments.data?.next_cursor} busy={assignments.isPlaceholderData} />
+        <GroupGrants mayGrant={mayGrant} />
+      </Stack>
       {granting && (
         <Grant
           onClose={() => {
@@ -147,85 +142,59 @@ function Access({ mayGrant }: { mayGrant: boolean }) {
           }}
         />
       )}
-      <Modal
-        open={revoking !== null}
-        danger
-        modalHeading={t("access.revoke.title")}
-        primaryButtonText={t("access.revoke")}
-        secondaryButtonText={t("journal.confirm.back")}
-        onRequestClose={() => {
+      <ConfirmDialog
+        opened={revoking !== null}
+        title={t("access.revoke.title")}
+        confirmLabel={t("access.revoke")}
+        onClose={() => {
           setRevoking(null);
         }}
-        onRequestSubmit={() => {
+        onConfirm={() => {
           if (revoking !== null) revoke.mutate(revoking.assignment_id);
           setRevoking(null);
         }}
       >
-        {revoking !== null && (
-          <p>{t("access.revoke.detail", { role: revoking.role, scope: revoking.scope, user: revoking.user_id })}</p>
-        )}
-      </Modal>
+        {revoking !== null && t("access.revoke.detail", { role: revoking.role, scope: revoking.scope, user: revoking.user_id })}
+      </ConfirmDialog>
     </>
   );
 }
 
 function Grant({ onClose }: { onClose: () => void }) {
   const workspace = useWorkspace();
-  const roles = useRoles();
   const { grant } = useAccessChanges();
   const [person, setPerson] = useState<Person | null>(null);
   const [role, setRole] = useState("");
   const [scope, setScope] = useState<string>("");
-  const scopes = ["GLOBAL", ...workspace.entities];
-  const ready = person !== null && role !== "" && /^(GLOBAL|[A-Z0-9]{2,16})$/.test(scope);
+  const ready = person !== null && role !== "" && SCOPE.test(scope);
   return (
-    <Modal
-      open
-      modalHeading={t("access.grant.title")}
-      primaryButtonText={t("access.grant")}
-      secondaryButtonText={t("journal.confirm.back")}
-      primaryButtonDisabled={!ready || grant.isPending}
-      onRequestClose={onClose}
-      onRequestSubmit={() => {
-        if (person === null) return;
-        grant.mutate({ user_id: person.user_id, role, scope }, { onSuccess: onClose });
-      }}
-    >
-      <div className="modal-form">
+    <Modal opened onClose={onClose} title={t("access.grant.title")} closeButtonProps={{ "aria-label": t("app.close") }} size="lg">
+      <Stack gap="md">
         <PeoplePicker
           id="grant-person"
           label={t("access.grant.person")}
           exclude={[workspace.me.user_id]}
           onChange={setPerson}
         />
-        <Select
-          id="grant-role"
-          labelText={t("access.grant.role")}
-          value={role}
-          onChange={(e) => {
-            setRole(e.target.value);
-          }}
-        >
-          <SelectItem value="" text={t("access.grant.pickRole")} />
-          {(roles.data?.items ?? []).map((r) => (
-            <SelectItem key={r.role} value={r.role} text={r.role} />
-          ))}
-        </Select>
-        <ComboBox<string>
-          id="grant-scope"
-          titleText={t("access.grant.scope")}
-          helperText={t("access.grant.scopeHelp")}
-          items={scopes}
-          allowCustomValue
-          onChange={({ selectedItem, inputValue }) => {
-            setScope((selectedItem ?? inputValue ?? "").trim().toUpperCase());
-          }}
-          onInputChange={(text) => {
-            setScope(text.trim().toUpperCase());
-          }}
-        />
-        {grant.isError && <ProblemNotice error={grant.error} lowContrast />}
-      </div>
+        <RoleField id="grant-role" value={role} onChange={setRole} />
+        <ScopeField id="grant-scope" value={scope} onChange={setScope} />
+        {grant.isError && <ProblemNotice error={grant.error} />}
+        <Group justify="flex-end" gap="sm">
+          <Button variant="default" onClick={onClose}>
+            {t("journal.confirm.back")}
+          </Button>
+          <Button
+            disabled={!ready}
+            loading={grant.isPending}
+            onClick={() => {
+              if (person === null) return;
+              grant.mutate({ user_id: person.user_id, role, scope }, { onSuccess: onClose });
+            }}
+          >
+            {t("access.grant")}
+          </Button>
+        </Group>
+      </Stack>
     </Modal>
   );
 }

@@ -48,3 +48,13 @@ Status: proposed with Stage 14a. Date: 2026-12-10. Implements 14a of [stage-14-p
   - a grid has the role grid, not table;
   - the accessibility check covers only an open Mantine dialog, as it did Carbon's.
 - jsdom has no `matchMedia` or `ResizeObserver`, which Mantine reads. The unit tests' setup stubs them.
+
+## Extended with Stage 14c
+
+- **Carbon is gone:** its components, its styles and IBM Plex with them, and Sass. The UI's own few classes are a plain stylesheet. Carbon's icons stay (approved) until an icon set is chosen. The CSS the UI loads fell from 149 to 40 KB gzipped.
+- **The content security policy keeps refusing inline styles, with one exception: the theme's.**
+  - Mantine writes its colour variables and its responsive props (a grid's columns, what shows from which width) into `<style>` elements as the page runs. AG Grid writes its theme the same way. The policy (ADR-0022: `style-src 'self'`) refused them all.
+  - The app now gives each page a nonce of its own (`ui.page`): a random value in the page's `csp-nonce` meta tag, and in its policy, `style-src 'self' 'nonce-…'`. Mantine (`getStyleNonce`) and AG Grid (`styleNonce`) put it on their `<style>` elements.
+  - Any other inline style, and every inline script, is still refused. The page is never stored (`Cache-Control: no-store`), since a stored page would carry a nonce its next policy doesn't allow.
+  - Styles React sets on an element go through the DOM, which the policy doesn't govern, as before.
+- **The threat model's T05** names the nonce among its controls, with the app's test of it.

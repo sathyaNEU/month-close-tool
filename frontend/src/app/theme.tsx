@@ -1,12 +1,12 @@
 // The theme (Stage 14): Closewise's, light or dark or the system's choice, kept as a UI preference. Mantine draws the
-// product; until every page has moved to it (14c), Carbon's theme still wraps the pages that use Carbon's components.
+// product (Carbon, which drew it until Stage 14, is gone since 14c).
 
-import { Theme } from "@carbon/react";
 import { MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 import { cssVariables, theme } from "./brand";
+import { styleNonce } from "./nonce";
 import { preferences, type ThemeChoice } from "./preferences";
 
 const Context = createContext<[ThemeChoice, (choice: ThemeChoice) => void]>(["system", () => undefined]);
@@ -18,6 +18,7 @@ function systemDark(): boolean {
 }
 
 export function AppTheme({ children }: { children: ReactNode }) {
+  const nonce = styleNonce;
   const [choice, setChoice] = useState<ThemeChoice>(preferences.theme());
   const [dark, setDark] = useState(systemDark());
   useEffect(() => {
@@ -32,21 +33,20 @@ export function AppTheme({ children }: { children: ReactNode }) {
     };
   }, []);
   const scheme = choice === "dark" || (choice === "system" && dark) ? "dark" : "light";
-  const carbon = scheme === "dark" ? "g100" : "white"; // Carbon's theme, for the pages still on it (until 14c)
-  useEffect(() => {
-    document.documentElement.dataset.theme = carbon;
-  }, [carbon]);
   const choose = (next: ThemeChoice) => {
     preferences.setTheme(next);
     setChoice(next);
   };
   return (
     <Context.Provider value={[choice, choose]}>
-      <MantineProvider theme={theme} cssVariablesResolver={cssVariables} forceColorScheme={scheme}>
+      <MantineProvider
+        theme={theme}
+        cssVariablesResolver={cssVariables}
+        forceColorScheme={scheme}
+        {...(nonce === undefined ? {} : { getStyleNonce: () => nonce })}
+      >
         <Notifications position="top-right" />
-        <Theme theme={carbon} className="app-theme">
-          {children}
-        </Theme>
+        {children}
       </MantineProvider>
     </Context.Provider>
   );

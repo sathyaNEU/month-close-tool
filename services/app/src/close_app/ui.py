@@ -17,6 +17,7 @@ checkout), ``/`` says how to build one, and the API is unaffected.
 
 from __future__ import annotations
 
+import secrets
 from importlib import resources
 from pathlib import Path
 from typing import Final
@@ -30,6 +31,16 @@ CSP: Final = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
     "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
+# Stage 14: the UI's components (Mantine, AG Grid) put their theme's CSS in <style> elements as the page runs. Each
+# page gets a nonce of its own, which only those elements carry: the policy still refuses any other inline style.
+NONCE_MARK: Final = "__CSP_NONCE__"
+
+
+def csp(nonce: str | None = None) -> str:
+    """The content security policy, allowing the <style> elements that carry ``nonce`` when there is one."""
+    return CSP if nonce is None else CSP.replace("style-src 'self'", f"style-src 'self' 'nonce-{nonce}'", 1)
+
+
 HEADERS: Final = {
     "Content-Security-Policy": CSP,
     "X-Content-Type-Options": "nosniff",
@@ -75,12 +86,20 @@ def serve(request: Request, root: Path | None, path: str) -> Response:
     if root is None or not (root / "index.html").is_file():
         return HTMLResponse(NOT_BUILT, status_code=503, headers=HEADERS | {"Cache-Control": "no-store"})
     file = _file(root, path)
-    if file is not None:
+    if file is not None and file.name != "index.html":
         cache = IMMUTABLE if path.startswith("assets/") else REVALIDATE
         return FileResponse(file, headers=HEADERS | {"Cache-Control": cache})
-    if path.startswith("assets/") or "." in path.rsplit("/", 1)[-1]:
+    if file is None and (path.startswith("assets/") or "." in path.rsplit("/", 1)[-1]):
         return problem_response(request, 404, "Not Found")  # a missing file, not a page of the UI
-    return FileResponse(root / "index.html", headers=HEADERS | {"Cache-Control": REVALIDATE})
+    return page(root / "index.html")
+
+
+def page(index: Path) -> HTMLResponse:
+    """The UI's page with a nonce of its own, in the page and in its policy. Never stored: a stored page would carry a
+    nonce its next policy doesn't allow."""
+    nonce = secrets.token_urlsafe(18)
+    html = index.read_text(encoding="utf-8").replace(NONCE_MARK, nonce)
+    return HTMLResponse(html, headers=HEADERS | {"Content-Security-Policy": csp(nonce), "Cache-Control": "no-store"})
 
 
 def _file(root: Path, path: str) -> Path | None:

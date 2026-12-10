@@ -594,6 +594,7 @@ export const en = {
   "access.intro":
     "Who holds which role, and where: for every entity (GLOBAL) or one. Nobody grants themselves a role, and every grant and revocation is in the audit log.",
   "access.notAllowed": "You can't see access. That needs the platform administrator's, the controller's or the auditor's role for every entity.",
+  "access.empty": "No grant matches.",
   "access.filter": "Filter by person, role or scope",
   "home.access": "Your access",
   "home.access.none": "You hold no role yet. An administrator grants roles, to you or to a group you are in.",

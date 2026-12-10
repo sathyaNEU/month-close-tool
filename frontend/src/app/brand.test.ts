@@ -51,6 +51,7 @@ describe("the theme's contrast", () => {
     expect(contrast(lightError, CANVAS.light)).toBeGreaterThanOrEqual(4.5);
     const darkError = variables.dark["--mantine-color-error"] ?? "";
     expect(contrast(darkError, full.colors.dark[7])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(darkError, full.colors.dark[6])).toBeGreaterThanOrEqual(4.5); // an invalid input's text
     expect(contrast(darkError, CANVAS.dark)).toBeGreaterThanOrEqual(4.5);
   });
 

@@ -1,37 +1,20 @@
-// Roles granted to groups (Stage 13a, ADR-0028): a group as the workspace names it holds a role in a scope, and its
-// members hold it while the app knows them as members (it reads a person's groups when they sign in). Nobody grants a
-// role to their own group (the server's rule).
+// Roles granted to groups (Stage 13a, ADR-0028; Mantine since Stage 14): a group as the workspace names it holds a
+// role in a scope, and its members hold it while the app knows them as members (it reads a person's groups when they
+// sign in). Nobody grants a role to their own group (the server's rule).
 
-import {
-  Button,
-  ComboBox,
-  Modal,
-  Select,
-  SelectItem,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableHeader,
-  TableRow,
-  TableToolbar,
-  TableToolbarContent,
-  TableToolbarSearch,
-  TextInput,
-} from "@carbon/react";
-import { Add } from "@carbon/icons-react";
+import { Add, Search } from "@carbon/icons-react";
+import { Button, Group, Modal, Stack, Text, TextInput, VisuallyHidden } from "@mantine/core";
 import { useState } from "react";
 
-import { useGroupAssignments, useGroupChanges, useRoles } from "../../api/queries";
+import { useGroupAssignments, useGroupChanges } from "../../api/queries";
 import type { GroupAssignment } from "../../api/types";
 import { useWorkspace } from "../../app/workspace";
 import { Loading, PersonName, ProblemNotice } from "../../components/common";
 import { Pager, useDebounced, usePager } from "../../components/Pager";
 import { formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
-
-const SCOPE = /^(GLOBAL|[A-Z0-9]{2,16})$/;
+import { ConfirmDialog, Empty, Panel, RecordTable } from "../../ui/page";
+import { RoleField, SCOPE, ScopeField } from "./fields";
 
 export function GroupGrants({ mayGrant }: { mayGrant: boolean }) {
   const { me } = useWorkspace();
@@ -44,16 +27,14 @@ export function GroupGrants({ mayGrant }: { mayGrant: boolean }) {
   const [revoking, setRevoking] = useState<GroupAssignment | null>(null);
   const shown = grants.data?.items ?? [];
   return (
-    <section className="journal-section" aria-labelledby="group-grants">
-      <div className="pii-section__header">
-        <h2 id="group-grants" className="section-title">
-          {t("groups.title")}
-        </h2>
-        {mayGrant && (
+    <Panel
+      title={t("groups.title")}
+      action={
+        mayGrant && (
           <Button
-            kind="tertiary"
-            size="sm"
-            renderIcon={Add}
+            variant="light"
+            size="xs"
+            leftSection={<Add size={14} />}
             disabled={!me.groups_known}
             onClick={() => {
               setGranting(true);
@@ -61,83 +42,77 @@ export function GroupGrants({ mayGrant }: { mayGrant: boolean }) {
           >
             {t("groups.grant")}
           </Button>
+        )
+      }
+    >
+      <Stack gap="sm" aria-busy={grants.isFetching}>
+        <Text size="sm" c="dimmed">
+          {t("groups.intro")}
+        </Text>
+        {mayGrant && !me.groups_known && (
+          <Text size="sm" c="dimmed">
+            {t("groups.unknownYours")}
+          </Text>
         )}
-      </div>
-      <p className="muted">{t("groups.intro")}</p>
-      {mayGrant && !me.groups_known && <p className="muted">{t("groups.unknownYours")}</p>}
-      {revoke.isError && <ProblemNotice error={revoke.error} />}
-      <TableContainer aria-busy={grants.isFetching}>
-        <TableToolbar aria-label={t("groups.title")}>
-          <TableToolbarContent>
-            <TableToolbarSearch
-              persistent
-              id="group-filter"
-              labelText={t("groups.filter")}
-              placeholder={t("groups.filter")}
-              onChange={(e) => {
-                setFilter(typeof e === "string" ? e : e.target.value);
-              }}
-            />
-          </TableToolbarContent>
-        </TableToolbar>
+        {revoke.isError && <ProblemNotice error={revoke.error} />}
+        <TextInput
+          id="group-filter"
+          aria-label={t("groups.filter")}
+          placeholder={t("groups.filter")}
+          leftSection={<Search size={16} />}
+          maw={420}
+          value={filter}
+          onChange={(event) => {
+            setFilter(event.currentTarget.value);
+          }}
+        />
         {grants.isPending ? (
           <Loading />
         ) : grants.isError ? (
           <ProblemNotice error={grants.error} onRetry={() => void grants.refetch()} />
         ) : shown.length === 0 ? (
-          <p className="empty-state">{t("groups.empty")}</p>
+          <Empty>{t("groups.empty")}</Empty>
         ) : (
-          <div className="table-scroll" role="region" aria-label={t("groups.title")} tabIndex={0}>
-            <Table size="md" aria-label={t("groups.title")}>
-              <TableHead>
-                <TableRow>
-                  <TableHeader>{t("groups.col.group")}</TableHeader>
-                  <TableHeader>{t("access.col.role")}</TableHeader>
-                  <TableHeader>{t("access.col.scope")}</TableHeader>
-                  <TableHeader className="cell-number">{t("groups.col.members")}</TableHeader>
-                  <TableHeader>{t("access.col.grantedBy")}</TableHeader>
-                  <TableHeader>{t("access.col.granted")}</TableHeader>
-                  {mayGrant && <TableHeader>{""}</TableHeader>}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {shown.map((g) => (
-                  <TableRow key={g.assignment_id}>
-                    <TableCell>{g.group}</TableCell>
-                    <TableCell>
-                      <code className="column-name">{g.role}</code>
-                    </TableCell>
-                    <TableCell>{g.scope}</TableCell>
-                    <TableCell className="cell-number">{g.members_known}</TableCell>
-                    <TableCell>
-                      <PersonName id={g.granted_by} />
-                    </TableCell>
-                    <TableCell className="cell-date">{formatDateTime(g.granted_at)}</TableCell>
-                    {mayGrant && (
-                      <TableCell>
+          <RecordTable
+            label={t("groups.title")}
+            rows={shown}
+            rowKey={(g) => g.assignment_id}
+            columns={[
+              { key: "group", header: t("groups.col.group"), cell: (g) => g.group },
+              { key: "role", header: t("access.col.role"), cell: (g) => <code className="column-name">{g.role}</code> },
+              { key: "scope", header: t("access.col.scope"), cell: (g) => g.scope },
+              { key: "members", header: t("groups.col.members"), numeric: true, cell: (g) => g.members_known },
+              { key: "by", header: t("access.col.grantedBy"), cell: (g) => <PersonName id={g.granted_by} /> },
+              { key: "at", header: t("access.col.granted"), cell: (g) => formatDateTime(g.granted_at) },
+              ...(mayGrant
+                ? [
+                    {
+                      key: "revoke",
+                      header: "",
+                      cell: (g: GroupAssignment) => (
                         <Button
-                          kind="ghost"
-                          size="sm"
+                          variant="subtle"
+                          color="red"
+                          size="compact-sm"
                           onClick={() => {
                             setRevoking(g);
                           }}
                         >
                           {t("access.revoke")}
-                          <span className="cds--visually-hidden">
+                          <VisuallyHidden>
                             {" "}
                             {g.role} {g.scope} {g.group}
-                          </span>
+                          </VisuallyHidden>
                         </Button>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
         )}
-      </TableContainer>
-      <Pager pager={pager} nextCursor={grants.data?.next_cursor} busy={grants.isPlaceholderData} />
+        <Pager pager={pager} nextCursor={grants.data?.next_cursor} busy={grants.isPlaceholderData} />
+      </Stack>
       {granting && (
         <GroupGrant
           onClose={() => {
@@ -145,89 +120,63 @@ export function GroupGrants({ mayGrant }: { mayGrant: boolean }) {
           }}
         />
       )}
-      <Modal
-        open={revoking !== null}
-        danger
-        modalHeading={t("groups.revoke.title")}
-        primaryButtonText={t("access.revoke")}
-        secondaryButtonText={t("journal.confirm.back")}
-        onRequestClose={() => {
+      <ConfirmDialog
+        opened={revoking !== null}
+        title={t("groups.revoke.title")}
+        confirmLabel={t("access.revoke")}
+        onClose={() => {
           setRevoking(null);
         }}
-        onRequestSubmit={() => {
+        onConfirm={() => {
           if (revoking !== null) revoke.mutate(revoking.assignment_id);
           setRevoking(null);
         }}
       >
-        {revoking !== null && (
-          <p>{t("groups.revoke.detail", { role: revoking.role, scope: revoking.scope, group: revoking.group })}</p>
-        )}
-      </Modal>
-    </section>
+        {revoking !== null && t("groups.revoke.detail", { role: revoking.role, scope: revoking.scope, group: revoking.group })}
+      </ConfirmDialog>
+    </Panel>
   );
 }
 
 function GroupGrant({ onClose }: { onClose: () => void }) {
-  const workspace = useWorkspace();
-  const roles = useRoles();
   const { grant } = useGroupChanges();
   const [group, setGroup] = useState("");
   const [role, setRole] = useState("");
   const [scope, setScope] = useState<string>("");
-  const scopes = ["GLOBAL", ...workspace.entities];
   const name = group.trim();
   const ready = name !== "" && !/[,;]/.test(name) && role !== "" && SCOPE.test(scope);
   return (
-    <Modal
-      open
-      modalHeading={t("groups.grant")}
-      primaryButtonText={t("access.grant")}
-      secondaryButtonText={t("journal.confirm.back")}
-      primaryButtonDisabled={!ready || grant.isPending}
-      onRequestClose={onClose}
-      onRequestSubmit={() => {
-        grant.mutate({ group: name, role, scope }, { onSuccess: onClose });
-      }}
-    >
-      <div className="modal-form">
+    <Modal opened onClose={onClose} title={t("groups.grant")} closeButtonProps={{ "aria-label": t("app.close") }} size="lg">
+      <Stack gap="md">
         <TextInput
           id="grant-group"
-          labelText={t("groups.grant.group")}
-          helperText={t("groups.grant.groupHelp")}
+          label={t("groups.grant.group")}
+          description={t("groups.grant.groupHelp")}
           maxLength={255}
           value={group}
-          onChange={(e) => {
-            setGroup(e.target.value);
+          data-autofocus
+          onChange={(event) => {
+            setGroup(event.currentTarget.value);
           }}
         />
-        <Select
-          id="grant-group-role"
-          labelText={t("access.grant.role")}
-          value={role}
-          onChange={(e) => {
-            setRole(e.target.value);
-          }}
-        >
-          <SelectItem value="" text={t("access.grant.pickRole")} />
-          {(roles.data?.items ?? []).map((r) => (
-            <SelectItem key={r.role} value={r.role} text={r.role} />
-          ))}
-        </Select>
-        <ComboBox<string>
-          id="grant-group-scope"
-          titleText={t("access.grant.scope")}
-          helperText={t("access.grant.scopeHelp")}
-          items={scopes}
-          allowCustomValue
-          onChange={({ selectedItem, inputValue }) => {
-            setScope((selectedItem ?? inputValue ?? "").trim().toUpperCase());
-          }}
-          onInputChange={(text) => {
-            setScope(text.trim().toUpperCase());
-          }}
-        />
-        {grant.isError && <ProblemNotice error={grant.error} lowContrast />}
-      </div>
+        <RoleField id="grant-group-role" value={role} onChange={setRole} />
+        <ScopeField id="grant-group-scope" value={scope} onChange={setScope} />
+        {grant.isError && <ProblemNotice error={grant.error} />}
+        <Group justify="flex-end" gap="sm">
+          <Button variant="default" onClick={onClose}>
+            {t("journal.confirm.back")}
+          </Button>
+          <Button
+            disabled={!ready}
+            loading={grant.isPending}
+            onClick={() => {
+              grant.mutate({ group: name, role, scope }, { onSuccess: onClose });
+            }}
+          >
+            {t("access.grant")}
+          </Button>
+        </Group>
+      </Stack>
     </Modal>
   );
 }

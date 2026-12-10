@@ -1,10 +1,11 @@
-// A configuration's draft (Stage 9c): a new configuration, the next version from an existing one, or a draft being
-// edited. The specification is JSON in the shape of its kind's model; the server checks it on save and its problems
-// are listed by path. Saving never activates anything: the draft still goes through maker-checker.
+// A configuration's draft (Stage 9c; Closewise's design since Stage 14): a new configuration, the next version from an
+// existing one, or a draft being edited. The specification is JSON in the shape of its kind's model; the server checks
+// it on save and its problems are listed by path. Saving never activates anything: the draft still goes through
+// maker-checker. (Stage 15 on builds each kind on screen, starting with matching.)
 
-import { Breadcrumb, BreadcrumbItem, Button, InlineNotification, TextArea, TextInput } from "@carbon/react";
+import { Alert, Button, Group, List, Paper, Stack, Textarea, TextInput } from "@mantine/core";
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import { newId } from "../../api/ids";
 import { parseJson, stringifyJson } from "../../api/json";
@@ -13,14 +14,19 @@ import { useConfigChanges, useConfigVersion } from "../../api/queries";
 import type { ConfigVersion } from "../../api/types";
 import { Loading, PageHeader, ProblemNotice } from "../../components/common";
 import { t } from "../../i18n/i18n";
+import type { Crumb } from "../../ui/page";
 import { kindOf, type Kind } from "./kinds";
 
 const today = (): string => new Date().toISOString().slice(0, 10);
+const crumbs = (kind?: Kind): Crumb[] => [
+  { label: t("nav.admin") },
+  { label: t("configs.title"), to: kind === undefined ? "/admin/configurations" : `/admin/configurations?kind=${kind.resource}` },
+];
 
 export function NewConfiguration() {
   const { resource = "" } = useParams();
   const kind = kindOf(resource);
-  if (kind === undefined) return <PageHeader title={t("configs.title")} subtitle={t("configs.unknownKind")} />;
+  if (kind === undefined) return <PageHeader title={t("configs.title")} subtitle={t("configs.unknownKind")} crumbs={crumbs()} />;
   return <SpecEditor kind={kind} configId={undefined} start={{ spec: {}, effective_from: today() }} />;
 }
 
@@ -29,7 +35,7 @@ export function NextConfigVersion() {
   const [params] = useSearchParams();
   const kind = kindOf(resource);
   const from = useConfigVersion(resource, configId, Number(params.get("from") ?? 0));
-  if (kind === undefined) return <PageHeader title={t("configs.title")} subtitle={t("configs.unknownKind")} />;
+  if (kind === undefined) return <PageHeader title={t("configs.title")} subtitle={t("configs.unknownKind")} crumbs={crumbs()} />;
   if (from.isPending) return <Loading />;
   if (from.isError) return <ProblemNotice error={from.error} onRetry={() => void from.refetch()} />;
   return <SpecEditor kind={kind} configId={configId} start={{ spec: from.data.spec, effective_from: today() }} />;
@@ -40,18 +46,11 @@ export function EditConfigVersion() {
   const [params] = useSearchParams();
   const kind = kindOf(resource);
   const editing = useConfigVersion(resource, configId, Number(params.get("version") ?? 0));
-  if (kind === undefined) return <PageHeader title={t("configs.title")} subtitle={t("configs.unknownKind")} />;
+  if (kind === undefined) return <PageHeader title={t("configs.title")} subtitle={t("configs.unknownKind")} crumbs={crumbs()} />;
   if (editing.isPending) return <Loading />;
   if (editing.isError) return <ProblemNotice error={editing.error} onRetry={() => void editing.refetch()} />;
   const v = editing.data;
-  return (
-    <SpecEditor
-      kind={kind}
-      configId={configId}
-      editing={v}
-      start={{ spec: v.spec, effective_from: v.effective_from }}
-    />
-  );
+  return <SpecEditor kind={kind} configId={configId} editing={v} start={{ spec: v.spec, effective_from: v.effective_from }} />;
 }
 
 function SpecEditor({ kind, configId, editing, start }: {
@@ -93,70 +92,65 @@ function SpecEditor({ kind, configId, editing, start }: {
   };
   return (
     <>
-      <PageHeader title={title} subtitle={t("editor.config.intro")}>
-        <Breadcrumb noTrailingSlash>
-          <BreadcrumbItem>
-            <Link to={`/admin/configurations?kind=${kind.resource}`}>{t("configs.title")}</Link>
-          </BreadcrumbItem>
-        </Breadcrumb>
-      </PageHeader>
-      <div className="config-editor">
-        <TextInput
-          id="config-effective"
-          type="date"
-          labelText={t("editor.config.effective")}
-          helperText={t("editor.config.effectiveHelp")}
-          value={effective}
-          onChange={(e) => {
-            setEffective(e.target.value);
-          }}
-        />
-        <TextArea
-          id="config-spec"
-          className="spec-input"
-          labelText={t("editor.config.spec")}
-          helperText={t("editor.config.specHelp")}
-          rows={24}
-          value={text}
-          invalid={unreadable !== null}
-          invalidText={unreadable ?? ""}
-          onChange={(e) => {
-            setText(e.target.value);
-          }}
-        />
-        {issues.length > 0 && (
-          <InlineNotification
-            kind="error"
-            title={t("editor.config.issues", { count: issues.length })}
-            subtitle={t("editor.config.issuesHelp")}
-            hideCloseButton
-            lowContrast
-          />
-        )}
-        {issues.length > 0 && (
-          <ul className="plain-list config-issues">
-            {issues.map((issue, i) => (
-              <li key={`${issue.path}-${String(i)}`}>
-                <code className="column-name">{issue.path || "/"}</code> {issue.message}
-              </li>
-            ))}
-          </ul>
-        )}
-        {save.isError && issues.length === 0 && <ProblemNotice error={save.error} />}
-        <div className="form-actions">
-          <Button disabled={save.isPending} onClick={submit}>
-            {save.isPending ? t("editor.config.saving") : t("editor.config.save")}
-          </Button>
-          <Button
-            kind="ghost"
-            onClick={() => {
-              void navigate(-1);
+      <PageHeader title={title} subtitle={t("editor.config.intro")} crumbs={crumbs(kind)} />
+      <Paper withBorder radius="md" p="lg" shadow="xs">
+        <Stack gap="md">
+          <TextInput
+            id="config-effective"
+            type="date"
+            label={t("editor.config.effective")}
+            description={t("editor.config.effectiveHelp")}
+            w={260}
+            value={effective}
+            onChange={(event) => {
+              setEffective(event.currentTarget.value);
             }}
-          >
-            {t("editor.config.cancel")}
-          </Button>
-        </div>
-      </div>
+          />
+          <Textarea
+            id="config-spec"
+            label={t("editor.config.spec")}
+            description={t("editor.config.specHelp")}
+            autosize
+            minRows={16}
+            maxRows={40}
+            styles={{ input: { fontFamily: "var(--mantine-font-family-monospace)", fontSize: 13 } }}
+            value={text}
+            error={unreadable ?? undefined}
+            onChange={(event) => {
+              setText(event.currentTarget.value);
+            }}
+          />
+          {issues.length > 0 && (
+            <Alert color="red" variant="light" title={t("editor.config.issues", { count: issues.length })}>
+              <Stack gap={6}>
+                {t("editor.config.issuesHelp")}
+                <List size="sm" spacing={4}>
+                  {issues.map((issue, i) => (
+                    <List.Item key={`${issue.path}-${String(i)}`}>
+                      <code className="column-name">{issue.path || "/"}</code> {issue.message}
+                    </List.Item>
+                  ))}
+                </List>
+              </Stack>
+            </Alert>
+          )}
+          {save.isError && issues.length === 0 && <ProblemNotice error={save.error} />}
+          <Group gap="sm">
+            <Button loading={save.isPending} onClick={submit}>
+              {t("editor.config.save")}
+            </Button>
+            <Button
+              variant="subtle"
+              color="gray"
+              onClick={() => {
+                void navigate(-1);
+              }}
+            >
+              {t("editor.config.cancel")}
+            </Button>
+          </Group>
+        </Stack>
+      </Paper>
     </>
   );
 }

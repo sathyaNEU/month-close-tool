@@ -1,7 +1,7 @@
 // Governance and administration (Stage 9c): a configuration through maker-checker by two people, roles granted and
 // revoked, a delegation, the audit log with the chain's verification, and the runs. Each test leaves the stack as
 // other tests read it: the template it adds is retired, the role revoked, the delegation ended.
-import { apiAs, expect, expectAccessible, introduce, navigate, signIn, test, unique, workIn } from "./kit";
+import { apiAs, choose, expect, expectAccessible, introduce, navigate, signIn, test, unique, workIn } from "./kit";
 
 test("a template goes from draft to active and is retired, with two people", async ({ page, request }) => {
   test.setTimeout(120_000);
@@ -59,7 +59,7 @@ test("an administrator grants a role to a colleague found by name, and revokes i
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox", { name: "To", exact: true }).fill("bob");
   await page.getByRole("option", { name: /bob/ }).first().click();
-  await dialog.getByLabel("Role").selectOption("config_author"); // a role bob holds nowhere
+  await choose(dialog.getByRole("combobox", { name: "Role" }), "config_author"); // a role bob holds nowhere
   await dialog.getByRole("combobox", { name: "Where" }).fill("US01");
   await expectAccessible(page);
   await dialog.getByRole("button", { name: "Grant a role" }).click();
@@ -93,7 +93,7 @@ test("an administrator grants a role to a group, a member acts with it, and the 
   await page.getByRole("button", { name: "Grant a role to a group" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Group", { exact: true }).fill("Close Reviewers");
-  await dialog.getByLabel("Role").selectOption("config_author"); // reads and drafts configurations, not journals
+  await choose(dialog.getByRole("combobox", { name: "Role" }), "config_author"); // reads and drafts configurations, not journals
   await dialog.getByRole("combobox", { name: "Where" }).fill("GLOBAL");
   await expectAccessible(page);
   await dialog.getByRole("button", { name: "Grant a role" }).click();

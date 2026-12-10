@@ -16,7 +16,8 @@ from close_app.settings import Settings
 @pytest.fixture
 def built(tmp_path: Path) -> Path:
     (tmp_path / "assets").mkdir()
-    (tmp_path / "index.html").write_text("<!doctype html><title>UI</title>")
+    page = '<!doctype html><meta name="csp-nonce" content="__CSP_NONCE__"><title>UI</title>'
+    (tmp_path / "index.html").write_text(page)
     (tmp_path / "assets" / "app-0a1b2c.js").write_text("console.log(1)")
     (tmp_path / "favicon.svg").write_text("<svg/>")
     (tmp_path / ".env").write_text("SECRET=1")
@@ -39,8 +40,11 @@ def test_the_ui_and_its_addresses_load(built: Path) -> None:
         r = client.get(path)
         assert r.status_code == 200, path
         assert r.text.startswith("<!doctype html>")
-        assert r.headers["cache-control"] == "no-cache"
-        assert r.headers["content-security-policy"] == ui.CSP
+        assert r.headers["cache-control"] == "no-store"  # its nonce is this response's alone
+        nonce = r.text.split('content="', 1)[1].split('"', 1)[0]
+        assert nonce != ui.NONCE_MARK
+        assert len(nonce) >= 20
+        assert r.headers["content-security-policy"] == ui.csp(nonce)
         assert r.headers["x-content-type-options"] == "nosniff"
         assert r.headers["x-frame-options"] == "DENY"
 
@@ -81,3 +85,19 @@ def test_without_a_built_ui_the_root_says_how_to_build_one(tmp_path: Path) -> No
     assert r.status_code == 503
     assert "make ui" in r.text
     assert r.headers["content-security-policy"] == ui.CSP
+
+
+def test_each_page_has_a_nonce_of_its_own_and_only_its_styles_are_allowed(built: Path) -> None:
+    """Stage 14: Mantine and AG Grid write their theme into <style> elements, which the policy allows only with the
+    page's nonce; a script is never allowed by it, and every other inline style stays refused."""
+    client = _client(built)
+    first, second = client.get("/"), client.get("/journals")
+    nonces = [r.text.split('content="', 1)[1].split('"', 1)[0] for r in (first, second)]
+    assert nonces[0] != nonces[1]
+    policy = first.headers["content-security-policy"]
+    assert f"style-src 'self' 'nonce-{nonces[0]}'" in policy
+    assert "script-src 'self';" in policy
+    assert "unsafe-inline" not in policy
+    assert client.get("/index.html").headers["content-security-policy"].startswith("default-src 'none'")
+    asset = client.get("/assets/app-0a1b2c.js")
+    assert asset.headers["content-security-policy"] == ui.CSP  # files carry the plain policy

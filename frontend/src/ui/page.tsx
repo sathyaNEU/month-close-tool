@@ -9,6 +9,7 @@ import {
   Breadcrumbs,
   Button,
   Group,
+  Modal,
   Paper,
   Stack,
   Table,
@@ -299,5 +300,43 @@ export function FilePicker({
         {label}
       </Button>
     </span>
+  );
+}
+
+/** Ask before an act that can't simply be undone (revoke, retire, end): the act's own name on the button that does
+ * it, and a way back. */
+export function ConfirmDialog({
+  opened,
+  title,
+  children,
+  confirmLabel,
+  danger = true,
+  busy = false,
+  onConfirm,
+  onClose,
+}: {
+  opened: boolean;
+  title: string;
+  children?: ReactNode;
+  confirmLabel: string;
+  danger?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Modal opened={opened} onClose={onClose} title={title} closeButtonProps={{ "aria-label": t("app.close") }}>
+      <Stack gap="md">
+        {children !== undefined && <Text size="sm">{children}</Text>}
+        <Group justify="flex-end" gap="sm">
+          <Button variant="default" onClick={onClose}>
+            {t("journal.confirm.back")}
+          </Button>
+          <Button color={danger ? "red" : undefined} loading={busy} onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
   );
 }

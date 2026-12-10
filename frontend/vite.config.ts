@@ -6,15 +6,9 @@ import { defineConfig } from "vitest/config";
 // The local stack's devproxy (make up), or another API: CLOSE_UI_API=http://127.0.0.1:8899 npm run dev.
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const STACK = ENV.CLOSE_UI_API ?? "http://127.0.0.1:8088";
-const PLEX = decodeURIComponent(new URL("./node_modules/@ibm/", import.meta.url).pathname);
 
 export default defineConfig({
   plugins: [react()],
-  resolve: {
-    // Carbon's styles load the IBM Plex fonts from `~@ibm/plex`: bundled with the app, never from a CDN.
-    alias: [{ find: /^~@ibm\//, replacement: PLEX }],
-  },
-  css: { preprocessorOptions: { scss: { quietDeps: true } } },
   server: {
     port: 5173,
     strictPort: true,

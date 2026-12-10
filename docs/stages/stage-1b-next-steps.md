@@ -14,11 +14,11 @@
   - every Journal Entry screen on Mantine and AG Grid.
 
   Checked on the design server against a mock API (axe on every moved page, light and dark); gate 14a is defined and runs on a fresh stack after the shared run.
+- **14b and 14c built** ([stage-14b-summary.md](stage-14b-summary.md), [stage-14c-summary.md](stage-14c-summary.md)): the close's screens and administration in the new design, and Carbon removed. The content security policy now gives each page a nonce for the theme's `<style>` elements, which it had refused (ADR-0030, "Extended with Stage 14c"). Gates 14b and 14c are defined.
 - **Next:**
   1. the shared run (9c to 13c) finishes; commit its reports;
-  2. gate 14a on a fresh stack, which also runs the browser suite on the redesigned screens;
-  3. 14b, the close's screens; then 14c, administration, and Carbon removed;
-  4. Stage 15, Transaction Matching.
+  2. `make gates GATES="14a 14b 14c"` on a fresh stack: the browser suite's first run on the redesigned screens;
+  3. Stage 15, Transaction Matching.
 - **Waiting for you:**
   - the parity analysis's four questions: getting data into matching (file uploads and rows pushed through the API), the first ERP connector, AI assistance, and the rest of BlackLine's suite;
   - 14a's typeface and icon set;

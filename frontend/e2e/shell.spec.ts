@@ -43,11 +43,11 @@ test("the theme follows the user's choice, and is kept", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Your profile" }).click();
   await page.getByText("Dark", { exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "g100");
+  await expect(page.locator("html")).toHaveAttribute("data-mantine-color-scheme", "dark");
   await expectAccessible(page);
   await page.reload();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "g100");
+  await expect(page.locator("html")).toHaveAttribute("data-mantine-color-scheme", "dark");
   await page.getByRole("button", { name: "Your profile" }).click();
   await page.getByText("Light", { exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "white");
+  await expect(page.locator("html")).toHaveAttribute("data-mantine-color-scheme", "light");
 });

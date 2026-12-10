@@ -1,20 +1,9 @@
-// Configurations (Stage 9c): every kind the platform configures, and a kind's configurations with their latest
-// versions. Each change goes through maker-checker: a draft, submitted, approved by someone else, then activated.
+// Configurations (Stage 9c; Closewise's design since Stage 14): every kind the platform configures, and a kind's
+// configurations with their latest versions. Each change goes through maker-checker: a draft, submitted, approved by
+// someone else, then activated.
 
-import {
-  Button,
-  Select,
-  SelectItem,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableHeader,
-  TableRow,
-  Tag,
-} from "@carbon/react";
 import { Add } from "@carbon/icons-react";
+import { Anchor, Badge, Button, Group, Paper, Select, Stack } from "@mantine/core";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { useConfigs } from "../../api/queries";
@@ -23,21 +12,25 @@ import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
 import { formatDate, formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
+import { Empty, RecordTable, type Crumb } from "../../ui/page";
 import { KINDS, kindOf, type Kind } from "./kinds";
 
-export const STATUS_TAG: Record<ConfigStatus, "gray" | "blue" | "teal" | "green" | "cool-gray"> = {
+const CRUMBS: Crumb[] = [{ label: t("nav.admin") }, { label: t("configs.title") }];
+
+// The theme's colours (Stage 14): active reads as done, submitted and approved as waiting on someone.
+export const STATUS_TAG: Record<ConfigStatus, string> = {
   draft: "gray",
   submitted: "blue",
-  approved: "teal",
-  active: "green",
-  retired: "cool-gray",
+  approved: "cyan",
+  active: "teal",
+  retired: "dark",
 };
 
 export function ConfigStatusTag({ status }: { status: ConfigStatus }) {
   return (
-    <Tag type={STATUS_TAG[status]} size="sm">
+    <Badge color={STATUS_TAG[status]} variant="light" radius="sm" tt="none">
       {t(`config.status.${status}`)}
-    </Tag>
+    </Badge>
   );
 }
 
@@ -47,7 +40,7 @@ export function ConfigurationsPage() {
   const [params, setParams] = useSearchParams();
   const kind = kindOf(params.get("kind") ?? undefined) ?? KINDS[0];
   if (!workspace.can("config.read") || kind === undefined) {
-    return <PageHeader title={t("configs.title")} subtitle={t("configs.notAllowed")} />;
+    return <PageHeader title={t("configs.title")} subtitle={t("configs.notAllowed")} crumbs={CRUMBS} />;
   }
   const authorsGlobally = workspace.can("config.author", "GLOBAL");
   return (
@@ -55,10 +48,11 @@ export function ConfigurationsPage() {
       <PageHeader
         title={t("configs.title")}
         subtitle={t("configs.intro")}
+        crumbs={CRUMBS}
         actions={
           (kind.entityScoped ? workspace.can("config.author") : authorsGlobally) && (
             <Button
-              renderIcon={Add}
+              leftSection={<Add size={16} />}
               onClick={() => {
                 void navigate(`/admin/configurations/${kind.resource}/new`);
               }}
@@ -68,21 +62,23 @@ export function ConfigurationsPage() {
           )
         }
       />
-      <div className="helper-block">
-        <Select
-          id="config-kind"
-          labelText={t("configs.kind")}
-          value={kind.resource}
-          onChange={(e) => {
-            setParams({ kind: e.target.value }, { replace: true });
-          }}
-        >
-          {KINDS.map((k) => (
-            <SelectItem key={k.resource} value={k.resource} text={t(k.label)} />
-          ))}
-        </Select>
-      </div>
-      <KindTable kind={kind} />
+      <Stack gap="lg">
+        <Paper withBorder radius="md" p="md" component="section" aria-label={t("journals.filters")}>
+          <Select
+            id="config-kind"
+            label={t("configs.kind")}
+            w={320}
+            allowDeselect={false}
+            searchable
+            data={KINDS.map((k) => ({ value: k.resource, label: t(k.label) }))}
+            value={kind.resource}
+            onChange={(value) => {
+              if (value !== null) setParams({ kind: value }, { replace: true });
+            }}
+          />
+        </Paper>
+        <KindTable kind={kind} />
+      </Stack>
     </>
   );
 }
@@ -96,50 +92,46 @@ function KindTable({ kind }: { kind: Kind }) {
   if (configs.isPending) return <Loading />;
   if (configs.isError) return <ProblemNotice error={configs.error} onRetry={() => void configs.refetch()} />;
   const items = configs.data.items;
-  if (items.length === 0) return <p className="empty-state">{t("configs.none", { kind: t(kind.label) })}</p>;
+  if (items.length === 0) {
+    return (
+      <Paper withBorder radius="md" p="xl">
+        <Empty>{t("configs.none", { kind: t(kind.label) })}</Empty>
+      </Paper>
+    );
+  }
   return (
-    <TableContainer>
-      <div className="table-scroll" role="region" aria-label={t(kind.label)} tabIndex={0}>
-        <Table size="md" aria-label={t(kind.label)}>
-          <TableHead>
-            <TableRow>
-              <TableHeader>{t("configs.col.id")}</TableHeader>
-              <TableHeader>{t("configs.col.version")}</TableHeader>
-              <TableHeader>{t("configs.col.status")}</TableHeader>
-              {kind.entityScoped && <TableHeader>{t("configs.col.entities")}</TableHeader>}
-              <TableHeader>{t("configs.col.effective")}</TableHeader>
-              <TableHeader>{t("configs.col.changedBy")}</TableHeader>
-              <TableHeader>{t("configs.col.changed")}</TableHeader>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {items.map((v) => (
-              <TableRow key={v.config_id}>
-                <TableCell>
-                  <Link to={`/admin/configurations/${kind.resource}/${encodeURIComponent(v.config_id)}`}>
-                    <code className="column-name">{v.config_id}</code>
-                  </Link>
-                  {waiting(v) && (
-                    <Tag type="purple" size="sm">
-                      {t("configs.yourTurn")}
-                    </Tag>
-                  )}
-                </TableCell>
-                <TableCell className="cell-number">{v.version}</TableCell>
-                <TableCell>
-                  <ConfigStatusTag status={v.status} />
-                </TableCell>
-                {kind.entityScoped && <TableCell>{v.entity_ids.join(", ")}</TableCell>}
-                <TableCell className="cell-date">{formatDate(v.effective_from)}</TableCell>
-                <TableCell>
-                  <PersonName id={v.authors.at(-1) ?? v.created_by} />
-                </TableCell>
-                <TableCell className="cell-date">{formatDateTime(v.created_at)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </TableContainer>
+    <Paper withBorder radius="md" p="md" shadow="xs">
+      <RecordTable
+        label={t(kind.label)}
+        rows={items}
+        rowKey={(v) => v.config_id}
+        columns={[
+          {
+            key: "id",
+            header: t("configs.col.id"),
+            cell: (v) => (
+              <Group gap={6} wrap="nowrap">
+                <Anchor component={Link} to={`/admin/configurations/${kind.resource}/${encodeURIComponent(v.config_id)}`} size="sm">
+                  <code className="column-name">{v.config_id}</code>
+                </Anchor>
+                {waiting(v) && (
+                  <Badge color="violet" variant="light" radius="sm" tt="none" size="sm">
+                    {t("configs.yourTurn")}
+                  </Badge>
+                )}
+              </Group>
+            ),
+          },
+          { key: "version", header: t("configs.col.version"), numeric: true, cell: (v) => v.version },
+          { key: "status", header: t("configs.col.status"), cell: (v) => <ConfigStatusTag status={v.status} /> },
+          ...(kind.entityScoped
+            ? [{ key: "entities", header: t("configs.col.entities"), cell: (v: ConfigVersionSummary) => v.entity_ids.join(", ") }]
+            : []),
+          { key: "effective", header: t("configs.col.effective"), cell: (v) => formatDate(v.effective_from) },
+          { key: "by", header: t("configs.col.changedBy"), cell: (v) => <PersonName id={v.authors.at(-1) ?? v.created_by} /> },
+          { key: "at", header: t("configs.col.changed"), cell: (v) => formatDateTime(v.created_at) },
+        ]}
+      />
+    </Paper>
   );
 }

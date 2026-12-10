@@ -1,23 +1,30 @@
 // A page that failed to load or render: what went wrong, and a way back.
+
+import { Anchor, Title } from "@mantine/core";
 import { isRouteErrorResponse, Link, useRouteError } from "react-router";
 
-import { PageHeader, ProblemNotice } from "../components/common";
+import { ProblemNotice } from "../components/common";
 import { t } from "../i18n/i18n";
 import { NotFound } from "./NotFound";
+import { Standalone } from "./Standalone";
 
 export function RouteError() {
   const error = useRouteError();
   if (isRouteErrorResponse(error) && error.status === 404) return <NotFound />;
   return (
-    <main className="page-standalone" id="main-content">
-      <PageHeader title={t("problem.unexpected.title")} />
+    <Standalone>
+      <Title order={1} fz={26}>
+        {t("problem.unexpected.title")}
+      </Title>
       <ProblemNotice
         error={error}
         onRetry={() => {
           window.location.reload();
         }}
       />
-      <Link to="/">{t("notFound.home")}</Link>
-    </main>
+      <Anchor component={Link} to="/">
+        {t("notFound.home")}
+      </Anchor>
+    </Standalone>
   );
 }

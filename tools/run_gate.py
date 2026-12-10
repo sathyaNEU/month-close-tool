@@ -4459,6 +4459,107 @@ def _gate_14b() -> Gate:
 GATES["14b"] = _gate_14b()
 
 
+# ---------------------------------------------------------------------------------------------- Stage 14c
+_MOVED_14C: Final = (
+    "src/pages/admin/AccessPage.tsx",
+    "src/pages/admin/AccessReviewsPage.tsx",
+    "src/pages/admin/AuditPage.tsx",
+    "src/pages/admin/ConfigEditor.tsx",
+    "src/pages/admin/ConfigurationPage.tsx",
+    "src/pages/admin/ConfigurationsPage.tsx",
+    "src/pages/admin/DelegationsPage.tsx",
+    "src/pages/admin/GroupGrants.tsx",
+    "src/pages/admin/Leavers.tsx",
+    "src/pages/admin/PersonalDataPage.tsx",
+    "src/pages/SignedOut.tsx",
+)
+
+
+def _carbon_gone(_: dict[str, StepResult]) -> tuple[bool, str]:
+    """14c: no screen uses a Carbon component, the package and Sass are gone, and Carbon's stylesheet with them."""
+    front = REPO / "frontend"
+    users = [
+        str(path.relative_to(front))
+        for path in sorted((front / "src").rglob("*.ts*"))
+        if '"@carbon/react"' in path.read_text(encoding="utf-8")
+    ]
+    manifest = json.loads((front / "package.json").read_text(encoding="utf-8"))
+    packages = {**manifest.get("dependencies", {}), **manifest.get("devDependencies", {})}
+    left = [name for name in ("@carbon/react", "sass") if name in packages]
+    scss = (front / "src/styles/index.scss").exists()
+    ok = not users and not left and not scss
+    detail = (
+        f"{len(_MOVED_14C)} more screens on Mantine; no file imports @carbon/react; the package and Sass removed"
+        if ok
+        else f"still on Carbon: {users or '-'}; packages {left or '-'}; index.scss {'present' if scss else 'gone'}"
+    )
+    return ok, detail
+
+
+def _adr_14c(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = (REPO / "docs/adr/0030-closewise-design-system.md").read_text(encoding="utf-8")
+    model = (REPO / "docs/security/threat-model.md").read_text(encoding="utf-8")
+    recorded = "## Extended with Stage 14c" in adr
+    threat = "nonce" in next((line for line in model.splitlines() if line.startswith("| T05 |")), "")
+    return recorded and threat, (
+        f"ADR-0030 {'records' if recorded else 'does not record'} 14c's decisions; the threat model's T05 "
+        f"{'names' if threat else 'does not name'} the nonce"
+    )
+
+
+_14C_BROWSER: Final = (
+    "a template goes from draft to active and is retired, with two people",
+    "an administrator grants a role to a colleague found by name, and revokes it",
+    "an administrator grants a role to a group, a member acts with it, and the grant is revoked",
+    "a person the workspace deactivated is marked on the access page, and their grant revoked",
+    "an administrator opens an access review, and US01's controller keeps a colleague's role, never their own",
+    "an approver delegates next year's approvals and ends the delegation",
+    "@smoke an auditor reads the audit log and verifies the chain to its head",
+    "a personal-data viewer finds a seller's tokens by part of the id and reveals one",
+    "a privacy officer erases a bank line's text from the vault",
+    "@smoke without a sign-in the page says so",
+)
+
+_14C_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "Administration (access and group grants, access reviews, delegations, the audit log, personal data, "
+        "configurations) and the signed-out page are on Mantine; Carbon's components, its styles and Sass are gone",
+        _carbon_gone,
+    ),
+    (
+        "The content security policy still refuses inline styles and scripts: the theme's <style> elements carry the "
+        "page's own nonce, a new one each page, and the page is never stored",
+        lambda _: _tests("app", "test_each_page_has_a_nonce_of_its_own_and_only_its_styles_are_allowed"),
+    ),
+    (
+        "The browser suite on administration, with axe on each, and no page refused by the content security policy: "
+        "a configuration through maker-checker, roles granted to people and groups and revoked, a leaver marked, an "
+        "access review, a delegation, the audit chain verified, personal data revealed and erased",
+        lambda r: _combine(
+            _browser_tests(*_14C_BROWSER),
+            _browsers(r, {"chromium": 40, "firefox": 12, "webkit": 12}),
+        ),
+    ),
+    ("ADR-0030 records 14c's decisions, and the threat model names the nonce (T05)", _adr_14c),
+]
+
+
+def _gate_14c() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (14b): {name}", check)
+        for name, check in GATES["14b"].criteria
+    ]
+    return Gate(
+        number="14c",
+        title="Stage 14c: administration in the new design, and Carbon removed",
+        steps=_12a_steps("14c"),
+        criteria=[*_14C_CRITERIA, *regression],
+    )
+
+
+GATES["14c"] = _gate_14c()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

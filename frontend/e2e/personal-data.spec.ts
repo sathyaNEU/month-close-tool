@@ -1,6 +1,6 @@
 // Personal data (Stage 11d): the landing data's personal values are tokens. Erin may reveal US01's people; dave is the
 // privacy officer, who also erases. The stack's sample data was tokenized with the stack's own key as it landed.
-import { expect, expectAccessible, signIn, test, unique } from "./kit";
+import { choose, expect, expectAccessible, signIn, test, unique } from "./kit";
 
 const TOKEN = /^pii_[0-9a-f]{32}$/;
 
@@ -41,7 +41,7 @@ test("a privacy officer erases a bank line's text from the vault", async ({ page
   await signIn(page, "dave");
   await page.goto("/admin/personal-data");
   const search = page.getByRole("region", { name: "Find tokens by value" });
-  await search.getByLabel("Scope").selectOption("GLOBAL");
+  await choose(search.getByRole("combobox", { name: "Scope" }), { value: "GLOBAL" });
   await search.getByLabel("Part of a value").fill("FUNDING"); // a payout provider's funding line: of no entity
   await search.getByLabel("Case").fill(unique("E2E-ERASE").replace(" ", "-"));
   await search.getByRole("button", { name: "Find" }).click();
@@ -65,7 +65,7 @@ test("a privacy officer erases a bank line's text from the vault", async ({ page
   await expect(row.getByText("Erased")).toBeVisible({ timeout: 240_000 }); // the erase job runs on the stack's Spark
 
   const reveal = page.getByRole("region", { name: "Reveal tokens" });
-  await reveal.getByLabel("Scope").selectOption("GLOBAL");
+  await choose(reveal.getByRole("combobox", { name: "Scope" }), { value: "GLOBAL" });
   await reveal.getByLabel("Tokens").fill(token);
   await reveal.getByLabel("Case").fill(unique("E2E-ERASE").replace(" ", "-"));
   await reveal.getByRole("button", { name: "Reveal" }).click();

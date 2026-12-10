@@ -45,7 +45,7 @@ UI_E2E_ARGS ?=
         wheel-smoke compose-up compose-down up-pg test-platform test-app test-emulator test-parity security ci \
         app-dist spark-dist images up down down-v smoke test-e2e lint-workflows scan read-benchmark uc-spike gate-0 \
         gate-1a \
-        gate-1b clean ui-deps ui ui-check ui-test ui-audit ui-e2e gate-9a gate-9b gate-9c gate-8c1 gate-8c2 gate-10a gate-10b gate-10c gate-10d gate-11a gate-11b gate-11c gate-11d gate-12a gate-13a gate-13c gate-14a gate-14b gates
+        gate-1b clean ui-deps ui ui-check ui-test ui-audit ui-e2e gate-9a gate-9b gate-9c gate-8c1 gate-8c2 gate-10a gate-10b gate-10c gate-10d gate-11a gate-11b gate-11c gate-11d gate-12a gate-13a gate-13c gate-14a gate-14b gate-14c gates
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -285,6 +285,9 @@ gate-14a: ## Stage 14a: every 13c step as regression + Closewise's design system
 
 gate-14b: ## Stage 14b: every 14a step as regression + the close's screens in the new design
 	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 14b
+
+gate-14c: ## Stage 14c: every 14b step as regression + administration redesigned, Carbon removed, the style nonce
+	$(KEEP_AWAKE) $(RUN) python tools/run_gate.py 14c
 
 GATES ?=
 gates: ## Several gates sharing one run of the last one's steps, a report each: make gates GATES="8c1 8c2 10b 10c"

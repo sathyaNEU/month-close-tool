@@ -20,6 +20,8 @@ import {
 import { AgGridReact } from "ag-grid-react";
 import { useEffect, useMemo, useRef } from "react";
 
+import { styleNonce } from "../app/nonce";
+
 // Only the grid's features the screens use, not all of AG Grid Community: the rows held in the browser, sorting and
 // resizing (in the core), the column filters, and cell classes (right-aligned amounts). In development, AG Grid's
 // validation names any feature a screen asks for whose module isn't registered here.
@@ -97,6 +99,7 @@ export function DataGrid<T>({
     <div ref={wrapper} style={height === undefined ? undefined : { height }} data-testid={`grid-${label}`}>
       <AgGridReact<T>
         theme={scheme === "dark" ? DARK : LIGHT}
+        {...(styleNonce === undefined ? {} : { styleNonce })}
         rowData={rows}
         columnDefs={columns}
         defaultColDef={defaultColDef}

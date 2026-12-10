@@ -1,29 +1,10 @@
-// One configuration (Stage 9c): its versions, and a chosen version's specification, what changed against the version
-// in force, who did what when, and the moves the caller may make on it now (the server's allowed actions).
+// One configuration (Stage 9c; Closewise's design since Stage 14): its versions, and a chosen version's specification,
+// what changed against the version in force, who did what when, and the moves the caller may make on it now (the
+// server's allowed actions).
 
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  Button,
-  InlineNotification,
-  Modal,
-  Tab,
-  TabList,
-  TabPanel,
-  TabPanels,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  Tabs,
-  TextArea,
-  TextInput,
-  Tile,
-} from "@carbon/react";
+import { Box, Button, Code, Group, Modal, Stack, Tabs, Text, Textarea, TextInput, Title } from "@mantine/core";
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import type { ConfigVerb } from "../../api/endpoints";
 import { stringifyJson } from "../../api/json";
@@ -34,16 +15,22 @@ import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
 import { formatDate, formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
+import { Empty, Facts, Notice, Panel, RecordTable, type Crumb, type Fact } from "../../ui/page";
 import { ConfigStatusTag } from "./ConfigurationsPage";
 import { diff, shortly } from "./diff";
 import { kindOf, mayAuthor, type Kind } from "./kinds";
+
+const crumbs = (resource: string): Crumb[] => [
+  { label: t("nav.admin") },
+  { label: t("configs.title"), to: `/admin/configurations?kind=${resource}` },
+];
 
 export function ConfigurationPage() {
   const { resource = "", configId = "" } = useParams();
   const kind = kindOf(resource);
   const versions = useConfigVersions(resource, configId);
   const [params, setParams] = useSearchParams();
-  if (kind === undefined) return <PageHeader title={t("configs.title")} subtitle={t("configs.unknownKind")} />;
+  if (kind === undefined) return <PageHeader title={t("configs.title")} subtitle={t("configs.unknownKind")} crumbs={crumbs(resource)} />;
   if (versions.isPending) return <Loading />;
   if (versions.isError) return <ProblemNotice error={versions.error} onRetry={() => void versions.refetch()} />;
   const all = versions.data.items;
@@ -52,79 +39,62 @@ export function ConfigurationPage() {
   const active = all.find((v) => v.status === "active");
   return (
     <>
-      <PageHeader title={t("config.title", { kind: t(kind.label), id: configId })} subtitle={t("config.intro")}>
-        <Breadcrumb noTrailingSlash>
-          <BreadcrumbItem>
-            <Link to={`/admin/configurations?kind=${resource}`}>{t("configs.title")}</Link>
-          </BreadcrumbItem>
-        </Breadcrumb>
-      </PageHeader>
-      <Versions
-        all={all}
-        chosen={chosen}
-        onChoose={(v) => {
-          setParams({ version: String(v) }, { replace: true });
-        }}
+      <PageHeader
+        title={t("config.title", { kind: t(kind.label), id: configId })}
+        subtitle={t("config.intro")}
+        crumbs={crumbs(resource)}
+        actions={latest !== undefined && <NextVersion kind={kind} configId={configId} latest={latest} />}
       />
-      {latest !== undefined && (
-        <NextVersion kind={kind} configId={configId} latest={latest} />
-      )}
-      <Chosen key={chosen} kind={kind} configId={configId} version={chosen} active={active} all={all} />
+      <Stack gap="lg">
+        <Chosen key={chosen} kind={kind} configId={configId} version={chosen} active={active} all={all} />
+        <Versions
+          all={all}
+          chosen={chosen}
+          onChoose={(v) => {
+            setParams({ version: String(v) }, { replace: true });
+          }}
+        />
+      </Stack>
     </>
   );
 }
 
 function Versions({ all, chosen, onChoose }: { all: ConfigVersionSummary[]; chosen: number; onChoose: (v: number) => void }) {
   return (
-    <section aria-labelledby="config-versions" className="journal-section">
-      <h2 id="config-versions" className="section-title">
-        {t("config.versions")}
-      </h2>
-      <div className="table-scroll" role="region" aria-labelledby="config-versions" tabIndex={0}>
-        <Table size="sm" aria-labelledby="config-versions">
-          <TableHead>
-            <TableRow>
-              <TableHeader>{t("configs.col.version")}</TableHeader>
-              <TableHeader>{t("configs.col.status")}</TableHeader>
-              <TableHeader>{t("configs.col.effective")}</TableHeader>
-              <TableHeader>{t("config.until")}</TableHeader>
-              <TableHeader>{t("config.madeBy")}</TableHeader>
-              <TableHeader>{""}</TableHeader>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {[...all].reverse().map((v) => (
-              <TableRow key={v.version} aria-current={v.version === chosen ? "true" : undefined}>
-                <TableCell className="cell-number">{v.version}</TableCell>
-                <TableCell>
-                  <ConfigStatusTag status={v.status} />
-                </TableCell>
-                <TableCell className="cell-date">{formatDate(v.effective_from)}</TableCell>
-                <TableCell className="cell-date">{v.effective_to === null ? "" : formatDate(v.effective_to)}</TableCell>
-                <TableCell>
-                  <PersonName id={v.created_by} />
-                </TableCell>
-                <TableCell>
-                  {v.version === chosen ? (
-                    <span className="muted">{t("config.shown")}</span>
-                  ) : (
-                    <Button
-                      kind="ghost"
-                      size="sm"
-                      onClick={() => {
-                        onChoose(v.version);
-                      }}
-                    >
-                      {t("config.show", { version: v.version })}
-                    </Button>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </section>
+    <Panel title={t("config.versions")}>
+      <RecordTable
+        label={t("config.versions")}
+        rows={[...all].reverse()}
+        rowKey={(v) => String(v.version)}
+        columns={[
+          { key: "version", header: t("configs.col.version"), numeric: true, cell: (v) => v.version },
+          { key: "status", header: t("configs.col.status"), cell: (v) => <ConfigStatusTag status={v.status} /> },
+          { key: "from", header: t("configs.col.effective"), cell: (v) => formatDate(v.effective_from) },
+          { key: "to", header: t("config.until"), cell: (v) => (v.effective_to === null ? "" : formatDate(v.effective_to)) },
+          { key: "by", header: t("config.madeBy"), cell: (v) => <PersonName id={v.created_by} /> },
+          {
+            key: "show",
+            header: "",
+            cell: (v) =>
+              v.version === chosen ? (
+                <Text size="sm" c="dimmed">
+                  {t("config.shown")}
+                </Text>
+              ) : (
+                <Button
+                  variant="subtle"
+                  size="compact-sm"
+                  onClick={() => {
+                    onChoose(v.version);
+                  }}
+                >
+                  {t("config.show", { version: v.version })}
+                </Button>
+              ),
+          },
+        ]}
+      />
+    </Panel>
   );
 }
 
@@ -135,16 +105,14 @@ function NextVersion({ kind, configId, latest }: { kind: Kind; configId: string;
   const settled = latest.status === "active" || latest.status === "retired";
   if (!settled || !mayAuthor(workspace.can, kind, latest.entity_ids)) return null;
   return (
-    <div className="helper-block">
-      <Button
-        kind="tertiary"
-        onClick={() => {
-          void navigate(`/admin/configurations/${kind.resource}/${encodeURIComponent(configId)}/new?from=${String(latest.version)}`);
-        }}
-      >
-        {t("config.nextVersion")}
-      </Button>
-    </div>
+    <Button
+      variant="default"
+      onClick={() => {
+        void navigate(`/admin/configurations/${kind.resource}/${encodeURIComponent(configId)}/new?from=${String(latest.version)}`);
+      }}
+    >
+      {t("config.nextVersion")}
+    </Button>
   );
 }
 
@@ -162,116 +130,105 @@ function Chosen({ kind, configId, version, active, all }: {
   if (shown.isPending) return <Loading />;
   if (shown.isError) return <ProblemNotice error={shown.error} onRetry={() => void shown.refetch()} />;
   const v = shown.data;
+  const step = (label: string, by: string | null, at: string | null): Fact[] =>
+    by === null || at === null
+      ? []
+      : [
+          {
+            label,
+            value: (
+              <>
+                <PersonName id={by} />, {formatDateTime(at)}
+              </>
+            ),
+          },
+        ];
+  const facts: Fact[] = [
+    {
+      label: t("config.effective"),
+      value: `${formatDate(v.effective_from)}${v.effective_to === null ? "" : ` – ${formatDate(v.effective_to)}`}`,
+    },
+    ...(v.entity_ids.length > 0 ? [{ label: t("configs.col.entities"), value: v.entity_ids.join(", ") }] : []),
+    {
+      label: t("config.authors"),
+      value: v.authors.map((a, i) => (
+        <span key={a}>
+          {i > 0 && ", "}
+          <PersonName id={a} />
+        </span>
+      )),
+    },
+    ...step(t("config.created"), v.created_by, v.created_at),
+    ...step(t("config.submitted"), v.submitted_by, v.submitted_at),
+    ...step(t("config.approved"), v.approved_by, v.approved_at),
+    ...step(t("config.activated"), v.activated_by, v.activated_at),
+    ...step(t("config.retired"), v.retired_by, v.retired_at),
+  ];
   return (
-    <section aria-labelledby="config-chosen" className="journal-section">
-      <h2 id="config-chosen" className="section-title">
-        {t("config.version", { version: v.version })} <ConfigStatusTag status={v.status} />
-      </h2>
+    <Stack gap="md">
+      <Group justify="space-between" align="center">
+        <Group gap="sm">
+          <Title order={2} fz={18} fw={650}>
+            {t("config.version", { version: v.version })}
+          </Title>
+          <ConfigStatusTag status={v.status} />
+        </Group>
+      </Group>
       <Actions kind={kind} version={v} />
-      <Tile className="journal-section">
-        <dl className="facts">
-          <Fact label={t("config.effective")}>
-            {formatDate(v.effective_from)}
-            {v.effective_to === null ? "" : ` – ${formatDate(v.effective_to)}`}
-          </Fact>
-          {v.entity_ids.length > 0 && <Fact label={t("configs.col.entities")}>{v.entity_ids.join(", ")}</Fact>}
-          <Fact label={t("config.authors")}>
-            {v.authors.map((a, i) => (
-              <span key={a}>
-                {i > 0 && ", "}
-                <PersonName id={a} />
-              </span>
-            ))}
-          </Fact>
-          <Step label={t("config.created")} by={v.created_by} at={v.created_at} />
-          <Step label={t("config.submitted")} by={v.submitted_by} at={v.submitted_at} />
-          <Step label={t("config.approved")} by={v.approved_by} at={v.approved_at} />
-          <Step label={t("config.activated")} by={v.activated_by} at={v.activated_at} />
-          <Step label={t("config.retired")} by={v.retired_by} at={v.retired_at} />
-        </dl>
-      </Tile>
-      <Tabs>
-        <TabList aria-label={t("config.version", { version: v.version })}>
-          <Tab>{t("config.tab.changes")}</Tab>
-          <Tab>{t("config.tab.spec")}</Tab>
-        </TabList>
-        <TabPanels>
-          <TabPanel>
+      <Panel>
+        <Facts items={facts} />
+      </Panel>
+      <Panel>
+        <Tabs defaultValue="changes" keepMounted={false}>
+          <Tabs.List aria-label={t("config.version", { version: v.version })} mb="md">
+            <Tabs.Tab value="changes">{t("config.tab.changes")}</Tabs.Tab>
+            <Tabs.Tab value="spec">{t("config.tab.spec")}</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="changes">
             {against === undefined ? (
-              <p className="muted">{t("config.firstVersion")}</p>
+              <Empty>{t("config.firstVersion")}</Empty>
             ) : base.isPending ? (
               <Loading />
             ) : base.isError ? (
-              <ProblemNotice error={base.error} lowContrast />
+              <ProblemNotice error={base.error} />
             ) : (
               <Changes before={base.data.spec} after={v.spec} against={against} />
             )}
-          </TabPanel>
-          <TabPanel>
-            <pre className="spec" role="region" tabIndex={0} aria-label={t("config.tab.spec")}>
-              {stringifyJson(v.spec, 2)}
-            </pre>
-          </TabPanel>
-        </TabPanels>
-      </Tabs>
-    </section>
-  );
-}
-
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="facts__row">
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </div>
-  );
-}
-
-function Step({ label, by, at }: { label: string; by: string | null; at: string | null }) {
-  if (by === null || at === null) return null;
-  return (
-    <Fact label={label}>
-      <PersonName id={by} />, {formatDateTime(at)}
-    </Fact>
+          </Tabs.Panel>
+          <Tabs.Panel value="spec">
+            <Box component="section" aria-label={t("config.tab.spec")}>
+              <Code block tabIndex={0} style={{ maxHeight: 560, overflow: "auto" }}>
+                {stringifyJson(v.spec, 2)}
+              </Code>
+            </Box>
+          </Tabs.Panel>
+        </Tabs>
+      </Panel>
+    </Stack>
   );
 }
 
 function Changes({ before, after, against }: { before: unknown; after: unknown; against: ConfigVersionSummary }) {
   const changes = diff(before, after);
   const heading = t("config.changesAgainst", { version: against.version, status: t(`config.status.${against.status}`) });
-  if (changes.length === 0) return <p className="muted">{t("config.noChanges", { version: against.version })}</p>;
+  if (changes.length === 0) return <Empty>{t("config.noChanges", { version: against.version })}</Empty>;
   return (
-    <>
-      <p className="helper-block">{heading}</p>
-      <div className="table-scroll" role="region" aria-label={heading} tabIndex={0}>
-        <Table size="sm" aria-label={heading}>
-          <TableHead>
-            <TableRow>
-              <TableHeader>{t("config.col.path")}</TableHeader>
-              <TableHeader>{t("config.col.change")}</TableHeader>
-              <TableHeader>{t("config.col.before")}</TableHeader>
-              <TableHeader>{t("config.col.after")}</TableHeader>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {changes.map((c) => (
-              <TableRow key={c.path}>
-                <TableCell>
-                  <code className="column-name">{c.path}</code>
-                </TableCell>
-                <TableCell>{t(`config.change.${c.kind}`)}</TableCell>
-                <TableCell>
-                  <code className="column-name">{shortly(c.before)}</code>
-                </TableCell>
-                <TableCell>
-                  <code className="column-name">{shortly(c.after)}</code>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </>
+    <Stack gap="sm">
+      <Text size="sm" c="dimmed">
+        {heading}
+      </Text>
+      <RecordTable
+        label={heading}
+        rows={changes}
+        rowKey={(c) => c.path}
+        columns={[
+          { key: "path", header: t("config.col.path"), cell: (c) => <code className="column-name">{c.path}</code> },
+          { key: "change", header: t("config.col.change"), cell: (c) => t(`config.change.${c.kind}`) },
+          { key: "before", header: t("config.col.before"), cell: (c) => <code className="column-name">{shortly(c.before)}</code> },
+          { key: "after", header: t("config.col.after"), cell: (c) => <code className="column-name">{shortly(c.after)}</code> },
+        ]}
+      />
+    </Stack>
   );
 }
 
@@ -310,15 +267,20 @@ function Actions({ kind, version }: { kind: Kind; version: ConfigVersion }) {
   };
   const stale = isApiError(move.error) && move.error.status === 412;
   if (allowed.size === 0 && done === null && move.error === null) return null;
+  const close = () => {
+    setAsking(null);
+  };
   return (
-    <div className="journal-actions">
-      <div className="journal-actions__buttons">
+    <Stack gap="sm">
+      <Group gap="sm">
         {allowed.has("edit") && (
           <Button
-            kind="secondary"
+            variant="default"
             disabled={move.isPending}
             onClick={() => {
-              void navigate(`/admin/configurations/${kind.resource}/${encodeURIComponent(version.config_id)}/edit?version=${String(version.version)}`);
+              void navigate(
+                `/admin/configurations/${kind.resource}/${encodeURIComponent(version.config_id)}/edit?version=${String(version.version)}`,
+              );
             }}
           >
             {t("config.action.edit")}
@@ -327,81 +289,139 @@ function Actions({ kind, version }: { kind: Kind; version: ConfigVersion }) {
         {(["submit", "approve", "activate"] as const)
           .filter((verb) => allowed.has(verb))
           .map((verb) => (
-            <Button key={verb} disabled={move.isPending} onClick={() => { act(verb); }}>
+            <Button
+              key={verb}
+              disabled={move.isPending}
+              onClick={() => {
+                act(verb);
+              }}
+            >
               {t(`config.action.${verb}`)}
             </Button>
           ))}
         {allowed.has("reject") && (
-          <Button kind="danger--tertiary" disabled={move.isPending} onClick={() => { setAsking("reject"); }}>
+          <Button
+            variant="outline"
+            color="red"
+            disabled={move.isPending}
+            onClick={() => {
+              setAsking("reject");
+            }}
+          >
             {t("config.action.reject")}
           </Button>
         )}
         {allowed.has("retire") && (
-          <Button kind="danger--ghost" disabled={move.isPending} onClick={() => { setAsking("retire"); }}>
+          <Button
+            variant="subtle"
+            color="red"
+            disabled={move.isPending}
+            onClick={() => {
+              setAsking("retire");
+            }}
+          >
             {t("config.action.retire")}
           </Button>
         )}
-      </div>
-      <div aria-live="polite" className="journal-actions__status">
-        {done !== null && (
-          <InlineNotification kind="success" title={done} lowContrast onClose={() => { setDone(null); }} />
-        )}
-      </div>
+      </Group>
+      {done !== null && (
+        <Notice
+          onClose={() => {
+            setDone(null);
+          }}
+        >
+          {done}
+        </Notice>
+      )}
       {move.error !== null && (
         <ProblemNotice
           error={move.error}
           issues
-          {...(stale ? { onRetry: () => { move.reset(); window.location.reload(); } } : {})}
+          {...(stale
+            ? {
+                onRetry: () => {
+                  move.reset();
+                  window.location.reload();
+                },
+              }
+            : {})}
         />
       )}
       <Modal
-        open={asking === "reject"}
-        danger
-        modalHeading={t("config.reject.title", { version: version.version })}
-        primaryButtonText={t("config.action.reject")}
-        secondaryButtonText={t("journal.confirm.back")}
-        primaryButtonDisabled={reason.trim() === ""}
-        onRequestClose={() => { setAsking(null); }}
-        onRequestSubmit={() => {
-          setAsking(null);
-          act("reject", { reason: reason.trim() });
-          setReason("");
-        }}
+        opened={asking === "reject"}
+        onClose={close}
+        title={t("config.reject.title", { version: version.version })}
+        closeButtonProps={{ "aria-label": t("app.close") }}
+        size="lg"
       >
-        <TextArea
-          id="config-reject-reason"
-          labelText={t("journal.reject.reason")}
-          helperText={t("config.reject.help")}
-          value={reason}
-          maxLength={2000}
-          onChange={(e) => { setReason(e.target.value); }}
-        />
+        <Stack gap="md">
+          <Textarea
+            id="config-reject-reason"
+            label={t("journal.reject.reason")}
+            description={t("config.reject.help")}
+            value={reason}
+            maxLength={2000}
+            autosize
+            minRows={3}
+            data-autofocus
+            onChange={(event) => {
+              setReason(event.currentTarget.value);
+            }}
+          />
+          <Group justify="flex-end" gap="sm">
+            <Button variant="default" onClick={close}>
+              {t("journal.confirm.back")}
+            </Button>
+            <Button
+              color="red"
+              disabled={reason.trim() === ""}
+              onClick={() => {
+                setAsking(null);
+                act("reject", { reason: reason.trim() });
+                setReason("");
+              }}
+            >
+              {t("config.action.reject")}
+            </Button>
+          </Group>
+        </Stack>
       </Modal>
       <Modal
-        open={asking === "retire"}
-        danger
-        modalHeading={t("config.retire.title", { version: version.version })}
-        primaryButtonText={t("config.action.retire")}
-        secondaryButtonText={t("journal.confirm.back")}
-        onRequestClose={() => { setAsking(null); }}
-        primaryButtonDisabled={until <= version.effective_from}
-        onRequestSubmit={() => {
-          setAsking(null);
-          act("retire", { effective_to: until });
-        }}
+        opened={asking === "retire"}
+        onClose={close}
+        title={t("config.retire.title", { version: version.version })}
+        closeButtonProps={{ "aria-label": t("app.close") }}
       >
-        <p className="helper-block">{t("config.retire.detail")}</p>
-        <TextInput
-          id="config-retire-until"
-          type="date"
-          labelText={t("config.retire.until")}
-          helperText={t("config.retire.untilHelp", { from: formatDate(version.effective_from) })}
-          value={until}
-          invalid={until <= version.effective_from}
-          invalidText={t("config.retire.untilAfter", { from: formatDate(version.effective_from) })}
-          onChange={(e) => { setUntil(e.target.value); }}
-        />
+        <Stack gap="md">
+          <Text size="sm">{t("config.retire.detail")}</Text>
+          <TextInput
+            id="config-retire-until"
+            type="date"
+            label={t("config.retire.until")}
+            description={t("config.retire.untilHelp", { from: formatDate(version.effective_from) })}
+            value={until}
+            error={until <= version.effective_from ? t("config.retire.untilAfter", { from: formatDate(version.effective_from) }) : undefined}
+            onChange={(event) => {
+              setUntil(event.currentTarget.value);
+            }}
+          />
+          <Group justify="flex-end" gap="sm">
+            <Button variant="default" onClick={close}>
+              {t("journal.confirm.back")}
+            </Button>
+            <Button
+              color="red"
+              disabled={until <= version.effective_from}
+              onClick={() => {
+                setAsking(null);
+                act("retire", { effective_to: until });
+              }}
+            >
+              {t("config.action.retire")}
+            </Button>
+          </Group>
+        </Stack>
       </Modal>
-    </div>
+    </Stack>
   );
 }

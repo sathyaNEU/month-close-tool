@@ -1,3 +1,6 @@
+// An address the UI doesn't have: say so, and offer the way home.
+
+import { Anchor } from "@mantine/core";
 import { Link } from "react-router";
 
 import { PageHeader } from "../components/common";
@@ -7,7 +10,9 @@ export function NotFound() {
   return (
     <>
       <PageHeader title={t("notFound.title")} subtitle={t("notFound.detail")} />
-      <Link to="/">{t("notFound.home")}</Link>
+      <Anchor component={Link} to="/">
+        {t("notFound.home")}
+      </Anchor>
     </>
   );
 }

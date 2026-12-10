@@ -21,7 +21,7 @@ export function journalNumber(j: Pick<JournalSummary, "entity_id" | "number">): 
 }
 
 export function JournalAmount({ journal, exponent }: { journal: JournalSummary; exponent: ((c: string) => number) | undefined }) {
-  if (exponent === undefined) return <span className="muted">…</span>;
+  if (exponent === undefined) return <span aria-busy="true">…</span>;
   return <Money minor={journal.total_debit_minor} currency={journal.currency} exponent={exponent(journal.currency)} />;
 }
 

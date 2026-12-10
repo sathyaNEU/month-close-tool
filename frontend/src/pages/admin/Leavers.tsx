@@ -1,7 +1,8 @@
-// Leavers (Stage 13c, ADR-0029): a grantee who hasn't signed in for a while (dormant), or whom the workspace lists as
-// inactive or not at all (gone). The app marks them; a reviewer decides what happens to their grants.
+// Leavers (Stage 13c, ADR-0029; Mantine since Stage 14): a grantee who hasn't signed in for a while (dormant), or whom
+// the workspace lists as inactive or not at all (gone). The app marks them; a reviewer decides what happens to their
+// grants.
 
-import { InlineNotification, Tag } from "@carbon/react";
+import { Alert, Badge } from "@mantine/core";
 
 import { useWorkspaceDirectory } from "../../api/queries";
 import { formatDate } from "../../i18n/format";
@@ -26,9 +27,9 @@ export function LeaverTag({ item }: { item: Marked }) {
   const label = leaverLabel(item);
   if (label === null) return null;
   return (
-    <Tag type={item.leaver === "gone" ? "red" : "warm-gray"} size="sm">
+    <Badge color={item.leaver === "gone" ? "red" : "yellow"} variant="light" radius="sm" tt="none" ml={6}>
       {label}
-    </Tag>
+    </Badge>
   );
 }
 
@@ -39,24 +40,16 @@ export function DirectoryNotice() {
   const refused = directory.data?.refused ?? 0;
   if (directory.data?.readable === false) {
     return (
-      <InlineNotification
-        kind="info"
-        lowContrast
-        hideCloseButton
-        title={t("leavers.directoryUnreadable.title")}
-        subtitle={t("leavers.directoryUnreadable")}
-      />
+      <Alert color="blue" variant="light" title={t("leavers.directoryUnreadable.title")}>
+        {t("leavers.directoryUnreadable")}
+      </Alert>
     );
   }
   if (refused > 0) {
     return (
-      <InlineNotification
-        kind="warning"
-        lowContrast
-        hideCloseButton
-        title={t("leavers.refused.title")}
-        subtitle={t("leavers.refused", { count: refused })}
-      />
+      <Alert color="yellow" variant="light" title={t("leavers.refused.title")}>
+        {t("leavers.refused", { count: refused })}
+      </Alert>
     );
   }
   return null;

@@ -127,7 +127,8 @@ export const CANVAS = { light: "#f5f7f9", dark: "#0f1418" }; // closewise.css's 
  *   4.3:1, its orange 3.6:1), is darkened until it reads;
  * - white text on a filled colour (buttons, filled badges), and an outline button's text on the page, darken their
  *   colour until they read (Mantine's red is 3.9:1; the brand's dark-scheme teal 3.0:1);
- * - error text is red 6 on light pages, 3.3:1 on white, and red 8 on dark ones: each moves until it reads;
+ * - error text is red 6 on light pages, 3.3:1 on white, and red 8 on dark ones: each moves until it reads, on the
+ *   page and on an input (an invalid input shows its text in it);
  * - dimmed text (subtitles, breadcrumbs, hints) is gray 6 on light pages, 3.3:1 on white, and dark 2 on dark ones,
  *   4.0:1: slate 8 (5.5:1) and dark 1 (7.7:1) instead. */
 export const cssVariables: CSSVariablesResolver = (current) => {
@@ -150,6 +151,7 @@ export const cssVariables: CSSVariablesResolver = (current) => {
     if (outline !== shades[shade.light]) light[`--mantine-color-${name}-outline`] = outline;
   }
   light["--mantine-color-error"] = readableOn(current.colors.red[6], WHITE);
-  dark["--mantine-color-error"] = readableOn(current.colors.red[8], current.colors.dark[7]);
+  // on an input's background (dark 6): the lightest an error's text stands on in the dark scheme
+  dark["--mantine-color-error"] = readableOn(current.colors.red[8], current.colors.dark[6]);
   return { variables: {}, light, dark };
 };
