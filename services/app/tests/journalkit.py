@@ -70,7 +70,7 @@ def calendar_days(holidays: frozenset[date] = US_FED_2026) -> dict[date, bool]:
 def activate(engine: Engine, kind: ConfigKind, config_id: str, model: BaseModel, *, version: int = 1) -> None:
     """Make a configuration version active directly (the maker-checker API has its own tests)."""
     entities: list[str] = []  # the entity-scoped kinds name their entities
-    if kind == ConfigKind.RECURRING_JOURNAL:
+    if kind in (ConfigKind.RECURRING_JOURNAL, ConfigKind.JOURNAL_RULE):  # Stage 16b: a rule belongs to its entity
         entities = [model.entity_id]  # type: ignore[attr-defined]
     elif kind == ConfigKind.MATCH_SET:
         entities = list(model.entity_ids)  # type: ignore[attr-defined]

@@ -5459,6 +5459,55 @@ def _gate_16b1() -> Gate:
 GATES["16b1"] = _gate_16b1()
 
 
+def _adr_16b2(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0041-journal-rules.md"
+    content = adr.read_text(encoding="utf-8") if adr.exists() else ""
+    recorded = "Status: proposed with Stage 16b-1 and 16b-2" in content and "### Running a rule (16b-2)" in content
+    return recorded, f"ADR-0041 {'records' if recorded else 'does not record'} 16b-2's decisions"
+
+
+_16B2_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A rule's run books a match set's differences once each, in the period they cleared in or as prior-period "
+        "adjustments in the first open one after it; open items past their days, up to the cap, for review; a "
+        "reconciliation's adjustments at its period's end, linked; a journal whose submission is refused stays a "
+        "draft and the run says why; a run books at most its limit and says more wait; what the owner can no longer "
+        "prepare is skipped with why; runs are queued by preparers or settled matching runs, run by the scheduler, "
+        "and a run a stopped instance left is failed",
+        lambda _: _tests("app", "test_journal_rule_runs::", at_least=7),
+    ),
+    (
+        "Every POST replays, a run queued included; the authorization matrix covers the runs' routes in their entity; "
+        "every route declares its access and pages its lists; the runs are kept and the groups' links can't change; "
+        "migration 0029 goes down and up again; the evidence pack holds every table, the runs and links included",
+        lambda _: _combine(
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("app", "test_route_inventory", at_least=5),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+            _tests("app", "test_the_pack_holds_the_period_of_its_entity_and_its_manifest_checks_every_file"),
+        ),
+    ),
+    ("ADR-0041 records 16b-2's decisions", _adr_16b2),
+]
+
+
+def _gate_16b2() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (16b-1): {name}", check)
+        for name, check in GATES["16b1"].criteria
+    ]
+    return Gate(
+        number="16b2",
+        title="Stage 16b-2: running journal rules",
+        steps=_12a_steps("16b2"),
+        criteria=[*_16B2_CRITERIA, *regression],
+    )
+
+
+GATES["16b2"] = _gate_16b2()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

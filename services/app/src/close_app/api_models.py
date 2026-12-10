@@ -72,7 +72,7 @@ class JournalSummary(_Described):
     description: str
     header: dict[str, Any]
     status: JournalStatus
-    source: Literal["manual", "import", "recurring", "reversal", "matching"]  # matching: Stage 15e-3
+    source: Literal["manual", "import", "recurring", "reversal", "matching", "rule"]  # 15e-3 matching, 16b rule
     auto_reverse: bool
     revision: int
     content_hash: str
@@ -114,6 +114,9 @@ class JournalSummary(_Described):
     ledger_line_count: int | None
     conversion_hash: str | None
     row_version: int
+    rule_id: str | None  # Stage 16b: the journal rule that made it, and its version
+    rule_version: int | None
+    original_period: str | None  # a prior-period adjustment: the period it belongs to, booked in a later one
     etag: str
 
 
@@ -1204,6 +1207,38 @@ class MatchingRun(_Described):
     result: dict[str, Any] | None
     settled_at: str | None
     row_version: int
+
+
+class JournalRuleRun(_Described):
+    """A run of a journal rule (Stage 16b, ADR-0041): queued by a journal preparer for a period, or by a matching run of
+    the match set it reads, then run by the scheduler. ``sources_read`` counts what it read, booked sources included;
+    ``journals_made`` the journals it made (some left drafts, listed in ``skips`` with why); ``skipped`` the sources it
+    couldn't book, the first 200 of them in ``skips``. ``more_to_read`` says more wait for the next run."""
+
+    run_id: str
+    entity_id: str
+    rule_id: str
+    rule_version: int
+    period: str
+    trigger: Literal["person", "matching_run"]
+    matching_run_id: str | None
+    requested_by: str
+    requested_at: str
+    status: Literal["queued", "running", "succeeded", "failed"]
+    started_at: str | None
+    finished_at: str | None
+    read_versions: dict[str, int]
+    sources_read: int | None
+    journals_made: int | None
+    skipped: int | None
+    skips: list[dict[str, str]]
+    more_to_read: bool
+    reason: str | None
+
+
+class JournalRuleRunList(_Described):
+    items: list[JournalRuleRun]
+    next_cursor: str | None = None  # send it back as ``cursor`` for the next page; None on the last
 
 
 class MatchingRunList(_Described):

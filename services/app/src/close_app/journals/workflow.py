@@ -178,6 +178,8 @@ def create(
     recurring: tuple[str, str] | None = None,
     reverses: UUID | None = None,
     auto_reverse: bool | None = None,
+    rule: tuple[str, int] | None = None,
+    original_period: str | None = None,
 ) -> RowMapping:
     draft = in_functional(draft, setup.entity(draft.entity_id).functional_currency)
     template, version, entity = checked(setup, draft)
@@ -194,6 +196,8 @@ def create(
         import_id=import_id,
         recurring=recurring,
         reverses=reverses,
+        rule=rule,
+        original_period=original_period,
     )
     store.history(tx, action="create", actor=actor, journal=row, to_status="draft")
     store.audit_event(tx, actor, "create", row, request_id, source=source, preparer=created_by)

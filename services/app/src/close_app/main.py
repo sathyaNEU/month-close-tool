@@ -23,6 +23,7 @@ from close_app.routers import (
     governance,
     groups,
     health,
+    journal_rules,
     journals,
     ledger,
     matching,
@@ -54,6 +55,7 @@ ROUTERS: Final = (
     posting.router,
     ledger.router,
     matching.router,  # Stage 15a
+    journal_rules.router,  # Stage 16b: journal rules' runs
     rates.router,
     personal_data.router,
     configs.router,

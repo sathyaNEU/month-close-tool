@@ -2258,6 +2258,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/journal-rule-runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Journal Rule Run */
+        get: operations["get_journal_rule_run_api_v1_journal_rule_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/journal-rules": {
         parameters: {
             query?: never;
@@ -2391,6 +2408,31 @@ export interface paths {
         put?: never;
         /** Submit Journal Rule */
         post: operations["submit_journal_rule_api_v1_journal_rules__config_id__versions__version__submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/journal-rules/{rule_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Journal Rule Runs
+         * @description The rule's runs, newest first, a page at a time.
+         */
+        get: operations["list_journal_rule_runs_api_v1_journal_rules__rule_id__runs_get"];
+        put?: never;
+        /**
+         * Queue Journal Rule Run
+         * @description Queue a run of the rule's active version for the entity and the period: the scheduler runs it. A run of the same
+         *     rule, entity and period already waiting is answered instead.
+         */
+        post: operations["queue_journal_rule_run_api_v1_journal_rules__rule_id__runs_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5727,6 +5769,23 @@ export interface components {
             /** Tasks */
             tasks: components["schemas"]["CloseTask"][];
         };
+        /** RunBody */
+        close_app__routers__journal_rules__RunBody: {
+            /** Entity Id */
+            entity_id: string;
+            /** Period */
+            period: string;
+        };
+        /** RunBody */
+        close_app__routers__ledger__RunBody: {
+            /** Entity Id */
+            entity_id: string;
+        };
+        /** RunBody */
+        close_app__routers__posting__RunBody: {
+            /** Entity Id */
+            entity_id: string;
+        };
         /** CloseTask */
         CloseTask: {
             /** Check Name */
@@ -6784,6 +6843,8 @@ export interface components {
             matrix_version: number | null;
             /** Number */
             number: number;
+            /** Original Period */
+            original_period: string | null;
             /** Period */
             period: string;
             /** Posted At */
@@ -6812,11 +6873,15 @@ export interface components {
             routing: Record<string, never> | null;
             /** Row Version */
             row_version: number;
+            /** Rule Id */
+            rule_id: string | null;
+            /** Rule Version */
+            rule_version: number | null;
             /**
              * Source
              * @enum {string}
              */
-            source: "manual" | "import" | "recurring" | "reversal" | "matching";
+            source: "manual" | "import" | "recurring" | "reversal" | "matching" | "rule";
             /**
              * Status
              * @enum {string}
@@ -7041,6 +7106,70 @@ export interface components {
             next_cursor: string | null;
         };
         /**
+         * JournalRuleRun
+         * @description A run of a journal rule (Stage 16b, ADR-0041): queued by a journal preparer for a period, or by a matching run of
+         *     the match set it reads, then run by the scheduler. ``sources_read`` counts what it read, booked sources included;
+         *     ``journals_made`` the journals it made (some left drafts, listed in ``skips`` with why); ``skipped`` the sources it
+         *     couldn't book, the first 200 of them in ``skips``. ``more_to_read`` says more wait for the next run.
+         */
+        JournalRuleRun: {
+            /** Entity Id */
+            entity_id: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Journals Made */
+            journals_made: number | null;
+            /** Matching Run Id */
+            matching_run_id: string | null;
+            /** More To Read */
+            more_to_read: boolean;
+            /** Period */
+            period: string;
+            /** Read Versions */
+            read_versions: {
+                [key: string]: number;
+            };
+            /** Reason */
+            reason: string | null;
+            /** Requested At */
+            requested_at: string;
+            /** Requested By */
+            requested_by: string;
+            /** Rule Id */
+            rule_id: string;
+            /** Rule Version */
+            rule_version: number;
+            /** Run Id */
+            run_id: string;
+            /** Skipped */
+            skipped: number | null;
+            /** Skips */
+            skips: {
+                [key: string]: string;
+            }[];
+            /** Sources Read */
+            sources_read: number | null;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "person" | "matching_run";
+        };
+        /** JournalRuleRunList */
+        JournalRuleRunList: {
+            /** Items */
+            items: components["schemas"]["JournalRuleRun"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /**
          * JournalSetup
          * @description What a journal editor needs for one entity, from the active configuration.
          */
@@ -7122,6 +7251,8 @@ export interface components {
             matrix_version: number | null;
             /** Number */
             number: number;
+            /** Original Period */
+            original_period: string | null;
             /** Period */
             period: string;
             /** Posted At */
@@ -7150,11 +7281,15 @@ export interface components {
             routing: Record<string, never> | null;
             /** Row Version */
             row_version: number;
+            /** Rule Id */
+            rule_id: string | null;
+            /** Rule Version */
+            rule_version: number | null;
             /**
              * Source
              * @enum {string}
              */
-            source: "manual" | "import" | "recurring" | "reversal" | "matching";
+            source: "manual" | "import" | "recurring" | "reversal" | "matching" | "rule";
             /**
              * Status
              * @enum {string}
@@ -9086,11 +9221,6 @@ export interface components {
             accounts: components["schemas"]["RollForwardAccount"][];
             /** Period */
             period: string;
-        };
-        /** RunBody */
-        RunBody: {
-            /** Entity Id */
-            entity_id: string;
         };
         /** SearchBody */
         SearchBody: {
@@ -15230,6 +15360,37 @@ export interface operations {
             };
         };
     };
+    get_journal_rule_run_api_v1_journal_rule_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalRuleRun"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_journal_rule_api_v1_journal_rules_get: {
         parameters: {
             query?: never;
@@ -15605,6 +15766,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConfigVersion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_journal_rule_runs_api_v1_journal_rules__rule_id__runs_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                entity_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalRuleRunList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    queue_journal_rule_run_api_v1_journal_rules__rule_id__runs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["close_app__routers__journal_rules__RunBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalRuleRun"];
                 };
             };
             /** @description Validation Error */
@@ -16081,7 +16314,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RunBody"];
+                "application/json": components["schemas"]["close_app__routers__ledger__RunBody"];
             };
         };
         responses: {
@@ -19016,7 +19249,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RunBody"];
+                "application/json": components["schemas"]["close_app__routers__posting__RunBody"];
             };
         };
         responses: {

@@ -32,6 +32,7 @@ from sqlalchemy import Connection, Engine, RowMapping, text
 
 from close_app import audit
 from close_app.errors import Problem
+from close_app.journals import rules as journal_rules
 from close_app.matching import commands, review
 from close_app.matching.tables import snapshot_columns
 from close_contracts.canonical_json import content_sha256
@@ -250,6 +251,7 @@ def _settle(tx: Connection, run: RowMapping, state: str, result: dict[str, Any] 
     applied = commands.settle(tx, run, status, result)
     if done and result is not None:
         review.settle(tx, run, result)  # Stage 15b-3: the exceptions it found, and those it cleared
+        journal_rules.after_matching(tx, run)  # Stage 16b: a run of each active rule that reads the match set
     totals = {k: result.get(k) for k in TOTALS} if done and result is not None else None
     tx.execute(
         _SETTLE,

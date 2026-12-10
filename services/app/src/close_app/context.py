@@ -20,6 +20,7 @@ from close_app.close import checklists as close_checklists
 from close_app.close import supporting as close_supporting
 from close_app.groups import DatabricksGroups, GroupSource, Memberships
 from close_app.journals import posting as journal_posting
+from close_app.journals import rules as journal_rules
 from close_app.journals import tasks as journal_tasks
 from close_app.leavers import DatabricksDirectory, Directory
 from close_app.ledger import journaling as ledger_journaling
@@ -53,7 +54,7 @@ from close_platform.query.writers import DataFrameHistory, HistoryReader
 from close_platform.runs import Attempt, Run
 from close_platform.scheduler import PeriodicTask, Scheduler
 
-SCHEMA_HEAD = "0028"  # must equal the Alembic head; asserted by tests/test_migrations.py
+SCHEMA_HEAD = "0029"  # must equal the Alembic head; asserted by tests/test_migrations.py
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 CREDENTIAL_REFRESH_S: Final = 60  # each instance checks its Lakebase token this often; it renews 10 min before expiry
 
@@ -242,6 +243,11 @@ class AppContext:
                     "matching-reconcile",
                     timedelta(seconds=self.settings.poll_interval_s),
                     lambda: matching_runs.reconcile(self.engine, self.coordinator),
+                ),
+                PeriodicTask(  # Stage 16b: journal rules' queued runs (a person's, or a settled matching run's)
+                    "journal-rules",
+                    timedelta(seconds=self.settings.poll_interval_s),
+                    lambda: journal_rules.run_queued(self),
                 ),
                 PeriodicTask(  # Stage 15e-1: uploads' ingests, and the runs of the match sets that read their rows
                     "upload-reconcile",

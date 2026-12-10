@@ -20,6 +20,9 @@
   a person's and a group's.
 - **Matching runs** (Stage 15a) of the entity asked for in that window: which match set's version ran, its outcome,
   and its totals.
+- **Journal rules' runs** (Stage 16b-2) for the entity and period: who or what asked, the rule's version, what each
+  read, made and skipped, and why. The journals themselves carry the rule, its version and, for a prior-period
+  adjustment, the period it belongs to; the matched groups whose difference a journal books are linked to it.
 - **The writer check** (``ledger_writers.csv``): every commit to the engine's match and ledger tables from a day before
   the period's first day to the pack's generation, who made it and whether it was the engine's jobs, read from the
   tables' Delta history after the snapshot (``close.ledger_writers``); its summary is in the manifest.
@@ -75,6 +78,16 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
         "SELECT * FROM journal_match_items WHERE journal_id IN "
         "(SELECT journal_id FROM journals WHERE entity_id = :e AND period = :p) "
         "ORDER BY journal_id, match_set_id, match_item_id",
+    ),
+    (  # Stage 16b-2: the matched groups whose difference each of the period's journals books
+        "journal_match_groups.csv",
+        "SELECT * FROM journal_match_groups WHERE journal_id IN "
+        "(SELECT journal_id FROM journals WHERE entity_id = :e AND period = :p) "
+        "ORDER BY journal_id, match_set_id, group_id",
+    ),
+    (  # and the journal rules' runs for the period
+        "journal_rule_runs.csv",
+        "SELECT * FROM journal_rule_runs WHERE entity_id = :e AND period = :p ORDER BY requested_at, run_id",
     ),
     ("reconciliations.csv", "SELECT * FROM reconciliations WHERE entity_id = :e AND period = :p ORDER BY profile_id"),
     (

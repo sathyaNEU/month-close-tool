@@ -88,6 +88,9 @@ _RECENT: Final = {
         "SELECT * FROM matching_runs WHERE entity_id = ANY (:e) AND (CAST(:ms AS text) IS NULL OR match_set_id = :ms)"
     ),
     "pii_erasures": "SELECT * FROM pii_erasures WHERE true",
+    "journal_rule_runs": (  # Stage 16b: a rule's runs
+        "SELECT * FROM journal_rule_runs WHERE entity_id = ANY (:e) AND rule_id = :r"
+    ),
 }
 _AFTER_RECENT: Final = (
     " AND (requested_at < CAST(:ct AS timestamptz) "

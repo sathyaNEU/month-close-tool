@@ -42,6 +42,7 @@ from close_contracts.config.data_source import DataSource
 from close_contracts.config.envelope import ConfigKind
 from close_contracts.default_sources import BY_ID as SOURCES
 from close_contracts.queryable import MATCH_GROUP_ITEMS, MATCH_GROUPS, MATCH_ITEM_STATE_LOG, MATCH_ITEMS
+from close_contracts.samples.journal_rules import SAMPLE_RULES
 from close_contracts.templates import BY_ID as TEMPLATES
 from close_platform.query.reference import ReferenceBackend
 from close_platform.query.tables import TableColumn
@@ -184,6 +185,9 @@ MX = "/api/v1/matching/exceptions"  # Stage 15b-3: items left open too long
 MV = "/api/v1/matching/views"  # Stage 15d: the workspace's saved views
 MU = "/api/v1/matching/uploads"  # Stage 15e-1: files uploaded to data sources
 MT = "/api/v1/matching/tables"  # Stage 15e-2: tables already in Databricks, registered as data sources' inputs
+JRR = "/api/v1/journal-rules/{rule_id}/runs"  # Stage 16b-2: a journal rule's runs, queued and listed
+JRN = "/api/v1/journal-rule-runs"  # and one of them
+MATRIX_RULE = SAMPLE_RULES[1]  # active in US01 in the world, so a run of it can be queued
 UPLOAD_SOURCE = DataSource.model_validate(
     {
         "source_id": "matrix_uploads",
@@ -223,12 +227,16 @@ QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need 
     "/api/v1/people": "ids=1001",
     "/api/v1/journal-counts": "entity_id=US01",  # Stage 12a
     MU: "entity_id=US01",  # Stage 15e-1: the uploads in US01; and an upload's entity
+    JRR: "entity_id=US01",  # Stage 16b-2: the rule's runs in US01
 }
 JOURNAL_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", J, in_us01(READERS), None),
     ("GET", "/api/v1/journal-counts", in_us01(READERS), None),  # Stage 12a: Home's tiles
     ("GET", "/api/v1/journal-setup", in_us01(READERS), None),  # Stage 9a: what an editor needs
     ("GET", "/api/v1/recurring-schedule", in_us01(READERS), None),  # Stage 9b: the recurring journals' schedule
+    ("POST", JRR, in_us01(PREPARERS), {"entity_id": "US01", "period": "2026-09"}),  # Stage 16b-2
+    ("GET", JRR, in_us01(READERS), None),
+    ("GET", JRN + "/{run_id}", in_us01(READERS), None),
     ("POST", J, in_us01(PREPARERS), "journal"),
     ("GET", JID, in_us01(READERS), None),
     ("PUT", JID, in_us01(PREPARERS), "journal"),
@@ -831,6 +839,7 @@ def world(client: TestClient, engine: Engine, lake: ReferenceBackend, ctx: AppCo
         assign(engine, SETUP_AUTHOR, "config_author", scope)
     assign(engine, SETUP_AUTHOR, "match_preparer", "US01")
     activate(engine, ConfigKind.DATA_SOURCE, UPLOAD_SOURCE.source_id, UPLOAD_SOURCE)  # Stage 15e-1
+    activate(engine, ConfigKind.JOURNAL_RULE, MATRIX_RULE.rule_id, MATRIX_RULE)  # Stage 16b-2
     for resource in GLOBAL_RESOURCES:  # in dependency order: a definition needs its event type and mapping
         key = {"Idempotency-Key": f"setup-{uuid.uuid4()}"}
         r = client.post(f"/api/v1/{resource}", json=_body(f"body:{resource}"), headers=_headers(SETUP_AUTHOR, **key))
@@ -893,6 +902,16 @@ def world(client: TestClient, engine: Engine, lake: ReferenceBackend, ctx: AppCo
             ),
             {"id": upload_id},
         )
+        rule_run = uuid.uuid4()  # Stage 16b-2: a finished run of the world's rule
+        tx.execute(
+            text(
+                "INSERT INTO journal_rule_runs (run_id, entity_id, rule_id, rule_version, period, trigger, "
+                "requested_by, status, started_at, sources_read, journals_made, skipped, finished_at) VALUES (:id, "
+                "'US01', :rule, 1, '2026-08', 'person', 'matrix-maker', 'succeeded', clock_timestamp(), 0, 0, 0, "
+                "clock_timestamp())"
+            ),
+            {"id": rule_run, "rule": MATRIX_RULE.rule_id},
+        )
         exception_id = uuid.uuid4()  # Stage 15b-3: an exception the world's run found
         tx.execute(
             text(
@@ -911,13 +930,15 @@ def world(client: TestClient, engine: Engine, lake: ReferenceBackend, ctx: AppCo
         "exception_id": str(exception_id),
         "upload_id": str(upload_id),
         "table_name": "matrix.ext.lines",
+        "rule_id": MATRIX_RULE.rule_id,
+        "journal_rule_run_id": str(rule_run),
     }
 
 
 def _run_and_result_ids(world: dict[str, str], path: str) -> dict[str, str]:
     """The world's run of the path's kind, and for a match set's results the world's match."""
     runs = {R: "posting_run_id", JR: "journaling_run_id", MR: "matching_run_id", SR: "supporting_run_id",
-            PD: "erasure_id"}  # fmt: skip
+            PD: "erasure_id", JRN: "journal_rule_run_id"}  # fmt: skip
     found: dict[str, str] = {}
     for prefix, key in runs.items():  # in this order: a later prefix wins, as it always did
         if path.startswith(prefix):

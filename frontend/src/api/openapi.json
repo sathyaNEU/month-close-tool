@@ -5563,6 +5563,17 @@
             "title": "Number",
             "type": "integer"
           },
+          "original_period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Period"
+          },
           "period": {
             "title": "Period",
             "type": "string"
@@ -5696,13 +5707,36 @@
             "title": "Row Version",
             "type": "integer"
           },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
+          },
+          "rule_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Version"
+          },
           "source": {
             "enum": [
               "manual",
               "import",
               "recurring",
               "reversal",
-              "matching"
+              "matching",
+              "rule"
             ],
             "title": "Source",
             "type": "string"
@@ -5817,6 +5851,9 @@
           "ledger_line_count",
           "conversion_hash",
           "row_version",
+          "rule_id",
+          "rule_version",
+          "original_period",
           "etag",
           "lines",
           "approvals",
@@ -6150,6 +6187,207 @@
         "title": "JournalList",
         "type": "object"
       },
+      "JournalRuleRun": {
+        "additionalProperties": false,
+        "description": "A run of a journal rule (Stage 16b, ADR-0041): queued by a journal preparer for a period, or by a matching run of\nthe match set it reads, then run by the scheduler. ``sources_read`` counts what it read, booked sources included;\n``journals_made`` the journals it made (some left drafts, listed in ``skips`` with why); ``skipped`` the sources it\ncouldn't book, the first 200 of them in ``skips``. ``more_to_read`` says more wait for the next run.",
+        "properties": {
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "journals_made": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journals Made"
+          },
+          "matching_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matching Run Id"
+          },
+          "more_to_read": {
+            "title": "More To Read",
+            "type": "boolean"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "read_versions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Read Versions",
+            "type": "object"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "requested_at": {
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "rule_version": {
+            "title": "Rule Version",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "skipped": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped"
+          },
+          "skips": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Skips",
+            "type": "array"
+          },
+          "sources_read": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sources Read"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "person",
+              "matching_run"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "entity_id",
+          "rule_id",
+          "rule_version",
+          "period",
+          "trigger",
+          "matching_run_id",
+          "requested_by",
+          "requested_at",
+          "status",
+          "started_at",
+          "finished_at",
+          "read_versions",
+          "sources_read",
+          "journals_made",
+          "skipped",
+          "skips",
+          "more_to_read",
+          "reason"
+        ],
+        "title": "JournalRuleRun",
+        "type": "object"
+      },
+      "JournalRuleRunList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JournalRuleRun"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "JournalRuleRunList",
+        "type": "object"
+      },
       "JournalSetup": {
         "additionalProperties": false,
         "description": "What a journal editor needs for one entity, from the active configuration.",
@@ -6442,6 +6680,17 @@
             "title": "Number",
             "type": "integer"
           },
+          "original_period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Period"
+          },
           "period": {
             "title": "Period",
             "type": "string"
@@ -6575,13 +6824,36 @@
             "title": "Row Version",
             "type": "integer"
           },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
+          },
+          "rule_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Version"
+          },
           "source": {
             "enum": [
               "manual",
               "import",
               "recurring",
               "reversal",
-              "matching"
+              "matching",
+              "rule"
             ],
             "title": "Source",
             "type": "string"
@@ -6696,6 +6968,9 @@
           "ledger_line_count",
           "conversion_hash",
           "row_version",
+          "rule_id",
+          "rule_version",
+          "original_period",
           "etag"
         ],
         "title": "JournalSummary",
@@ -13253,21 +13528,6 @@
         "title": "RollForwardPeriod",
         "type": "object"
       },
-      "RunBody": {
-        "additionalProperties": false,
-        "properties": {
-          "entity_id": {
-            "pattern": "^[A-Z0-9]{2,16}$",
-            "title": "Entity Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "entity_id"
-        ],
-        "title": "RunBody",
-        "type": "object"
-      },
       "SearchBody": {
         "additionalProperties": false,
         "properties": {
@@ -14442,6 +14702,57 @@
           "checked_at"
         ],
         "title": "WorkspaceDirectory",
+        "type": "object"
+      },
+      "close_app__routers__journal_rules__RunBody": {
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "pattern": "^[A-Z0-9]{2,16}$",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "period": {
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Period",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period"
+        ],
+        "title": "RunBody",
+        "type": "object"
+      },
+      "close_app__routers__ledger__RunBody": {
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "pattern": "^[A-Z0-9]{2,16}$",
+            "title": "Entity Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id"
+        ],
+        "title": "RunBody",
+        "type": "object"
+      },
+      "close_app__routers__posting__RunBody": {
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "pattern": "^[A-Z0-9]{2,16}$",
+            "title": "Entity Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id"
+        ],
+        "title": "RunBody",
         "type": "object"
       }
     }
@@ -26193,6 +26504,49 @@
         "x-close-access": "journal.export"
       }
     },
+    "/api/v1/journal-rule-runs/{run_id}": {
+      "get": {
+        "operationId": "get_journal_rule_run_api_v1_journal_rule_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalRuleRun",
+                  "title": "Response Get Journal Rule Run Api V1 Journal Rule Runs  Run Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Journal Rule Run",
+        "x-close-access": "journal.read"
+      }
+    },
     "/api/v1/journal-rules": {
       "get": {
         "operationId": "list_journal_rule_api_v1_journal_rules_get",
@@ -26992,6 +27346,163 @@
         },
         "summary": "Submit Journal Rule",
         "x-close-access": "config.author"
+      }
+    },
+    "/api/v1/journal-rules/{rule_id}/runs": {
+      "get": {
+        "description": "The rule's runs, newest first, a page at a time.",
+        "operationId": "list_journal_rule_runs_api_v1_journal_rules__rule_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{2,63}$",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Z0-9]{2,16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalRuleRunList",
+                  "title": "Response List Journal Rule Runs Api V1 Journal Rules  Rule Id  Runs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Journal Rule Runs",
+        "x-close-access": "journal.read"
+      },
+      "post": {
+        "description": "Queue a run of the rule's active version for the entity and the period: the scheduler runs it. A run of the same\nrule, entity and period already waiting is answered instead.",
+        "operationId": "queue_journal_rule_run_api_v1_journal_rules__rule_id__runs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{2,63}$",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/close_app__routers__journal_rules__RunBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalRuleRun",
+                  "title": "Response Queue Journal Rule Run Api V1 Journal Rules  Rule Id  Runs Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Queue Journal Rule Run",
+        "x-close-access": "journal.prepare"
       }
     },
     "/api/v1/journal-setup": {
@@ -27942,7 +28453,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RunBody"
+                "$ref": "#/components/schemas/close_app__routers__ledger__RunBody"
               }
             }
           },
@@ -34068,7 +34579,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RunBody"
+                "$ref": "#/components/schemas/close_app__routers__posting__RunBody"
               }
             }
           },

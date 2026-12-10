@@ -17,7 +17,7 @@ from sqlalchemy import Engine, TextClause, text
 
 from close_app import paging, pii
 from close_app.close import checklists, supporting
-from close_app.journals import posting, tasks
+from close_app.journals import posting, rules, tasks
 from close_app.journals.delegations import _MINE
 from close_app.journals.workflow import _DELEGATORS
 
@@ -83,6 +83,11 @@ QUERIES: list[tuple[str, TextClause | str, dict[str, Any]]] = [
     ("journaling_runs_by_entity", paging._RECENT["journaling_runs"] + _NEWEST, {"e": [E], "n": 51}),
     ("supporting_runs_by_entity", paging._RECENT["supporting_runs"] + _NEWEST, {"e": [E], "n": 51}),
     ("pii_erasures_by_time", paging._RECENT["pii_erasures"] + _NEWEST, {"n": 51}),
+    # Stage 16b-2: a rule's runs, the queued ones the scheduler claims, the stale ones it fails, the groups booked
+    ("journal_rule_runs_by_rule", paging._RECENT["journal_rule_runs"] + _NEWEST, {"e": [E], "r": "r1", "n": 51}),
+    ("journal_rule_runs_waiting", rules._CLAIM, {}),
+    ("journal_rule_runs_waiting", rules._STALE, {}),
+    ("journal_match_groups_by_group", rules._GROUPS_BOOKED, {"ms": "t1_orders_stripe", "ids": ["g1"]}),
     (
         "access_review_items_in_order",
         "SELECT * FROM access_review_items WHERE review_id = :id AND scope = ANY (:s) "
@@ -128,6 +133,7 @@ def _indexes_used(plan: Any) -> set[str]:
 ALSO: dict[str, set[str]] = {
     "close_tasks_due": {"close_tasks_entity_id_period_position_key"},
     "journal_approvals_pkey": {"journal_approvals_journal_id_submission_approver_key"},  # both lead with the pair
+    "journal_rule_runs_waiting": {"journal_rule_runs_one_queued"},  # the queued runs either way, never the finished
 }
 
 

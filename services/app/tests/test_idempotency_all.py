@@ -428,11 +428,18 @@ def _reconciliations(r: Replayer, client: TestClient, ctx: AppContext, fake: Fak
 
 
 def _journal_rule(r: Replayer) -> None:
-    """Stage 16b: the sample cash-adjustments rule through maker-checker, a second version rejected, and the first
-    retired."""
+    """Stage 16b: the sample cash-adjustments rule through maker-checker, a run of it queued (16b-2), a second version
+    rejected, and the first retired."""
     base, config_id = "/api/v1/journal-rules", "sample_cash_adjustments"
     body = _journaling_body("journal-rules", config_id)
     active = _flow(r, base, config_id, body["spec"], body["effective_from"])
+    queued = r.post(
+        "/api/v1/journal-rules/{rule_id}/runs",
+        f"{base}/{config_id}/runs",
+        "1001",
+        {"entity_id": "US01", "period": "2026-10"},
+    )
+    assert (queued["status"], queued["rule_version"]) == ("queued", 1)
     _versions_and_rejection(r, "journal-rules", config_id, body, 2)
     retire = {"effective_to": "2027-01-01"}
     r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active["etag"])

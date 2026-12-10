@@ -41,6 +41,7 @@ TABLES = (
     "group_role_assignments, group_memberships, access_review_group_items, workspace_directory, matching_runs"
     ", matching_commands, matching_comments, matching_exceptions, matching_views, matching_upload_rows"
     ", matching_upload_rejects, matching_uploads, matching_tables, reconciliation_item_matches, journal_match_items"
+    ", journal_rule_runs, journal_match_groups"  # Stage 16b
 )
 
 

@@ -22,6 +22,7 @@ FIELDS: Final = (
     "level_since", "approved_at", "bypass_reason", "cancelled_by", "cancelled_at", "posting_run_id", "posted_at",
     "posted_version", "erp_document_id", "erp_confirmed_at", "erp_confirmed_by", "functional_currency",
     "functional_debit_minor", "functional_credit_minor", "ledger_line_count", "conversion_hash", "row_version",
+    "rule_id", "rule_version", "original_period",  # Stage 16b: a rule's journal, and a prior-period adjustment's period
 )  # fmt: skip
 SYSTEM: Final = "system:journal-workflow"  # the actor of automatic steps (reversals, recurring journals)
 APPROVED_OR_LATER: Final = ("approved", "posting", "posted", "erp_confirmed")  # approved, and since (Stage 7b)
@@ -47,8 +48,9 @@ _INSERT: Final = text(
     "INSERT INTO journals (journal_id, entity_id, number, template_id, template_version, period, accounting_date, "
     "currency, functional_currency, description, header, status, source, auto_reverse, revision, content_hash, "
     "total_debit_minor, total_credit_minor, line_count, batch_id, import_id, recurring_id, recurring_period, "
-    "reverses_journal_id, created_by) VALUES (:id, :e, :n, :t, :tv, :p, :d, :c, :fc, :desc, CAST(:h AS jsonb), "
-    "'draft', :src, :ar, 1, :hash, :dr, :cr, :lc, :batch, :imp, :rec, :recp, :rev, :by) RETURNING *"
+    "reverses_journal_id, created_by, rule_id, rule_version, original_period) VALUES (:id, :e, :n, :t, :tv, :p, :d, "
+    ":c, :fc, :desc, CAST(:h AS jsonb), 'draft', :src, :ar, 1, :hash, :dr, :cr, :lc, :batch, :imp, :rec, :recp, :rev, "
+    ":by, :rule, :rv, :op) RETURNING *"
 )
 _CONVERSION: Final = text("SELECT * FROM journal_conversions WHERE journal_id = :id AND submission = :s")
 _INSERT_CONVERSION: Final = text(
@@ -229,6 +231,8 @@ def insert(
     import_id: UUID | None = None,
     recurring: tuple[str, str] | None = None,
     reverses: UUID | None = None,
+    rule: tuple[str, int] | None = None,
+    original_period: str | None = None,
 ) -> RowMapping:
     journal_id = uuid.uuid4()
     values = {
@@ -254,6 +258,9 @@ def insert(
         "recp": recurring[1] if recurring else None,
         "rev": reverses,
         "by": created_by,
+        "rule": rule[0] if rule else None,
+        "rv": rule[1] if rule else None,
+        "op": original_period,
     }
     rows = line_rows(journal_id, 1, draft)
     # The number last (Stage 13c's gate): the entity's drafts take turns at its counter row until this transaction
