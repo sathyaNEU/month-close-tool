@@ -2,7 +2,7 @@
 
 import { parseJson } from "../api/json";
 import type { ChartOfAccounts, JournalingCatalog, JournalingSetup } from "../api/types";
-import { asEventType, asMapping, eventFields } from "../journals/journalingSpecs";
+import { asDefinition, asEventType, asMapping, eventFields } from "../journals/journalingSpecs";
 
 // Every journaling definition published as a sample (docs/samples/journaling), as the server keeps them.
 const PUBLISHED = import.meta.glob<string>("../../../docs/samples/journaling/*.json", {
@@ -71,7 +71,7 @@ export function setupOf(): JournalingSetup {
     event_types: types.map((e) => ({
       type_id: e.type_id,
       version: 1,
-      status: "active",
+      status: "active" as const,
       event_type: e.event_type,
       description: e.description,
       fields: eventFields(e).map((name) => ({
@@ -87,12 +87,21 @@ export function setupOf(): JournalingSetup {
     })),
     event_types_total: types.length,
     mappings: MAPPINGS.map(asMapping).map((m) => ({
-      mapping_id: m.mapping_id, version: 1, status: "active", description: m.description, keys: m.keys,
+      mapping_id: m.mapping_id, version: 1, status: "active" as const, description: m.description, keys: m.keys,
       rows: m.rows.length, default_account: m.default_account,
     })), // prettier-ignore
     mappings_total: MAPPINGS.length,
-    definitions: [],
-    definitions_total: 0,
+    definitions: DEFINITIONS.map(asDefinition).map((d) => ({
+      definition_id: d.definition_id,
+      version: 1,
+      status: "active" as const,
+      name: d.name,
+      event_types: d.event_types,
+      lines: d.lines.length,
+      mappings: [...new Set(d.lines.flatMap((l) => (l.account.mapping === null ? [] : [l.account.mapping])))].sort(),
+      accounts: [...new Set(d.lines.flatMap((l) => (l.account.account === null ? [] : [l.account.account])))].sort(),
+    })),
+    definitions_total: DEFINITIONS.length,
     chart: CHART,
     dimensions: DIMENSIONS,
   };

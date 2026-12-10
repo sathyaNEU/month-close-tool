@@ -1,5 +1,19 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, late night: 16e-3 built, so 16e and Stage 16 are complete)
+
+- **16e-3 built** ([stage-16e3-summary.md](stage-16e3-summary.md), [ADR-0044](../adr/0044-journaling-builders.md)): automated journal definitions built on screen.
+  - A definition's event types, condition and lines; each line's account comes from the chart or a mapping, with its keys, amount, condition, dimensions and description.
+  - Its period and lines in words, in the builder and on its page.
+  - A Journaling definitions page under Journals.
+  - Gate 16e3, a stack test journaling UK01, and a browser test with axe.
+- **Running now:** the shared gates run of 15e-2 to 16e-1 at 21affa2.
+- **Next:**
+  1. that run's reports and fixes;
+  2. a shared run of 16e2 and 16e3, whose stack and browser tests haven't run yet;
+  3. the next stage of the BlackLine parity plan ([docs/plan/ROADMAP.md](../plan/ROADMAP.md)).
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, late night: 16e-2 built)
 
 - **16e-2 built** ([stage-16e2-summary.md](stage-16e2-summary.md), [ADR-0044](../adr/0044-journaling-builders.md)): event types and account mappings built on screen.

@@ -1754,7 +1754,7 @@ class SetupEventSource(_Described):
 class SetupEventType(_Described):
     type_id: str
     version: int
-    status: str
+    status: Literal["draft", "submitted", "approved", "active"]  # live
     event_type: str  # the code definitions name
     description: str
     fields: list[JournalingField]
@@ -1764,7 +1764,7 @@ class SetupEventType(_Described):
 class SetupMapping(_Described):
     mapping_id: str
     version: int
-    status: str
+    status: Literal["draft", "submitted", "approved", "active"]  # live
     description: str
     keys: list[str]  # what each key value means
     rows: int
@@ -1774,7 +1774,7 @@ class SetupMapping(_Described):
 class SetupDefinition(_Described):
     definition_id: str
     version: int
-    status: str
+    status: Literal["draft", "submitted", "approved", "active"]  # live
     name: str
     event_types: list[str]
     lines: int

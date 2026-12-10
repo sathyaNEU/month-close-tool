@@ -14941,6 +14941,12 @@
             "type": "string"
           },
           "status": {
+            "enum": [
+              "draft",
+              "submitted",
+              "approved",
+              "active"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -15012,6 +15018,12 @@
             "type": "array"
           },
           "status": {
+            "enum": [
+              "draft",
+              "submitted",
+              "approved",
+              "active"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -15070,6 +15082,12 @@
             "type": "integer"
           },
           "status": {
+            "enum": [
+              "draft",
+              "submitted",
+              "approved",
+              "active"
+            ],
             "title": "Status",
             "type": "string"
           },

@@ -6009,6 +6009,54 @@ def _gate_16e2() -> Gate:
 GATES["16e2"] = _gate_16e2()
 
 
+def _adr_16e3(_: dict[str, StepResult]) -> tuple[bool, str]:
+    recorded = _adr_44_records("16e-3", "### The definition builder, the period in words, and the definitions (16e-3)")
+    return recorded, f"ADR-0044 {'records' if recorded else 'does not record'} 16e-3's decisions"
+
+
+_16E3_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The definition builder lays out a sample definition, says its period and its lines in words, and writes it "
+        "back unchanged; a new one starts with a debit and a credit, tells what is missing, and takes a line's "
+        "account from a mapping with a key for each of the mapping's keys; the Definitions page lists the "
+        "definitions, event types and mappings with what uses each",
+        lambda r: _combine(
+            _vitest(r, at_least=152),
+            _vitest_file(r, "src/pages/journaling/definitions.render.test.tsx"),
+        ),
+    ),
+    (
+        "On the stack: a definition in the JSON its builder writes, taken to active, journals UK01; the subledger "
+        "holds its lines, balanced, on the mapping's account and the chart's, none in suspense; it is retired again, "
+        "and a stack that journaled UK01 before reads the lines that run wrote",
+        lambda _: _tests("e2e", "test_a_definition_built_on_screen_journals_uk01_on_the_stack"),
+    ),
+    (
+        "In the browser with axe: a definition built on screen, one line's account from a mapping and one from the "
+        "chart, its period in words in the builder and on its page, saved as a draft and listed on the Definitions "
+        "page",
+        lambda _: _browser_tests("@smoke a definition built on screen, its period in words"),
+    ),
+    ("ADR-0044 records 16e-3's decisions", _adr_16e3),
+]
+
+
+def _gate_16e3() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (16e-2): {name}", check)
+        for name, check in GATES["16e2"].criteria
+    ]
+    return Gate(
+        number="16e3",
+        title="Stage 16e-3: the definition builder, the period in words, and the definitions",
+        steps=_12a_steps("16e3"),
+        criteria=[*_16E3_CRITERIA, *regression],
+    )
+
+
+GATES["16e3"] = _gate_16e3()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

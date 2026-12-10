@@ -89,3 +89,54 @@ test("an event type built on screen, with a source, a lookup and its mapping", a
   await page.getByRole("button", { name: "Save as a draft" }).click(); // the server checks every expression's types
   await expect(page.getByRole("heading", { level: 1, name: `Event types: ${id}` })).toBeVisible();
 });
+
+// 16e-3: a definition built on screen, one line's account found by a mapping and the other's from the chart; the
+// period each journal books in said in words, in the builder and on its page; and it listed on the Definitions page.
+test("@smoke a definition built on screen, its period in words", async ({ page }) => {
+  const id = slug("ui_def");
+  const name = `Fees from the browser test ${id.slice(-6)}`;
+  await signIn(page, "alice");
+  await page.goto("/admin/configurations/auto-journal-definitions/new");
+  await expect(page.getByRole("heading", { level: 1, name: "New automated journal definition" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Definition id" }).fill(id);
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+  const eventTypes = page.getByRole("combobox", { name: "Event types" });
+  await eventTypes.fill("PSP_FEE");
+  await page.getByRole("listbox").getByRole("option", { name: "PSP_FEE", exact: true }).click();
+  await eventTypes.press("Escape");
+
+  const fee = page.getByRole("region", { name: "Line 1: line_1" });
+  await fee.getByRole("textbox", { name: "Line id" }).fill("fee");
+  const feeLine = page.getByRole("region", { name: "Line 1: fee" });
+  await feeLine.getByText("From a mapping").click();
+  await choose(feeLine.getByRole("combobox", { name: "Account mapping" }), { value: "sample_processing_fee_account" });
+  await feeLine.getByRole("textbox", { name: "Key 1: presentation of processing fees" }).fill("policy_processing_fees");
+  await feeLine.getByRole("textbox", { name: "Amount" }).fill("amount_fee");
+  const payable = page.getByRole("region", { name: "Line 2: line_2" });
+  await choose(payable.getByRole("combobox", { name: "Account" }), { value: "2430" });
+  await payable.getByRole("textbox", { name: "Amount" }).fill("amount_fee");
+
+  const words = page.getByRole("region", { name: "In words" });
+  await expect(words.getByText("PSP_FEE from landing.stripe_balance_transactions books in the month of date_of(created).")).toBeVisible();
+  await expect(words.getByText(/^When that month takes no more automated entries \(soft-closed, closed or locked\)/)).toBeVisible();
+  await expect(words).toContainText("Credit 2430 Payment provider fees payable with amount_fee");
+  await expectAccessible(page);
+
+  const spec = JSON.parse(await json(page)) as unknown;
+  expect(spec).toMatchObject({
+    definition_id: id,
+    event_types: ["PSP_FEE"],
+    lines: [
+      { line_id: "fee", side: "DR", account: { mapping: "sample_processing_fee_account", keys: [{ col: "policy_processing_fees" }] } },
+      { line_id: "line_2", side: "CR", account: { account: "2430", mapping: null, keys: [] } },
+    ],
+  });
+  await page.getByRole("button", { name: "Save as a draft" }).click(); // the server checks it against PSP_FEE
+  await expect(page.getByRole("heading", { level: 1, name: `Automatic journal definitions: ${id}` })).toBeVisible();
+  await expect(page.getByRole("region", { name: "In words" }).getByText(/^PSP_FEE from landing\.adyen_settlement_details/)).toBeVisible();
+
+  await page.goto("/journaling");
+  await expect(page.getByRole("heading", { level: 1, name: "Journaling definitions" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Automated journal definitions" }).getByRole("link", { name })).toBeVisible();
+  await expectAccessible(page);
+});

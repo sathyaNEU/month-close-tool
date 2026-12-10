@@ -153,6 +153,7 @@ function Frame() {
         { to: "/batches", label: "nav.batches", shown: reads },
         { to: "/recurring", label: "nav.recurring", shown: reads },
         { to: "/journal-rules", label: "nav.rules", shown: reads }, // Stage 16b-3
+        { to: "/journaling", label: "nav.definitions", shown: configures }, // Stage 16e-3
         { to: "/delegations", label: "nav.delegations", shown: delegates },
       ],
     },

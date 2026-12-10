@@ -16,6 +16,7 @@ import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components
 import { formatDate, formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import { Empty, Facts, Notice, Panel, RecordTable, type Crumb, type Fact } from "../../ui/page";
+import { DefinitionInWords } from "../journaling/DefinitionWords";
 import { ConfigStatusTag } from "./ConfigurationsPage";
 import { diff, shortly } from "./diff";
 import { editPath, kindOf, mayAuthor, nextPath, type Kind } from "./kinds";
@@ -178,6 +179,7 @@ function Chosen({ kind, configId, version, active, all }: {
       <Panel>
         <Facts items={facts} />
       </Panel>
+      {kind.resource === "auto-journal-definitions" && <DefinitionInWords spec={v.spec} /> /* Stage 16e-3 */}
       <Panel>
         <Tabs defaultValue="changes" keepMounted={false}>
           <Tabs.List aria-label={t("config.version", { version: v.version })} mb="md">

@@ -1,6 +1,6 @@
 # ADR-0044: the journaling definitions on screen
 
-Status: proposed with Stage 16e-1 and 16e-2. Date: 2026-12-10. Implements 16e of [stage-16-plan.md](../stages/stage-16-plan.md) ("16e decisions", as detailed on 2026-12-10).
+Status: proposed with Stage 16e-1, 16e-2 and 16e-3. Date: 2026-12-10. Implements 16e of [stage-16-plan.md](../stages/stage-16-plan.md) ("16e decisions", as detailed on 2026-12-10).
 
 ## Context
 
@@ -48,9 +48,27 @@ Event types, account mappings and automated journal definitions decide most of w
   - an account that isn't in the chart or doesn't take postings, a combination of values twice, or a row with the wrong number of values, told beside it as it is typed.
 - **Problems told as typed** are the UI's reading of the contract and the live configuration. The server's check when the draft is saved is the one that counts: a mapping whose rows came from a file is checked against the chart like any other (T89).
 
+### The definition builder, the period in words, and the definitions (16e-3)
+
+- **A definition built on screen,** from a configuration's new, next-version and edit pages:
+  - its id, its name, the event types it covers (picked from the live ones), and a condition on the event;
+  - its lines, 2 to 40; a new definition starts with a debit and a credit. Each has an id and a side;
+  - each line's account comes from the chart (its active, postable accounts) or from a mapping. A mapping asks for one expression for each of its keys, labelled with what the key means;
+  - each line's amount, the condition it is written on, its dimensions (those the account's type requires are marked), and its description;
+  - the expressions offer the fields every chosen event type has, the event's code and the policy switches;
+  - an amount or a key still to be written, an account not in the chart or not postable, a mapping that isn't live, a key count that doesn't match, or an event type that isn't live is told beside it as it is typed.
+- **Its period in words,** in the builder and on its configuration page, from the live event types: each source of each event type it covers books in the month of that source's accounting date. When that month takes no more automated entries (soft-closed, closed or locked), the journal books in the first open period after it, as a prior-period adjustment that keeps its own period. The rule is the engine's, and the statuses are the catalog's.
+- **Its lines in words,** in the same panel: "Debit 6030 Payment processing fees (operating expense) with amount_fee, when ...", or "the account a mapping maps its keys to".
+- **The Definitions page,** under Journals, for anyone who reads configuration:
+  - the definitions, event types and account mappings, each with its latest live version and status, linked to its page;
+  - what each uses (a definition's event types and mappings) and what uses it (how many definitions name an event type or a mapping);
+  - buttons to start a new one of each, for authors.
+- **On the stack,** a definition in the JSON its builder writes is taken to active and journals UK01. Its lines are read from the subledger, and it is retired again. UK01 is the one entity no other test journals: the stand-in pins an entity to the configuration it was first journaled with.
+
 ## Consequences
 
 - The builders offer only what the contracts allow, and change with them, not with the UI.
 - The setup is a second read of configuration beside the configuration API, shaped for the builders. It is bounded: an install with more than 1,000 event types, mappings or definitions sees the first 1,000 of each by id in the pickers, and the totals say there are more.
 - An event type that reads matching's uploads is refused on save. No sample or test install had one.
 - A mapping of thousands of rows is edited a page at a time and found by filter, or edited in a spreadsheet and imported. The builder holds the whole mapping in the page, as the JSON did.
+- A definition's page now reads the live configuration to put the definition in words. Where an event type it covers isn't live, the words say so instead of guessing its sources.

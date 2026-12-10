@@ -301,7 +301,7 @@ Changes from the outline above:
     - its lines, 2 to 40. Each has an id, a side, and an account: one from the chart, or a mapping with one expression for each of its keys, labelled with what the key means. Each also has an amount, a condition, and dimensions from the dimension set (the ones its account's type requires flagged), and a description.
     - The inputs offer the fields every chosen event type has, the event's code and the policy switches.
   - **Its period in words,** in the builder and on its page, for each event type and source: it books in the month of the source's accounting date. When that month takes no more automated entries (soft-closed, closed or locked), it books in the first open period after it, as a prior-period adjustment that keeps its own period.
-  - **On a definition's page:** its lines in words ("Debit 6110 Processing fees with `amount_fee`, when …") beside the JSON.
+  - **On a definition's page:** its lines in words ("Debit 6030 Payment processing fees (operating expense) with `amount_fee`, when …") beside the JSON.
   - **A Definitions page under Journals:** definitions, event types and account mappings, each with its status and version, what it uses and what uses it, and links to its page and builder.
   - **A stack test:** a definition as the builder writes it, taken to active, UK01 journaled with it, its lines in the ledger, then retired. No other test journals UK01. The stand-in pins an entity to the configuration it was first journaled with, so on a stack that has journaled UK01 before, the test checks those lines and journals nothing.
   - A browser test with axe: a definition built on screen, with one line's account from the chart and one from a mapping, its period in words, saved as a draft and its JSON as expected.
@@ -310,6 +310,8 @@ Changes from the outline above:
 > **16e-1 as built (2026-12-10):** ADR-0044's "The catalog and what the builders read (16e-1)" records it ([stage-16e1-summary.md](stage-16e1-summary.md)). The setup's three kinds are read from one snapshot. A problem the server finds in a definition names the event type it was checked for, "(for PSP_FEE)", and the words keep it at the end.
 
 > **16e-2 as built (2026-12-10):** ADR-0044's "The event type and account mapping builders (16e-2)" records it ([stage-16e2-summary.md](stage-16e2-summary.md)). A name taken out of an event type's amounts or attributes also leaves every source's mapping. The mapping builder's account cell offers the chart's codes as one types. T89 covers formulas in the downloaded CSV.
+
+> **16e-3 as built (2026-12-10):** ADR-0044's "The definition builder, the period in words, and the definitions (16e-3)" records it ([stage-16e3-summary.md](stage-16e3-summary.md)). The page is "Journaling definitions", at `/journaling`. The stack test's definition covers UK01's card payments: one line's account from the PSP receivable mapping, the other 2020. It was run first through the reference engine on the tiny data. 16e is complete, and with it the Stage 16 plan.
 
 ## Gates (outline)
 

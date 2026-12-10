@@ -10051,8 +10051,11 @@ export interface components {
             mappings: string[];
             /** Name */
             name: string;
-            /** Status */
-            status: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "submitted" | "approved" | "active";
             /** Version */
             version: number;
         };
@@ -10075,8 +10078,11 @@ export interface components {
             fields: components["schemas"]["JournalingField"][];
             /** Sources */
             sources: components["schemas"]["SetupEventSource"][];
-            /** Status */
-            status: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "submitted" | "approved" | "active";
             /** Type Id */
             type_id: string;
             /** Version */
@@ -10094,8 +10100,11 @@ export interface components {
             mapping_id: string;
             /** Rows */
             rows: number;
-            /** Status */
-            status: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "submitted" | "approved" | "active";
             /** Version */
             version: number;
         };

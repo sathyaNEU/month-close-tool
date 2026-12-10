@@ -98,6 +98,9 @@ const exprs = (value: unknown): Record<string, Expr> =>
 /** An expression the person hasn't written yet: an empty column, which the server names as unknown. */
 export const UNWRITTEN: Expr = { col: "" };
 
+/** Whether an expression is still to be written. */
+export const unwritten = (expr: Expr): boolean => "col" in expr && expr.col === "";
+
 function asLookup(value: unknown): LookupSpec {
   const l = record(value);
   return { alias: text(l.alias), table: text(l.table), on: exprs(l.on) };
@@ -321,7 +324,11 @@ export function definitionProblems(spec: DefinitionSpec, setup: JournalingSetup)
   const dimensions = setup.dimensions === null ? null : new Set(setup.dimensions.dimensions.map((d) => d.code));
   spec.lines.forEach((line, i) => {
     const at = `/lines/${String(i)}`;
+    if (unwritten(line.amount)) found.push({ path: `${at}/amount`, key: "required" });
     const ref = line.account;
+    ref.keys.forEach((k, j) => {
+      if (unwritten(k)) found.push({ path: `${at}/account/keys/${String(j)}`, key: "required" });
+    });
     if (ref.mapping === null) {
       const problem = accountProblem(ref.account ?? "", setup.chart);
       if (problem !== undefined) found.push({ path: `${at}/account/account`, key: problem });
