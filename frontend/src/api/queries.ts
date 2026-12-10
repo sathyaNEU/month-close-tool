@@ -4,6 +4,7 @@
 // cache entry takes the answer and the lists that show it refresh.
 
 import { QueryClient, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { t } from "../i18n/i18n";
 import { groupCommands, type GroupKind } from "../matching/workspace";
@@ -13,6 +14,7 @@ import { ApiError } from "./problem";
 import {
   api,
   batchApi,
+  erpApi,
   governanceApi,
   importJournals,
   uploadToDataSource,
@@ -203,13 +205,85 @@ export const useJournalImport = (id: string) =>
     staleTime: Infinity, // an import's record never changes
   });
 
-/** Import a file. Its key is made when the file is chosen, so sending the same choice again can't import it twice. */
+/** Import a file. Its key is made when the file is chosen, so sending the same choice again can't import it twice.
+ * Stage 16c-3: with ``submit``, every journal it creates is submitted too, or none is created. */
 export function useImportJournals(entityId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ file, key }: { file: File; key: string }) => importJournals(entityId, file, file.name, key),
+    mutationFn: ({ file, key, submit = false }: { file: File; key: string; submit?: boolean }) =>
+      importJournals(entityId, file, file.name, key, submit),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["journals"] }),
   });
+}
+
+// ---------------------------------------------------------------------------------------------- the ERP (16c)
+
+/** A journal's answers from the ERP, oldest first: each check, post and reversal. */
+export const useErpAnswers = (journalId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ["journal", journalId, "erp-answers"] as const,
+    queryFn: ({ signal }) => erpApi.answers(journalId, signal),
+    enabled,
+  });
+
+/** Copy a journal into a new draft. The key lasts as long as the page, so a second click answers the same draft. */
+export function useCopy(journal: Journal) {
+  const changed = useJournalChanged();
+  const [key] = useState(newId);
+  return useMutation({ mutationFn: () => erpApi.copy(journal.journal_id, key), onSuccess: changed });
+}
+
+/** Correct a journal the ERP rejected: reverse it in the GL (unless it already is), then copy it into a new draft to
+ * correct and submit. Each step keeps its key, so trying again after one failed repeats neither. */
+export function useCorrect(journal: Journal) {
+  const client = useQueryClient();
+  const changed = useJournalChanged();
+  const [steps] = useState(() => ({ reverse: newId(), copy: newId() }));
+  return useMutation({
+    mutationFn: async () => {
+      const reversal = journal.allowed_actions.includes("reverse")
+        ? await api.reverse(journal.journal_id, steps.reverse)
+        : null;
+      return { reversal, copy: await erpApi.copy(journal.journal_id, steps.copy) };
+    },
+    onSuccess: ({ reversal, copy }) => {
+      if (reversal !== null) changed(reversal);
+      changed(copy);
+      void client.invalidateQueries({ queryKey: keys.journal(journal.journal_id) });
+    },
+  });
+}
+
+/** What the next extract of an entity's period would take, and whether it has a connector instead. */
+export const useExtractWaiting = (entityId: string, period: string) =>
+  useQuery({
+    queryKey: ["journal-extracts", "waiting", entityId, period] as const,
+    queryFn: ({ signal }) => erpApi.waiting(entityId, period, signal),
+  });
+
+/** An entity's extracts, newest first, a page at a time. */
+export const useExtracts = (entityId: string, cursor?: string) =>
+  useQuery({
+    queryKey: ["journal-extracts", "list", entityId, cursor ?? ""] as const,
+    queryFn: ({ signal }) =>
+      erpApi.extracts({ entity_id: entityId, ...(cursor === undefined ? {} : { cursor }) }, signal),
+    placeholderData: (previous) => previous,
+  });
+
+/** Make an extract of a period. Its key lasts until one is made, so a second click can't make a second extract of
+ * the same journals. */
+export function useMakeExtract(entityId: string, period: string) {
+  const client = useQueryClient();
+  const [key, setKey] = useState(newId);
+  const mutation = useMutation({
+    mutationFn: () => erpApi.make(entityId, period, key),
+    onSuccess: () => {
+      setKey(newId());
+      void client.invalidateQueries({ queryKey: ["journal-extracts"] });
+      void client.invalidateQueries({ queryKey: ["journal"] });
+    },
+  });
+  return mutation;
 }
 
 export function useAttachmentChanges(journalId: string) {

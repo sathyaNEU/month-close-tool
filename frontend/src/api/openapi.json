@@ -5049,11 +5049,21 @@
           "number": {
             "title": "Number",
             "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "pending_approval",
+              "approved"
+            ],
+            "title": "Status",
+            "type": "string"
           }
         },
         "required": [
           "journal_id",
           "number",
+          "status",
           "etag"
         ],
         "title": "ImportedJournal",
@@ -5819,6 +5829,17 @@
             "title": "Etag",
             "type": "string"
           },
+          "extract_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extract Id"
+          },
           "functional_credit_minor": {
             "anyOf": [
               {
@@ -6225,6 +6246,7 @@
           "lines",
           "approvals",
           "conversion",
+          "extract_id",
           "allowed_actions"
         ],
         "title": "Journal",
@@ -11559,7 +11581,7 @@
           },
           "skipped": {
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/PostingSkip"
             },
             "title": "Skipped",
             "type": "array"
@@ -11629,6 +11651,31 @@
           "items"
         ],
         "title": "PostingRunList",
+        "type": "object"
+      },
+      "PostingSkip": {
+        "additionalProperties": false,
+        "description": "A journal a posting run left out, and why: its requester prepared it or a journal in its batch, the run was\nfull, or (Stage 16c) the ERP's check refused it or another journal in its batch.",
+        "properties": {
+          "journal_id": {
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "journal_id",
+          "number",
+          "reason"
+        ],
+        "title": "PostingSkip",
         "type": "object"
       },
       "PostingSums": {
@@ -27504,6 +27551,7 @@
     },
     "/api/v1/journal-imports": {
       "post": {
+        "description": "Every journal in the file, or none. With ``submit`` (Stage 16c-3), each is submitted too, routed as if by hand,\nand a journal that can't be submitted refuses the import, with why.",
         "operationId": "import_journals_api_v1_journal_imports_post",
         "parameters": [
           {
@@ -27514,6 +27562,16 @@
               "pattern": "^[A-Z0-9]{2,16}$",
               "title": "Entity Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "submit",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Submit",
+              "type": "boolean"
             }
           },
           {

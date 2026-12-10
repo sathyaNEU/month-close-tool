@@ -2282,7 +2282,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import Journals */
+        /**
+         * Import Journals
+         * @description Every journal in the file, or none. With ``submit`` (Stage 16c-3), each is submitted too, routed as if by hand,
+         *     and a journal that can't be submitted refuses the import, with why.
+         */
         post: operations["import_journals_api_v1_journal_imports_post"];
         delete?: never;
         options?: never;
@@ -6862,6 +6866,11 @@ export interface components {
             journal_id: string;
             /** Number */
             number: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "pending_approval" | "approved";
         };
         /**
          * ImportIssue
@@ -7080,6 +7089,8 @@ export interface components {
             erp_skip: boolean;
             /** Etag */
             etag: string;
+            /** Extract Id */
+            extract_id: string | null;
             /** Functional Credit Minor */
             functional_credit_minor: bigint | null;
             /** Functional Currency */
@@ -8873,7 +8884,7 @@ export interface components {
             /** Run Id */
             run_id: string;
             /** Skipped */
-            skipped: Record<string, never>[];
+            skipped: components["schemas"]["PostingSkip"][];
             /**
              * Status
              * @enum {string}
@@ -8888,6 +8899,19 @@ export interface components {
             items: components["schemas"]["PostingRun"][];
             /** Next Cursor */
             next_cursor?: string | null;
+        };
+        /**
+         * PostingSkip
+         * @description A journal a posting run left out, and why: its requester prepared it or a journal in its batch, the run was
+         *     full, or (Stage 16c) the ERP's check refused it or another journal in its batch.
+         */
+        PostingSkip: {
+            /** Journal Id */
+            journal_id: string;
+            /** Number */
+            number: number;
+            /** Reason */
+            reason: string;
         };
         /** PostingSums */
         PostingSums: {
@@ -15892,6 +15916,7 @@ export interface operations {
         parameters: {
             query: {
                 entity_id: string;
+                submit?: boolean;
             };
             header?: {
                 "idempotency-key"?: string | null;

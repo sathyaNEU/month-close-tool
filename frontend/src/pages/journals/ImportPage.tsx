@@ -3,7 +3,7 @@
 // it, by line and column. Every import is recorded, rejected ones too, and its record has a page of its own.
 
 import { Download } from "../../ui/icons";
-import { Alert, Anchor, Badge, Button, Group, Select, Stack, Text } from "@mantine/core";
+import { Alert, Anchor, Badge, Button, Checkbox, Group, Select, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 
@@ -51,6 +51,7 @@ function Importer({ entity }: { entity: string }) {
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [tooBig, setTooBig] = useState(false);
   const [imported, setImported] = useState<File[]>([]);
+  const [submit, setSubmit] = useState(false); // Stage 16c-3: submit what it creates too
   const choose = (file: File | undefined) => {
     if (file === undefined) return;
     importing.reset();
@@ -78,7 +79,7 @@ function Importer({ entity }: { entity: string }) {
                 loading={importing.isPending}
                 onClick={() => {
                   if (chosen === null) return;
-                  importing.mutate(chosen, {
+                  importing.mutate({ ...chosen, submit }, {
                     onSuccess: () => {
                       setImported((files) => [...files, chosen.file]);
                     },
@@ -88,6 +89,16 @@ function Importer({ entity }: { entity: string }) {
                 {t("imports.import")}
               </Button>
             </Group>
+            <Checkbox
+              label={t("imports.submit")}
+              description={t("imports.submitHelp")}
+              checked={submit}
+              disabled={importing.isPending}
+              onChange={(event) => {
+                importing.reset();
+                setSubmit(event.currentTarget.checked);
+              }}
+            />
             <Text size="sm" c="dimmed" aria-live="polite">
               {chosen === null
                 ? t("imports.chooseHelp")
@@ -126,7 +137,9 @@ function Created({ entity, result }: { entity: string; result: JournalImport }) 
   return (
     <Alert color="teal" variant="light" title={t("imports.created.title", { count: result.journals.length })}>
       <Stack gap="xs">
-        <Text size="sm">{t("imports.created.detail")}</Text>
+        <Text size="sm">
+          {result.journals.every((j) => j.status === "draft") ? t("imports.created.detail") : t("imports.created.submitted")}
+        </Text>
         <Text size="sm" fw={600} component="h2" m={0}>
           {t("imports.created.list")}
         </Text>

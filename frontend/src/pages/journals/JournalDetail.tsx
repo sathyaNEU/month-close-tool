@@ -23,12 +23,23 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { attachmentUrl, type Verb } from "../../api/endpoints";
 import { isApiError } from "../../api/problem";
-import { useAttachmentChanges, useAttachments, useHistory, useJournal, useMove, useReverse, useSetup } from "../../api/queries";
+import {
+  useAttachmentChanges,
+  useAttachments,
+  useCopy,
+  useHistory,
+  useJournal,
+  useMove,
+  useReverse,
+  useSetup,
+} from "../../api/queries";
 import type { HistoryEntry, Journal, JournalAction } from "../../api/types";
 import { Loading, Money, PageHeader, PersonName, ProblemNotice, StatusTag } from "../../components/common";
 import { formatDate, formatDateTime, formatPeriod } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
+import { useWorkspace } from "../../app/workspace";
 import { Empty, Facts, Notice, Panel, type Crumb, type Fact } from "../../ui/page";
+import { ErpPanel, Rejected } from "./ErpPanel";
 import { journalNumber } from "./shared";
 
 const ACCEPT = [".pdf", ".png", ".jpg", ".jpeg", ".csv", ".txt", ".eml", ".xls", ".xlsx", ".docx"].join(",");
@@ -69,6 +80,8 @@ function Loaded({ journal }: { journal: Journal }) {
   const setup = useSetup(journal.entity_id);
   const move = useMove(journal);
   const reverse = useReverse(journal);
+  const copy = useCopy(journal); // Stage 16c: a new draft with its content
+  const workspace = useWorkspace();
   const [done, setDone] = useState<string | null>(null);
   const exponent = setup.data?.currency_exponents[journal.currency] ?? 2;
   const template = setup.data?.templates.find((tv) => tv.template.template_id === journal.template_id)?.template;
@@ -81,7 +94,7 @@ function Loaded({ journal }: { journal: Journal }) {
       },
     });
   };
-  const error = move.error ?? reverse.error;
+  const error = move.error ?? reverse.error ?? copy.error;
   const changed = isApiError(error) && error.status === 412;
   return (
     <>
@@ -93,8 +106,20 @@ function Loaded({ journal }: { journal: Journal }) {
         actions={
           <Actions
             journal={journal}
-            busy={move.isPending || reverse.isPending}
+            busy={move.isPending || reverse.isPending || copy.isPending}
             onMove={act}
+            {...(workspace.can("journal.prepare", journal.entity_id)
+              ? {
+                  onCopy: () => {
+                    setDone(null);
+                    copy.mutate(undefined, {
+                      onSuccess: (created) => {
+                        void navigate(`/journals/${created.journal_id}`);
+                      },
+                    });
+                  },
+                }
+              : {})}
             onReverse={() => {
               setDone(null);
               reverse.mutate(undefined, {
@@ -123,12 +148,14 @@ function Loaded({ journal }: { journal: Journal }) {
                 onRetry: () => {
                   move.reset();
                   reverse.reset();
+                  copy.reset();
                   window.location.reload();
                 },
               }
             : {})}
         />
       )}
+      {journal.status === "erp_rejected" && <Rejected journal={journal} />}
       <Grid gap="lg">
         <Grid.Col span={{ base: 12, lg: 8 }}>
           <Stack gap="lg">
@@ -143,6 +170,7 @@ function Loaded({ journal }: { journal: Journal }) {
             <Panel title={t("journal.summary")}>
               <Facts items={summary(journal, template?.name)} />
             </Panel>
+            <ErpPanel journal={journal} />
             <Approvals journal={journal} />
             <History journalId={journal.journal_id} />
           </Stack>
@@ -481,11 +509,12 @@ function Attachments({ journal }: { journal: Journal }) {
   );
 }
 
-function Actions({ journal, busy, onMove, onReverse }: {
+function Actions({ journal, busy, onMove, onReverse, onCopy }: {
   journal: Journal;
   busy: boolean;
   onMove: (verb: Verb, reason?: string) => void;
   onReverse: () => void;
+  onCopy?: () => void;
 }) {
   const navigate = useNavigate();
   const [rejecting, setRejecting] = useState(false);
@@ -509,6 +538,11 @@ function Actions({ journal, busy, onMove, onReverse }: {
       {allowed.has("reverse") && (
         <Button variant="default" disabled={busy} onClick={onReverse}>
           {t("journal.action.reverse")}
+        </Button>
+      )}
+      {onCopy !== undefined && (
+        <Button variant="default" disabled={busy} onClick={onCopy}>
+          {t("journal.action.copy")}
         </Button>
       )}
       {allowed.has("edit") && (

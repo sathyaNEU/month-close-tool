@@ -202,6 +202,8 @@ Changes from the outline above:
 
 > **16c-2 as built (2026-12-10):** ADR-0042's "File extracts (16c-2)" records the extracts ([stage-16c2-summary.md](stage-16c2-summary.md)). An extract takes the period's posted journals that the ERP hasn't answered for and no earlier extract holds, so each journal goes into one extract. An entity with a connector has no extracts, and the connector never sends a journal an extract holds. Reading and downloading extracts needs `journal.export`.
 
+> **16c-3 as built (2026-12-10):** ADR-0042's "On screen, and imports that submit (16c-3)" records it ([stage-16c3-summary.md](stage-16c3-summary.md)). A journal's page shows the ERP's answer and Correct it; a posting run lists what it left out, with why; an ERP file extracts page; and an import may submit what it creates, still all or nothing. Copy is offered on every journal. 16c is complete.
+
 ## 16d decisions
 
 1. **Comments on a journal,** from anyone who may read it: 1 to 4,000 characters, never changed or removed (the app's role can't), shown on the journal's page with who wrote them and when, and in the period's evidence pack.

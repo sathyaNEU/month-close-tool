@@ -1,6 +1,6 @@
 # ADR-0042: the ERP adapter
 
-Status: proposed with Stage 16c-1 and 16c-2. Date: 2026-12-10. Implements 16c-1 and 16c-2 of [stage-16-plan.md](../stages/stage-16-plan.md) ("16c decisions", as detailed on 2026-12-10); 16c-3 adds to it.
+Status: proposed with Stage 16c-1, 16c-2 and 16c-3. Date: 2026-12-10. Implements 16c of [stage-16-plan.md](../stages/stage-16-plan.md) ("16c decisions", as detailed on 2026-12-10).
 
 ## Context
 
@@ -78,6 +78,23 @@ For an ERP without a connector, the journals the GL took go out as files.
   Reading and downloading need `journal.export`, as the journal population does (controllers and auditors). A machine client takes posted journals from the ERP feed (`GET /gl/postings`). Making an extract is audited (`journal.extract`), and so is each download (`journal.extract_download`, with the ZIP's SHA-256). The period's evidence pack carries the extracts and the journals each holds.
 - Migration 0031: the two tables, a journal in one extract (`journal_extract_journals_one`), and the index for a period's journals waiting for the ERP (`journals_to_extract`).
 
+### On screen, and imports that submit (16c-3)
+
+- **A journal's page shows the ERP's answer.** Its panel, "The ERP", shows one of these:
+  - why the ERP's check refused an approved journal, and when;
+  - that a posted journal waits for the ERP's answer, or is never sent (the reversal of a rejected one);
+  - the document of a confirmed one, linked in a new tab;
+  - when a journal was rejected.
+
+  It also shows the file extract that holds the journal, if any, and every answer the ERP gave. A rejected journal shows the ERP's message above it all.
+- **Correct it**, on a rejected journal, for those who may prepare journals in its entity. It reverses the journal in the GL (unless it already is) and copies it into a new draft, each step with its own idempotency key, so trying again repeats neither. Both are drafts, and both go through review like any journal. Any journal can be copied (**Copy**).
+- **A posting run lists the journals it left out,** each with why: the requester's own, a full run, a batch that waits whole, or what the ERP's check refused (`PostingSkip`, typed in the API).
+- **The ERP file extracts page** (Reporting) is for the working entity and period. It shows what waits for the next extract and lets those who may post make one. It lists the extracts, newest first, each with its totals and a download link. An entity with a connector says so instead.
+- **An import may submit what it creates** (`POST /journal-imports?submit=true`, a choice on the import screen). Each journal is submitted as if by hand, in the import's transaction: routing, attachments, separation of duties and rates are all checked. Foreign-currency journals' rates are looked up before the transaction.
+
+  The import is still all or nothing. A journal that can't be submitted refuses the import: nothing is created, and the import is recorded as rejected, naming each journal that can't be submitted (up to 100) and why, at the row it starts on.
+- A journal's JSON says which extract holds it (`extract_id`).
+
 ## Consequences
 
 - With an adapter, a journal the ERP would refuse no longer enters the GL. One it rejects after its check is in the GL until it is reversed, and says so.
@@ -93,3 +110,4 @@ For an ERP without a connector, the journals the GL took go out as files.
 2. **The stand-in keeps its documents in memory,** not in a store of its own: the app's image runs without a writable home, and the app keeps every answer.
 3. **An extract takes only what waits** (16c-2): each journal goes into one extract, and a later extract of the same period takes what was posted since. The plan's "each entity's posted journals of a period" is the sum of its extracts.
 4. **Reading extracts needs `journal.export`,** not `journal.post`, so auditors can read and download them too.
+5. **Copy is offered on every journal** (16c-3), not only on a rejected one: the copy route was there, and preparers use it to start a journal like another.

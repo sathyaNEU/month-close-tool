@@ -13,7 +13,7 @@
     POST /journals/{id}/attachments                      add one (base64 JSON; drafts only)
     GET  /journals/{id}/attachments/{a}                  download one
     POST /journals/{id}/attachments/{a}:remove           mark one removed (drafts only)
-    POST /journal-imports?entity_id=                     a CSV file or an XLSX workbook of journals, all or nothing
+    POST /journal-imports?entity_id=&submit=             a CSV file or an XLSX workbook of journals, all or nothing
     GET  /journal-imports/{import_id}                    an import's record
     GET  /journal-batches, POST /journal-batches         batches
     GET  /journal-batches/{id}                           one batch and its journals (ETag)
@@ -773,12 +773,17 @@ def import_journals(
     p: Caller,
     entity_id: Annotated[str, Query(pattern=ENTITY)],
     body: Annotated[bytes, Body(media_type="text/csv")],
+    *,
+    submit: Annotated[bool, Query()] = False,
     idempotency_key: IdempotencyKey = None,  # noqa: ARG001
 ) -> Any:
+    """Every journal in the file, or none. With ``submit`` (Stage 16c-3), each is submitted too, routed as if by hand,
+    and a journal that can't be submitted refuses the import, with why."""
     require(p, Action.JOURNAL_PREPARE, [entity_id], target=f"journal_import:{entity_id}")
     digest = hashlib.sha256(body).hexdigest()
-    payload = {"entity_id": entity_id, "sha256": digest}
-    if (stored := idempotency.replay(_ctx(request).engine, request, p.user_id, payload)) is not None:
+    payload: dict[str, Any] = {"entity_id": entity_id, "sha256": digest} | ({"submit": True} if submit else {})
+    ctx = _ctx(request)
+    if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
         return stored  # a replay never parses the file again
     csv_body, refused = body, None
     if request.headers.get("content-type", "").split(";")[0].strip().lower() == xlsx.CONTENT_TYPE:
@@ -788,14 +793,30 @@ def import_journals(
             if exc.status != 422:
                 raise
             refused = list(exc.extra.get("issues", []))
+    rates = _import_rates(ctx, entity_id, csv_body) if submit and refused is None else {}
 
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         setup = active(tx)
         entity = setup.entity(entity_id)
-        status, out = imports.run(tx, setup, entity, csv_body, p=p, request_id=_rid(), digest=digest, refused=refused)
+        status, out = imports.run(
+            tx, setup, entity, csv_body, p=p, request_id=_rid(), digest=digest, refused=refused, submit=submit,
+            rates=rates,
+        )  # fmt: skip
         return status, out, f"journal_import:{out['import_id']}"
 
-    return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
+    return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
+
+
+def _import_rates(ctx: AppContext, entity_id: str, body: bytes) -> dict[RateKey, Rate]:
+    """The rates an import that submits needs, looked up before its transaction: the file is read once here for its
+    foreign-currency journals. A rate that isn't published refuses that journal's submission in the transaction."""
+    if len(body) > imports.MAX_BYTES:
+        return {}
+    with ctx.engine.connect() as conn:
+        setup = active(conn)
+        entity = setup.entity(entity_id)
+        parsed, _, issues = imports.parse(body, setup, entity, conn)
+    return lookup_rates(ctx, imports.rate_keys(parsed, entity)) if not issues else {}
 
 
 @router.get(

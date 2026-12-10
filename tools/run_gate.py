@@ -5694,6 +5694,59 @@ def _gate_16c2() -> Gate:
 GATES["16c2"] = _gate_16c2()
 
 
+def _adr_16c3(_: dict[str, StepResult]) -> tuple[bool, str]:
+    recorded = _adr_42_records("16c-3", "### On screen, and imports that submit (16c-3)")
+    return recorded, f"ADR-0042 {'records' if recorded else 'does not record'} 16c-3's decisions"
+
+
+_16C3_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "On the stack, EU01 through the stand-in ERP: a posting run where the ERP's check refuses a journal on an "
+        "account it lacks, which stays approved with why and is listed as left out, and the rest post; the ERP "
+        "confirms one with its document and link and rejects one above its limit; the rejection is corrected by a "
+        "reversal that posts and is never sent, and a copy the ERP confirms",
+        lambda _: _tests("e2e", "test_the_erp_checks_before_posting_confirms_or_rejects_after_and_a_rejection_is_corr"),
+    ),
+    (
+        "In the browser with axe: a journal the ERP rejected is corrected from its page (a reversal and a copy, both "
+        "drafts); an extract of an entity's posted journals is made and downloaded, and the journal says so",
+        lambda _: _browser_tests(
+            "a journal the ERP rejected is corrected from its page",
+            "an extract of an entity's posted journals is made and downloaded",
+        ),
+    ),
+    (
+        "An import may submit what it creates, each journal routed as if submitted by hand; one that can't be "
+        "submitted, or whose rate isn't published, refuses the whole import with why at its row; a journal says "
+        "which extract holds it; posting runs' left-out journals are typed in the API",
+        lambda _: _combine(
+            _tests("app", "test_journal_import_submit::", at_least=3),
+            _tests("app", "test_an_extract_holds_the_periods_posted_journals_and_its_files_agree_with_its_manifest"),
+            _tests("app", "test_erp::", at_least=5),
+            _tests("app", "test_route_inventory", at_least=5),
+        ),
+    ),
+    ("The UI's unit tests all pass", lambda r: _vitest(r, at_least=123)),
+    ("ADR-0042 records 16c-3's decisions", _adr_16c3),
+]
+
+
+def _gate_16c3() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (16c-2): {name}", check)
+        for name, check in GATES["16c2"].criteria
+    ]
+    return Gate(
+        number="16c3",
+        title="Stage 16c-3: the ERP on screen, and imports that submit",
+        steps=_12a_steps("16c3"),
+        criteria=[*_16C3_CRITERIA, *regression],
+    )
+
+
+GATES["16c3"] = _gate_16c3()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

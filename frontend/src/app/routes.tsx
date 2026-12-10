@@ -161,6 +161,10 @@ export const routes: RouteObject[] = [
             lazy: async () => ({ Component: (await import("../pages/ledger/TieOutsPage")).TieOutsPage }),
           },
           {
+            path: "extracts", // Stage 16c: file extracts for an ERP without a connector
+            lazy: async () => ({ Component: (await import("../pages/ledger/ExtractsPage")).ExtractsPage }),
+          },
+          {
             path: "ledger/lines",
             lazy: async () => ({ Component: (await import("../pages/ledger/LedgerLinesPage")).LedgerLinesPage }),
           },

@@ -175,6 +175,7 @@ function Frame() {
       entries: [
         { to: "/ledger", label: "nav.ledger", shown: reads },
         { to: "/tie-outs", label: "nav.tieouts", shown: reads && exports },
+        { to: "/extracts", label: "nav.extracts", shown: reads && exports }, // Stage 16c
         { to: "/runs", label: "nav.runs", shown: reads },
       ],
     },

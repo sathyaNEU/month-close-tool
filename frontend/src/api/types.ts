@@ -161,3 +161,11 @@ export type MatchingUploadList = Schemas["MatchingUploadList"];
 export type MatchingUploadStatus = MatchingUpload["status"];
 export type MatchSetCard = Schemas["MatchSetCard"];
 export type MatchSetLibrary = Schemas["MatchSetLibrary"];
+// Stage 16c: the ERP's answers for a journal, and file extracts for an ERP without a connector.
+export type ErpPosting = Schemas["ErpPosting"];
+export type ErpPostingList = Schemas["ErpPostingList"];
+export type JournalExtract = Schemas["JournalExtract"];
+export type JournalExtractDetail = Schemas["JournalExtractDetail"];
+export type JournalExtractList = Schemas["JournalExtractList"];
+export type JournalExtractWaiting = Schemas["JournalExtractWaiting"];
+export type ExtractTotals = Schemas["ExtractTotals"];

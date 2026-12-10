@@ -1,5 +1,20 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, night: 16c-3 built, so 16c is complete)
+
+- **16c-3 built** ([stage-16c3-summary.md](stage-16c3-summary.md), [ADR-0042](../adr/0042-erp-adapter.md)): the ERP on screen, and imports that submit.
+  - A journal's page shows the ERP's answer: why its check refused it, its document with a link, or its rejection with Correct it (a reversal never sent to the ERP, and a copy to fix). Any journal can be copied.
+  - A posting run lists the journals it left out, with why.
+  - An ERP file extracts page: what waits, Make an extract, and the extracts with their downloads.
+  - The import screen can submit what it imports, still all or nothing.
+  - A stack test (EU01 through the stand-in: a refusal, a rejection, its correction) and a browser test with axe (a correction on screen, an extract made and downloaded). T85, gate 16c3.
+- **Running now:** gates 15e-2 to 16b-3 on a fresh stack at 5e8fe4e.
+- **Next:**
+  1. that run finishes; commit its reports, fixing what fails but step 44;
+  2. gates 16c1 to 16c3 on a fresh stack (`make gates GATES="16c1 16c2 16c3"`), which runs 16c-3's stack and browser tests for the first time;
+  3. 16d: comments and links on journals, and telling the next approvers (email waits for your choice of service).
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, night: 16c-2 built)
 
 - **16c-2 built** ([stage-16c2-summary.md](stage-16c2-summary.md), [ADR-0042](../adr/0042-erp-adapter.md)): journal file extracts for an ERP without a connector, the second of 16c's three parts.

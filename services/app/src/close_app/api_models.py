@@ -239,6 +239,7 @@ class Journal(JournalSummary):
     lines: list[JournalLine]
     approvals: list[Approval]
     conversion: dict[str, Any] | None
+    extract_id: str | None  # Stage 16c-2: the file extract that holds it, once posted
     allowed_actions: list[JournalAction]
 
 
@@ -301,6 +302,7 @@ class ImportIssue(_Described):
 class ImportedJournal(_Described):
     journal_id: str
     number: int
+    status: Literal["draft", "pending_approval", "approved"]  # Stage 16c-3: an import may submit what it creates
     etag: str
 
 
@@ -1658,6 +1660,15 @@ class MatchingCatalog(_Described):
     calendar_pattern: str
 
 
+class PostingSkip(_Described):
+    """A journal a posting run left out, and why: its requester prepared it or a journal in its batch, the run was
+    full, or (Stage 16c) the ERP's check refused it or another journal in its batch."""
+
+    journal_id: str
+    number: int
+    reason: str
+
+
 class PostingRun(_Described):
     """A posting run (Stage 7b): an entity's approved journals written to the Delta ledger, whole batches only."""
 
@@ -1666,7 +1677,7 @@ class PostingRun(_Described):
     requested_by: str
     requested_at: str
     journal_count: int
-    skipped: list[dict[str, Any]]  # journals left out, each with why
+    skipped: list[PostingSkip]  # journals left out, each with why
     status: Literal["posting", "reconciled", "failed"]
     written: int | None
     already_present: int | None

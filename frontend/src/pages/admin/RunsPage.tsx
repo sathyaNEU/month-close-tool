@@ -4,7 +4,8 @@
 // leaves them out).
 
 import { Play } from "../../ui/icons";
-import { Alert, Badge, Button, Group, Paper, Stack, Tabs, Text } from "@mantine/core";
+import { Alert, Anchor, Badge, Button, Group, Paper, Stack, Tabs, Text } from "@mantine/core";
+import { Link } from "react-router";
 
 import { useJournalingRuns, usePeriods, usePostingRuns, useStartRun } from "../../api/queries";
 import type { JournalingRun, PostingRun } from "../../api/types";
@@ -14,6 +15,7 @@ import { Pager, usePager } from "../../components/Pager";
 import { formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import { Empty, RecordTable, type Crumb } from "../../ui/page";
+import { journalNumber } from "../journals/shared";
 
 const CRUMBS: Crumb[] = [{ label: t("nav.module.reporting") }, { label: t("nav.runs") }];
 
@@ -184,7 +186,7 @@ function Posting({ entity }: { entity: string }) {
                 { key: "status", header: t("runs.col.status"), cell: (r) => <RunBadge status={r.status} /> },
                 { key: "journals", header: t("runs.col.journals"), numeric: true, cell: (r) => r.journal_count },
                 { key: "written", header: t("runs.col.written"), numeric: true, cell: (r) => r.written ?? "" },
-                { key: "skipped", header: t("runs.col.skipped"), numeric: true, cell: (r) => r.skipped.length },
+                { key: "skipped", header: t("runs.col.skipped"), cell: (r) => <LeftOut run={r} entity={entity} /> },
               ]}
             />
           </Paper>
@@ -192,5 +194,36 @@ function Posting({ entity }: { entity: string }) {
       </div>
       <Pager pager={pager} nextCursor={runs.data?.next_cursor} busy={runs.isPlaceholderData} />
     </Stack>
+  );
+}
+
+/** Stage 16c: the journals a posting run left out, each with why: the requester's own, a batch that waits whole, or
+ * what the ERP's check refused. */
+function LeftOut({ run, entity }: { run: PostingRun; entity: string }) {
+  if (run.skipped.length === 0) return <>0</>;
+  const title = t("runs.posting.leftOutTitle", { at: formatDateTime(run.requested_at) });
+  return (
+    <details>
+      <summary>
+        <Text span size="sm">
+          {t("runs.posting.leftOut", { count: run.skipped.length })}
+        </Text>
+      </summary>
+      <Text size="xs" c="dimmed" mt={4}>
+        {title}
+      </Text>
+      <ul aria-label={title} style={{ margin: "4px 0 0", paddingInlineStart: 18 }}>
+        {run.skipped.map((skip) => (
+          <li key={skip.journal_id}>
+            <Text span size="sm">
+              <Anchor component={Link} to={`/journals/${skip.journal_id}`} size="sm">
+                {journalNumber({ entity_id: entity, number: skip.number })}
+              </Anchor>
+              {`: ${skip.reason}`}
+            </Text>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

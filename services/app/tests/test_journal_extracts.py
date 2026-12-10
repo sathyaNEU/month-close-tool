@@ -108,8 +108,10 @@ def test_an_extract_holds_the_periods_posted_journals_and_its_files_agree_with_i
     post(usd, eur)
     usd, eur = get(client, usd), get(client, eur)
     assert waiting(client) == {"entity_id": "US01", "period": "2026-09", "journals": 2, "lines": 6, "connector": False}
+    assert usd["extract_id"] is None
 
     x = made(client)
+    assert get(client, usd)["extract_id"] == get(client, eur)["extract_id"] == x["extract_id"]  # each says so
     assert (x["entity_id"], x["period"], x["layout_version"], x["journal_count"], x["line_count"]) == (
         "US01", "2026-09", 1, 2, 6,
     )  # fmt: skip

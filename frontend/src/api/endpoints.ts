@@ -22,6 +22,7 @@ import type {
   ConfigurationImport,
   Delegation,
   ErpExtract,
+  ErpPostingList,
   ErpTieOut,
   Flux,
   Found,
@@ -32,6 +33,10 @@ import type {
   Journal,
   JournalCount,
   JournalDraft,
+  JournalExtract,
+  JournalExtractDetail,
+  JournalExtractList,
+  JournalExtractWaiting,
   JournalImport,
   JournalImportRecord,
   JournalList,
@@ -730,15 +735,43 @@ export const importContentType = (fileName: string): string =>
   fileName.toLowerCase().endsWith(".xlsx") ? XLSX : "text/csv";
 
 /** Import a file of journals: all of them are created, or none (a 422 problem with the issues by line). */
-export const importJournals = (entityId: string, file: Blob, fileName: string, key: string) =>
+export const importJournals = (entityId: string, file: Blob, fileName: string, key: string, submit = false) =>
   data(
     request<JournalImport>("/api/v1/journal-imports", {
       method: "POST",
-      query: { entity_id: entityId },
+      // Stage 16c-3: submit every journal it creates too, still all or nothing
+      query: { entity_id: entityId, ...(submit ? { submit: true } : {}) },
       file: { data: file, contentType: importContentType(fileName) },
       idempotencyKey: key,
     }),
   );
+
+// ---------------------------------------------------------------------------------------------- the ERP (16c)
+
+const XT = "/api/v1/journal-extracts";
+
+export const erpApi = {
+  /** The ERP's answers for a journal: each check, post and reversal, oldest first (its newest 200). */
+  answers: (journalId: string, signal?: AbortSignal) =>
+    data(request<ErpPostingList>(`/api/v1/journals/${journalId}/erp-answers`, { signal })),
+  /** A new draft with a journal's content, to correct one the ERP rejected. */
+  copy: (journalId: string, key: string) =>
+    data(request<Journal>(`/api/v1/journals/${journalId}:copy`, { method: "POST", idempotencyKey: key })),
+  extracts: (query: { entity_id: string; period?: string; cursor?: string }, signal?: AbortSignal) =>
+    data(request<JournalExtractList>(XT, { query: { ...query, limit: 50 }, signal })),
+  extract: (extractId: string, signal?: AbortSignal) =>
+    data(request<JournalExtractDetail>(`${XT}/${extractId}`, { signal })),
+  waiting: (entityId: string, period: string, signal?: AbortSignal) =>
+    data(request<JournalExtractWaiting>(`${XT}/waiting`, { query: { entity_id: entityId, period }, signal })),
+  make: (entityId: string, period: string, key: string) =>
+    data(
+      request<JournalExtract>(XT, { method: "POST", body: { entity_id: entityId, period }, idempotencyKey: key }),
+    ),
+};
+
+/** An extract's files and manifest as a ZIP the browser saves: a plain link, as the evidence pack's. */
+export const extractDownloadUrl = (extractId: string): string =>
+  `${XT}/${encodeURIComponent(extractId)}/download`;
 
 /** Upload a file to an upload data source in an entity: each row is checked against the source's file layout, the
  * accepted ones land in the lake, and the match sets that read the source then run. No row accepted: a 422 problem

@@ -54,6 +54,7 @@ _INSERT: Final = text(
     ":by, :rule, :rv, :op) RETURNING *"
 )
 _CONVERSION: Final = text("SELECT * FROM journal_conversions WHERE journal_id = :id AND submission = :s")
+_EXTRACT: Final = text("SELECT extract_id FROM journal_extract_journals WHERE journal_id = :id")  # Stage 16c-2
 _INSERT_CONVERSION: Final = text(
     "INSERT INTO journal_conversions (journal_id, submission, revision, currency, functional_currency, rate, "
     "rate_date, rate_type, rate_version, rate_source, rate_table_version, reused_from, detail, conversion_hash, "
@@ -158,6 +159,8 @@ def as_json(tx: Connection, row: RowMapping, *, detail: bool = True) -> dict[str
         out["approvals"] = [{k: _plain(v) for k, v in a.items()} for a in approvals(tx, row)] if live else []
         frozen = conversion(tx, row) if live and row["conversion_hash"] else None
         out["conversion"] = dict(frozen["detail"]) if frozen is not None else None
+        held = tx.execute(_EXTRACT, {"id": row["journal_id"]}).scalar() if row["posted_at"] is not None else None
+        out["extract_id"] = str(held) if held is not None else None  # the file extract that took it to the ERP
     return out
 
 
