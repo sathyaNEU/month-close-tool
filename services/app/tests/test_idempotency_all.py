@@ -303,7 +303,7 @@ def _journals(r: Replayer, engine: Engine) -> None:
     assert journal_tasks.run_reminders(engine, as_of=since + timedelta(hours=25)) == 1  # to the one approver
     with engine.connect() as conn:
         note = conn.execute(
-            text("SELECT notification_id FROM notifications WHERE user_id = :u"), {"u": APPROVER}
+            text("SELECT notification_id FROM notifications WHERE user_id = :u AND kind = 'reminder'"), {"u": APPROVER}
         ).scalar_one()
     r.post("/api/v1/notifications/{notification_id}:read", f"/api/v1/notifications/{note}:read", APPROVER)
 

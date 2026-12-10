@@ -19,17 +19,16 @@ tick's notifications are written in one statement.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
-from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Final
 
 from sqlalchemy import Connection, Engine, RowMapping, text
 
 from close_app import workflow_configs
-from close_app.authz import APPROVE_LEVEL, POLICY, Action, Role
+from close_app.authz import APPROVE_LEVEL, Action
 from close_app.errors import Problem
 from close_app.journals import store, workflow
+from close_app.journals.notices import Notice, holders, notify_all
 from close_app.journals.setup import Setup, active
 from close_contracts.config.journal_workflow import RecurringJournal
 from close_contracts.fx import Rate, RateKey
@@ -39,12 +38,6 @@ from close_platform.query.rates import RateLookup
 _NOTIFY: Final = text(
     "INSERT INTO notifications (notification_id, user_id, kind, dedup_key, entity_id, journal_id, batch_id, message) "
     "VALUES (:id, :u, :k, :key, :e, :j, :b, :msg) ON CONFLICT (dedup_key) DO NOTHING RETURNING notification_id"
-)
-# Stage 13a: through their own grants or a group's (effective_roles, migration 0019); Stage 13c: not those the
-# workspace says are gone
-_HOLDERS: Final = text(
-    "SELECT DISTINCT e.user_id FROM effective_roles e WHERE e.role = ANY (:roles) AND e.scope = :e "
-    "AND NOT EXISTS (SELECT 1 FROM people p WHERE p.user_id = e.user_id AND p.gone_since IS NOT NULL)"
 )
 _EXISTS: Final = text("SELECT 1 FROM journals WHERE recurring_id = :r AND recurring_period = :p")
 _PERIOD: Final = text("SELECT status FROM accounting_periods WHERE entity_id = :e AND period = :p")
@@ -57,14 +50,6 @@ _MISSING: Final = text(
     "LEFT JOIN accounting_periods a ON a.entity_id = d.entity_id AND a.period = d.period "
     "WHERE NOT EXISTS "
     "(SELECT 1 FROM journals j WHERE j.recurring_id = d.recurring_id AND j.recurring_period = d.period)"
-)
-_NOTIFY_ALL: Final = text(
-    "INSERT INTO notifications "
-    "(notification_id, user_id, kind, dedup_key, entity_id, journal_id, batch_id, message, task_ref) "
-    "SELECT * FROM unnest(CAST(:ids AS uuid[]), CAST(:users AS text[]), CAST(:kinds AS text[]), "
-    "CAST(:keys AS text[]), CAST(:entities AS text[]), CAST(:journals AS uuid[]), CAST(:batches AS uuid[]), "
-    "CAST(:messages AS text[]), CAST(:refs AS text[])) "
-    "ON CONFLICT (dedup_key) DO NOTHING RETURNING notification_id"
 )
 # What waits past its first reminder (``since``: the latest level start that is due one), by the partial indexes.
 _WAITING_JOURNALS: Final = text(
@@ -119,11 +104,6 @@ def notify(
     return inserted is not None
 
 
-def holders(tx: Connection, entity_id: str, action: Action) -> set[str]:
-    roles = [r.value for r in Role if action in POLICY[r]]
-    return {str(u) for (u,) in tx.execute(_HOLDERS, {"roles": roles, "e": entity_id})}
-
-
 class Holders:
     """Who holds each action in each entity, looked up once per tick (Stage 12a)."""
 
@@ -136,43 +116,6 @@ class Holders:
         if key not in self._found:
             self._found[key] = holders(self._tx, entity_id, action)
         return self._found[key]
-
-
-@dataclass(frozen=True)
-class Notice:
-    """A notification to write; a scheduler tick writes its notices together (:func:`notify_all`)."""
-
-    user_id: str
-    kind: str
-    key: str
-    entity_id: str
-    message: str
-    journal_id: uuid.UUID | None = None
-    batch_id: uuid.UUID | None = None
-    task_ref: str | None = None
-
-
-def notify_all(tx: Connection, notices: Iterable[Notice]) -> int:
-    """Write the notices whose keys aren't written yet, in one statement however many there are. Returns how many
-    were written."""
-    fresh = list({n.key: n for n in notices}.values())
-    if not fresh:
-        return 0
-    written = tx.execute(
-        _NOTIFY_ALL,
-        {
-            "ids": [uuid.uuid4() for _ in fresh],
-            "users": [n.user_id for n in fresh],
-            "kinds": [n.kind for n in fresh],
-            "keys": [n.key for n in fresh],
-            "entities": [n.entity_id for n in fresh],
-            "journals": [n.journal_id for n in fresh],
-            "batches": [n.batch_id for n in fresh],
-            "messages": [n.message for n in fresh],
-            "refs": [n.task_ref for n in fresh],
-        },
-    )
-    return len(written.all())
 
 
 def _months(first: str, last: str) -> list[str]:

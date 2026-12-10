@@ -260,8 +260,12 @@ function Reminders() {
           {unread.map((n) => (
             <Stack key={n.notification_id} gap={2} py={10} className="cw-row">
               <Text size="sm">
-                {n.journal_id !== null ? (
-                  <Anchor component={Link} to={`/journals/${n.journal_id}`} size="sm">
+                {n.journal_id !== null || n.batch_id !== null ? (
+                  <Anchor
+                    component={Link}
+                    to={n.journal_id !== null ? `/journals/${n.journal_id}` : `/batches/${n.batch_id ?? ""}`}
+                    size="sm"
+                  >
                     {n.message}
                   </Anchor>
                 ) : (

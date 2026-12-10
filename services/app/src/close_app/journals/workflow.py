@@ -37,7 +37,7 @@ from close_app.authz import APPROVE_LEVEL, Action, holds
 from close_app.errors import Denied, Problem
 from close_app.guard import deny
 from close_app.identity import Principal
-from close_app.journals import store
+from close_app.journals import notices, store
 from close_app.journals.setup import Setup, checked
 from close_contracts.canonical_json import content_sha256
 from close_contracts.fx import Rate, RateKey
@@ -446,6 +446,11 @@ def mark_submitted(
         to_status="pending_approval",
         submission=new["submission"],
     )
+    if row["batch_id"] is None:  # Stage 16d-2: level 1's approvers hear at once (a batch's journals, as the batch)
+        notices.tell(
+            tx, entity_id=new["entity_id"], level=1, submission=new["submission"], label=f"journal {new['number']}",
+            involved={str(new["created_by"])}, on=at.date(), journal_id=new["journal_id"],
+        )  # fmt: skip
     store.audit_event(
         tx, actor, "submit", new, request_id, required_levels=new["required_levels"], risk_score=new["risk_score"]
     )
@@ -605,6 +610,12 @@ def advance(
         submission=new["submission"],
         level=level,
     )
+    if not final and row["batch_id"] is None:  # Stage 16d-2: the next level's approvers hear at once
+        notices.tell(
+            tx, entity_id=new["entity_id"], level=level + 1, submission=new["submission"],
+            label=f"journal {new['number']}", on=at.date(), journal_id=new["journal_id"],
+            involved={str(new["created_by"])} | notices.approvers_of(tx, new["journal_id"], new["submission"]),
+        )  # fmt: skip
     store.audit_event(tx, who.approver, "approve", new, request_id, level=level, on_behalf_of=who.on_behalf_of)
     if final:
         auto_reverse(tx, setup, new, request_id)

@@ -41,7 +41,8 @@ from close_app.authz import Action
 from close_app.errors import Problem
 from close_app.identity import Principal
 from close_app.journals import periods, store, workflow
-from close_app.journals.tasks import Holders, Notice, notify_all
+from close_app.journals.notices import Notice, notify_all
+from close_app.journals.tasks import Holders
 from close_contracts.config.close import CloseChecklist, CloseTask, calendar_window, due_date, topological
 from close_platform.query.calendars import CalendarLookup
 

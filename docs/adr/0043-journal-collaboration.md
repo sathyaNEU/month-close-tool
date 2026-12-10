@@ -1,6 +1,6 @@
 # ADR-0043: comments, links and the next approvers on a journal
 
-Status: proposed with Stage 16d-1. Date: 2026-12-10. Implements 16d-1 of [stage-16-plan.md](../stages/stage-16-plan.md) ("16d decisions", as detailed on 2026-12-10); 16d-2 adds to it.
+Status: proposed with Stage 16d-1 and 16d-2. Date: 2026-12-10. Implements 16d of [stage-16-plan.md](../stages/stage-16-plan.md) ("16d decisions", as detailed on 2026-12-10).
 
 ## Context
 
@@ -28,8 +28,26 @@ A journal's review happened outside the app. Questions and answers went by email
 - The period's evidence pack carries both (`journal_comments.csv`, `journal_links.csv`), and the journal's page shows them in two panels.
 - Migration 0032.
 
+### The next approvers told (16d-2)
+
+- **When:** a journal or a batch reaches a level of approval. That happens when it is submitted (level 1), and when a level approves it and another follows.
+- **Who:** each person who may approve that level in the entity, by their own roles or through a group (`effective_roles`), as the reminders find them. Each person one of them has delegated to for the entity on that day is told too. Never told:
+  - its preparers;
+  - anyone who has already approved this submission, in their own name or for someone else;
+  - anyone the workspace says is gone.
+- **How:** an `approval_needed` notification, written in the step's own transaction, so a step that fails tells no one. Its key is the journal or batch, the submission, the level and the person. A replayed step tells no one twice, and a new submission is news again.
+
+  A batch tells its approvers about the batch, once, not about each journal in it. The reminders and escalations follow as before.
+- **Email waits for a transport.** Each notification written also puts an event on the outbox (`notification.email`, aggregated by the person, so one person's emails keep their order). Its handler sends nothing until an email service is chosen, and the event is done with. Choosing a service then changes only that handler, not the workflow.
+- **The notification helpers** (who holds an action, writing notifications) moved to `close_app.journals.notices`, which the reminders and the close's tasks import, so the workflow can tell approvers without an import cycle.
+- Home's "Reminders" panel is now "Notifications", and a batch's notice links to the batch.
+- Migration 0033: the new kind.
+
 ## Consequences
 
 - A journal's review is in one place, and in its evidence: what was asked, what was answered, and what documents it points to.
 - A comment can't be taken back. The help text under the comment box says so.
 - Links are addresses, not copies: what a link points to can change, or go, after the journal is approved. Documents that must be kept with a journal are attached.
+- An approver hears of a journal when it reaches them, not a day later. The reminders remain for those who don't act.
+- A submission in an entity with many approvers writes a notification and an outbox event for each. That is a handful of small rows per step.
+- Until an email service is chosen, the outbox's notification events are relayed and dropped: they cost the relay a little, and they are purged with the rest after a week.

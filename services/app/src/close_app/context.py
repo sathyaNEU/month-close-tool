@@ -21,6 +21,7 @@ from close_app.close import supporting as close_supporting
 from close_app.erp import ErpAdapter, adapter_for
 from close_app.erp import flow as erp_flow
 from close_app.groups import DatabricksGroups, GroupSource, Memberships
+from close_app.journals import notices
 from close_app.journals import posting as journal_posting
 from close_app.journals import rules as journal_rules
 from close_app.journals import tasks as journal_tasks
@@ -56,7 +57,7 @@ from close_platform.query.writers import DataFrameHistory, HistoryReader
 from close_platform.runs import Attempt, Run
 from close_platform.scheduler import PeriodicTask, Scheduler
 
-SCHEMA_HEAD = "0032"  # must equal the Alembic head; asserted by tests/test_migrations.py
+SCHEMA_HEAD = "0033"  # must equal the Alembic head; asserted by tests/test_migrations.py
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 CREDENTIAL_REFRESH_S: Final = 60  # each instance checks its Lakebase token this often; it renews 10 min before expiry
 
@@ -214,7 +215,7 @@ class AppContext:
             return
         relay = Relay(
             self.engine,
-            self.coordinator.handlers(),
+            {**self.coordinator.handlers(), notices.TOPIC: notices.deliver},  # Stage 16d-2: the approvers' email
             instance_id=self.settings.instance_id,
             never_dead_letter=DURABLE_TOPICS,
         )

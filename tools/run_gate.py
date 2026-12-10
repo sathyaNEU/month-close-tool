@@ -5818,6 +5818,67 @@ def _gate_16d1() -> Gate:
 GATES["16d1"] = _gate_16d1()
 
 
+def _adr_16d2(_: dict[str, StepResult]) -> tuple[bool, str]:
+    recorded = _adr_43_records("16d-2", "### The next approvers told (16d-2)")
+    return recorded, f"ADR-0043 {'records' if recorded else 'does not record'} 16d-2's decisions"
+
+
+_16D2_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A journal submitted tells each person who may approve its first level at once, each level's approval tells "
+        "those who may approve the next, and the last tells no one; a replayed step tells no one twice, and a new "
+        "submission tells them again",
+        lambda _: _combine(
+            _tests("app", "test_a_submitted_journal_tells_its_first_levels_approvers_and_each_approval_the_next"),
+            _tests("app", "test_a_new_submission_tells_them_again_and_a_replay_tells_no_one_twice"),
+        ),
+    ),
+    (
+        "Approvers by their own roles, through a group, or as a delegate are told; never the preparer, anyone who has "
+        "approved it, or anyone the workspace says is gone; a batch tells its approvers once, about the batch; each "
+        "notification puts an event on the outbox, whose handler sends nothing until an email service is chosen",
+        lambda _: _combine(
+            _tests("app", "test_delegates_and_group_holders_are_told_and_the_gone_are_not"),
+            _tests("app", "test_a_batch_tells_its_approvers_once_about_the_batch"),
+            _tests("app", "test_the_email_handler_takes_each_event_and_sends_nothing_until_an_email_service_is"),
+        ),
+    ),
+    (
+        "On the stack: a journal of two levels tells its level-1 approvers when submitted, and its level-2 approver "
+        "when level 1 approves it, never its preparer or the approver who acted",
+        lambda _: _tests("e2e", "test_the_next_approvers_are_told_as_a_journal_moves_through_its_levels"),
+    ),
+    (
+        "The reminders, escalations and the close's task reminders still pass with the moved helpers; migration 0033 "
+        "goes down and up again; every POST still replays and the authorization matrix holds",
+        lambda _: _combine(
+            _tests("app", "test_journal_tasks::", at_least=3),
+            _tests("app", "test_leavers::", at_least=3),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+        ),
+    ),
+    ("ADR-0043 records 16d-2's decisions", _adr_16d2),
+]
+
+
+def _gate_16d2() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (16d-1): {name}", check)
+        for name, check in GATES["16d1"].criteria
+    ]
+    return Gate(
+        number="16d2",
+        title="Stage 16d-2: the next approvers told",
+        steps=_12a_steps("16d2"),
+        criteria=[*_16D2_CRITERIA, *regression],
+    )
+
+
+GATES["16d2"] = _gate_16d2()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

@@ -25,7 +25,7 @@ from close_app import leavers
 from close_app.authz import Action
 from close_app.context import build_context
 from close_app.identity import forget_written
-from close_app.journals import tasks
+from close_app.journals import notices
 from close_app.leavers import DirectoryUnavailableError
 from close_app.main import create_app
 from close_app.settings import Settings
@@ -233,7 +233,7 @@ def test_who_holds_a_role_skips_people_the_workspace_says_are_gone(engine: Engin
         person(engine, user, seen=date(2026, 12, 1), gone=gone)
         assign(engine, user, "journal_approver_l1", "US01")
     with engine.connect() as conn:
-        assert tasks.holders(conn, "US01", Action.JOURNAL_APPROVE_L1) == {"here"}
+        assert notices.holders(conn, "US01", Action.JOURNAL_APPROVE_L1) == {"here"}
 
 
 @pytest.mark.parametrize(("days", "interval"), [(0, 86_400), (3651, 86_400), (45, 5)])

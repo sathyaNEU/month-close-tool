@@ -122,8 +122,9 @@ def test_reminders_and_escalation(client: TestClient, engine: Engine) -> None:
     assert written == len(level_1) + len(escalated)
     assert {key.split(":")[5] for _, key in notes(engine, "reminder")} == {"1", "3"}
     assert tasks.run_reminders(engine, as_of=since + timedelta(hours=74)) == 0
-    mine = client.get("/api/v1/notifications", headers=h(APPROVER_1)).json()["items"]
-    assert [n["kind"] for n in mine] == ["reminder"] * 2
+    listed = client.get("/api/v1/notifications", headers=h(APPROVER_1)).json()["items"]
+    assert sorted(n["kind"] for n in listed) == ["approval_needed", "reminder", "reminder"]  # 16d-2: told at submit
+    mine = [n for n in listed if n["kind"] == "reminder"]
     read = client.post(f"/api/v1/notifications/{mine[0]['notification_id']}:read", headers=h(APPROVER_1))
     assert read.status_code == 200
     assert read.json()["read_at"] is not None

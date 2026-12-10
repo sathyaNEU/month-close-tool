@@ -236,10 +236,12 @@ Changes from the outline above:
     - anyone who has already approved this submission;
     - anyone the workspace says is gone.
   - **How:** a notification (`approval_needed`), at once, in the same transaction as the step. The dedup key is journal, submission, level and person, so a step replayed tells no one twice. The reminders follow as now.
-  - **Email waits for a transport:** each notification also writes an outbox event (`notification.email`, its aggregate the person). Its handler sends nothing until an email service is chosen, and records that it didn't. Choosing one then changes only the handler.
+  - **Email waits for a transport:** each notification also writes an outbox event (`notification.email`, its aggregate the person). Its handler sends nothing until an email service is chosen, and logs that it didn't. Choosing one then changes only the handler.
   - Gate 16d2, with a stack test: a journal submitted on the stack tells its level-1 approvers, and its approval tells level 2's.
 
 > **16d-1 as built (2026-12-10):** [ADR-0043](../adr/0043-journal-collaboration.md) records comments and links ([stage-16d1-summary.md](stage-16d1-summary.md)). The links list reads the first 200, removed links included, so a draft's history can't make it grow without end.
+
+> **16d-2 as built (2026-12-10):** ADR-0043's "The next approvers told (16d-2)" records it ([stage-16d2-summary.md](stage-16d2-summary.md)). The helpers for who holds an action and for writing notifications moved into `close_app.journals.notices`. Home's panel is now "Notifications". 16d is complete.
 
 ## 16e decisions
 

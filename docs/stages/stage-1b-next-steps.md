@@ -1,5 +1,19 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, night: 16d-2 built, so 16d is complete)
+
+- **16d-2 built** ([stage-16d2-summary.md](stage-16d2-summary.md), [ADR-0043](../adr/0043-journal-collaboration.md)): the next approvers told.
+  - A journal or batch tells each person who may approve its next level at once, when submitted and as each level approves it: by their roles, through groups, or as a delegate. Never its preparers, those who approved, or the gone.
+  - A replay tells no one twice, and a batch tells about itself once.
+  - Each notification queues an email event, which sends nothing until you choose an email service.
+  - Home's panel is now "Notifications". Migration 0033, T88, gate 16d2, a stack test.
+- **Running now:** gates 15e-2 to 16b-3 on a fresh stack at 5e8fe4e.
+- **Next:**
+  1. that run finishes; commit its reports;
+  2. gates 16c1 to 16d2 on a fresh stack (`make gates GATES="16c1 16c2 16c3 16d1 16d2"`), which runs 16c-3's and 16d's stack and browser tests for the first time;
+  3. 16e: builders for the journaling definitions and the journaling catalog, planned in detail first.
+- **Waiting for you:** as below, and the email service is now ready to be chosen.
+
 ## Progress checkpoint (2026-12-10, night: 16d-1 built)
 
 - **16d-1 built** ([stage-16d1-summary.md](stage-16d1-summary.md), [ADR-0043](../adr/0043-journal-collaboration.md)): comments and links on a journal.

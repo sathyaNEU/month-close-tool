@@ -40,8 +40,8 @@ from close_app import audit
 from close_app.authz import Action
 from close_app.errors import Problem, busy
 from close_app.journals import store, workflow
+from close_app.journals.notices import holders
 from close_app.journals.setup import Setup, active
-from close_app.journals.tasks import holders
 from close_contracts.config.journal_rules import JournalRule, MatchDifferences, MatchOpenItems
 from close_contracts.fx import Rate, RateKey
 from close_contracts.journals import from_rule, may_bypass

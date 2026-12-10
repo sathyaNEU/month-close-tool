@@ -18,7 +18,7 @@ from sqlalchemy import Engine, TextClause, text
 from close_app import paging, pii
 from close_app.close import checklists, supporting
 from close_app.erp import flow as erp_flow
-from close_app.journals import extracts, posting, rules, tasks
+from close_app.journals import extracts, notices, posting, rules, tasks
 from close_app.journals.delegations import _MINE
 from close_app.journals.workflow import _DELEGATORS
 from close_app.routers import journal_extracts as journal_extracts_router
@@ -249,7 +249,7 @@ def test_who_holds_a_role_in_an_entity_reads_that_entitys_assignments_only(admin
         conn.execute(text("ANALYZE role_assignments"))
         conn.execute(text("SET LOCAL enable_seqscan = off"))
         (plan,) = conn.execute(
-            text(f"EXPLAIN (FORMAT JSON) {tasks._HOLDERS.text}"), {"roles": ["journal_approver_l1"], "e": "E007"}
+            text(f"EXPLAIN (FORMAT JSON) {notices._HOLDERS.text}"), {"roles": ["journal_approver_l1"], "e": "E007"}
         ).scalar_one()
         tx.rollback()
     assert not _seq_scans(plan), json.dumps(plan)[:1500]

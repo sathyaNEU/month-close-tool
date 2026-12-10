@@ -26,7 +26,7 @@ from close_app import audit
 from close_app.authz import Action, holds
 from close_app.errors import Denied, Problem
 from close_app.identity import Principal
-from close_app.journals import store, workflow
+from close_app.journals import notices, store, workflow
 from close_app.journals.setup import Setup
 from close_contracts.fx import Rate
 
@@ -292,8 +292,16 @@ def submit(
         to_status="pending_approval",
         submission=new["submission"],
     )
+    notices.tell(  # Stage 16d-2: level 1's approvers hear at once, about the batch, not each of its journals
+        tx, entity_id=new["entity_id"], level=1, submission=new["submission"], label=_label(new),
+        involved=_preparers(row, found), on=at.date(), batch_id=new["batch_id"],
+    )  # fmt: skip
     _audit(tx, p.user_id, "submit", new, request_id, required_levels=levels, journals=len(found))
     return new
+
+
+def _label(row: RowMapping) -> str:
+    return f'batch "{str(row["description"])[:80]}"'
 
 
 def _preparers(row: RowMapping, found: list[RowMapping]) -> set[str]:
@@ -342,6 +350,12 @@ def approve(
         submission=new["submission"],
         level=level,
     )
+    if not final:  # Stage 16d-2: the next level's approvers hear at once
+        notices.tell(
+            tx, entity_id=new["entity_id"], level=level + 1, submission=new["submission"], label=_label(new),
+            involved=_preparers(row, found) | notices.batch_approvers_of(tx, new["batch_id"]), on=at.date(),
+            batch_id=new["batch_id"],
+        )  # fmt: skip
     _audit(tx, who.approver, "approve", new, request_id, level=level, on_behalf_of=who.on_behalf_of)
     return new
 
