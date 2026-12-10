@@ -1,5 +1,17 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, the shared run's first attempt fixed; a feature walkthrough; the run goes again)
+
+- **The shared run of all thirteen gates** (`make gates GATES="9c 8c1 8c2 10b 10c 10d 11a 11b 11c 11d 12a 13a 13c"`) ran on 0e13a0d. 9c, 8c-1 and 8c-2 passed; it stopped on four findings ([stage-13c-summary.md](stage-13c-summary.md), "The shared run's first attempt"):
+  1. the load test over its budget: one instance saturated at a close's peak; route matching, the request context and the journal counter's window trimmed (fa8ecd5);
+  2. the engine's check on `close-dev` refused the regenerated (tokenized) sample: the lake's US01 ledger is the first sample's, and its tables are append-only. A reset was tried and reverted (6c24d59): the session's safety check refused opening the tables. **It waits for your decision**;
+  3. the clean install: the workspace refuses an app's size in its update now; it goes through the app's update operation (cfe9a40);
+  4. the gate tool crashed judging 11b on an import (cfe9a40).
+- **A feature walkthrough** for you, pinned in your claude.ai sidebar ("Month-end close: feature walkthrough"): each browser test recorded on the local stack (`make ui-demo`), one chapter per feature. Recording again: the stack with the end-to-end settings, `make lake-sample`, end-to-end tests 12 to 17, then `make ui-demo`.
+- `close-dev` runs 29494ef's code, the fixes (its migration job keeps the reverted reset's option until its next deploy); its US01 pin was forgotten by that reset, audited; the app and the SQL warehouse are stopped.
+- **Next:** the shared run again on the fixed commit; its 10b check on `close-dev` fails until finding 2 is decided, and every later gate repeats it. Then 13b waits for T42.
+- **Waiting for you:** how `close-dev` gets the current sample (finding 2: a new catalog, you deleting the old ledger, or leaving it); then as below (the sign-in to `close-dev`, T42 and group names, and the earlier items).
+
 ## Progress checkpoint (2026-12-09, Stages 13a and 13c built; one shared run for twelve gates)
 
 - **Built since the last checkpoint:**
