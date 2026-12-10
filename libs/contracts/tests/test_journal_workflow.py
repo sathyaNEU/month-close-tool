@@ -226,6 +226,43 @@ def test_routing_takes_the_most_any_input_asks_for() -> None:
         route(draft(*BALANCED), currency="JPY", total_minor=12_345, matrix=matrix, risk=0)
 
 
+def test_a_rule_may_ask_for_an_amount_and_header_values_too() -> None:
+    """Stage 16a: the workflow scenarios' amount and other fields. A rule applies from its amount in the journal's
+    functional currency (not in a currency it doesn't list), and when a header column holds one of its values (not
+    when the journal has no such column)."""
+    rules = [
+        {"rule_id": "big_reclass", "templates": ["sample_standard_journal"], "amount_from_minor": {"USD": 500_000},
+         "min_levels": 3},
+        {"rule_id": "it_spend", "header": {"department": ["it", "security"]}, "min_levels": 2},
+    ]  # fmt: skip
+    matrix = ApprovalMatrix.model_validate(SAMPLE_APPROVAL_MATRIX.model_dump(mode="json") | {"rules": rules})
+
+    def routed(total: int, *, currency: str = "USD", **header: str) -> tuple[tuple[str, ...], int]:
+        d = draft(("5020", "DR", total), ("2410", "CR", total), header=header)
+        r = route(d, currency=currency, total_minor=total, matrix=matrix, risk=0)
+        return r.rules, r.rule_levels
+
+    assert routed(499_999) == ((), 1)
+    assert routed(500_000) == (("big_reclass",), 3)
+    assert routed(500_000, currency="GBP") == ((), 1)  # no amount listed for GBP: the rule doesn't apply
+    assert routed(100, department="it") == (("it_spend",), 2)
+    assert routed(100, department="finance") == ((), 1)
+    assert routed(100) == ((), 1)  # no department in the header
+    assert routed(600_000, department="security") == (("big_reclass", "it_spend"), 3)
+    for bad, message in (
+        ({"amount_from_minor": {"usd": 1}}, "currency code"),
+        ({"amount_from_minor": {"USD": 0}}, "currency code"),
+        ({"header": {"Dept": ["x"]}}, "column id"),
+        ({"header": {"dept": []}}, "1 to 100 distinct values"),
+        ({"header": {"dept": ["x", "x"]}}, "1 to 100 distinct values"),
+        ({"header": {"dept": [""]}}, "1 to 500 characters"),
+        ({"header": {"dept\n": ["x"]}}, "column id"),
+    ):
+        spec = SAMPLE_APPROVAL_MATRIX.model_dump(mode="json") | {"rules": [{"rule_id": "r", "min_levels": 2} | bad]}
+        with pytest.raises(ValidationError, match=message):
+            ApprovalMatrix.model_validate(spec)
+
+
 def test_bypass_needs_the_kind_allowed_and_a_cap() -> None:
     m = SAMPLE_APPROVAL_MATRIX
     assert may_bypass("recurring", 500_000, "USD", m)

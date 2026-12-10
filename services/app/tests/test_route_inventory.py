@@ -105,6 +105,7 @@ def test_every_request_body_refuses_fields_it_does_not_know() -> None:
 # Stage 12a: each list that is not paged, and why it stays small: bounded by its parent or by what an admin keeps.
 BOUNDED_LISTS = {
     "/api/v1/roles": "the role catalog",
+    "/api/v1/configuration/export": "the active configuration versions, 500 at most (Stage 16a)",
     "/api/v1/access-reviews": "the newest 100 reviews; one opens a quarter or so",
     "/api/v1/erp/trial-balances": "one entity's uploads for one period",
     "/api/v1/journals/{journal_id}/attachments": "one journal's",

@@ -18,6 +18,8 @@ import type {
   CommandBody,
   ConfigVersion,
   ConfigVersionSummary,
+  ConfigurationBundle,
+  ConfigurationImport,
   Delegation,
   ErpExtract,
   ErpTieOut,
@@ -601,6 +603,18 @@ export const governanceApi = {
         ifMatch: v.etag,
         idempotencyKey: key,
         ...(body === undefined ? {} : { body }),
+      }),
+    ),
+  /** Stage 16a: the active versions of the kinds named, as a bundle another install imports. */
+  exportConfiguration: (kinds: readonly string[]) =>
+    data(request<ConfigurationBundle>("/api/v1/configuration/export", { query: { kind: kinds } })),
+  /** Stage 16a: a bundle's items made drafts here, or, as a dry run, what an import would make. */
+  importConfiguration: (bundle: unknown, dryRun: boolean, key: string) =>
+    data(
+      request<ConfigurationImport>("/api/v1/configuration/import", {
+        method: "POST",
+        body: { bundle, dry_run: dryRun },
+        idempotencyKey: key,
       }),
     ),
   roles: (signal?: AbortSignal) => data(request<{ items: RoleInfo[] }>("/api/v1/roles", { signal })),

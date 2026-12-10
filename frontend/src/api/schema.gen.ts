@@ -968,6 +968,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/configuration/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Configuration
+         * @description Stage 16a (ADR-0040): the active versions of the kinds asked for (every kind without one), that the caller may
+         *     read, as a bundle another install imports. Audited, as it leaves the install.
+         */
+        get: operations["export_configuration_api_v1_configuration_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/configuration/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Configuration
+         * @description Stage 16a (ADR-0040): a bundle's items made the next drafts here, all or nothing, each as its author would make
+         *     it; unchanged ones skipped. A dry run answers what an import would make, and makes nothing.
+         */
+        post: operations["import_configuration_api_v1_configuration_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-sources": {
         parameters: {
             query?: never;
@@ -5339,6 +5381,44 @@ export interface components {
             /** Submitted By */
             submitted_by: string | null;
         };
+        /** BundleIn */
+        BundleIn: {
+            /** Bundle Hash */
+            bundle_hash: string;
+            /** Exported At */
+            exported_at: string;
+            /** Exported By */
+            exported_by: string;
+            /**
+             * Format
+             * @constant
+             */
+            format: "closewise.configuration";
+            /**
+             * Format Version
+             * @constant
+             */
+            format_version: 1;
+            /** Items */
+            items: components["schemas"]["BundleItemIn"][];
+        };
+        /** BundleItemIn */
+        BundleItemIn: {
+            /** Config Id */
+            config_id: string;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            kind: components["schemas"]["ConfigKind"];
+            /** Spec */
+            spec: Record<string, never>;
+            /** Version */
+            version: number;
+        };
         /** CatalogColumn */
         CatalogColumn: {
             /** Name */
@@ -5699,6 +5779,82 @@ export interface components {
             group_id?: string | null;
             /** Item Id */
             item_id?: string | null;
+        };
+        /**
+         * ConfigKind
+         * @enum {string}
+         */
+        ConfigKind: "data_source" | "match_set" | "accounting_policy" | "event_type" | "auto_journal_definition" | "account_mapping" | "chart_of_accounts" | "dimension_set" | "entity_set" | "journal_template" | "approval_matrix" | "recurring_journal" | "close_checklist" | "flux_rules" | "reconciliation_profiles";
+        /**
+         * ConfigurationBundle
+         * @description Configuration exported from one install, for another to import as drafts (Stage 16a), with the hash of its
+         *     items.
+         */
+        ConfigurationBundle: {
+            /** Bundle Hash */
+            bundle_hash: string;
+            /** Exported At */
+            exported_at: string;
+            /** Exported By */
+            exported_by: string;
+            /** Format */
+            format: string;
+            /** Format Version */
+            format_version: number;
+            /** Items */
+            items: components["schemas"]["ConfigurationItem"][];
+        };
+        /**
+         * ConfigurationImport
+         * @description An import's answer, or a dry run's: what each item came to.
+         */
+        ConfigurationImport: {
+            /** Bundle Hash */
+            bundle_hash: string;
+            /** Dry Run */
+            dry_run: boolean;
+            /** Items */
+            items: components["schemas"]["ConfigurationImported"][];
+        };
+        /**
+         * ConfigurationImported
+         * @description What an import made of one item: the draft it created, or the latest version here that it equals.
+         */
+        ConfigurationImported: {
+            /** Config Id */
+            config_id: string;
+            /** Effective From */
+            effective_from: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "created" | "unchanged";
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * ConfigurationItem
+         * @description One active configuration version in a bundle (Stage 16a): its kind, id, version, effective date, content hash
+         *     (over its specification as exported) and specification.
+         */
+        ConfigurationItem: {
+            /** Config Id */
+            config_id: string;
+            /** Content Hash */
+            content_hash: string;
+            /** Effective From */
+            effective_from: string;
+            /** Kind */
+            kind: string;
+            /** Spec */
+            spec: Record<string, never>;
+            /** Version */
+            version: number;
         };
         /**
          * ConfigVersion
@@ -6239,6 +6395,15 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** ImportBody */
+        ImportBody: {
+            bundle: components["schemas"]["BundleIn"];
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
         };
         /** ImportedJournal */
         ImportedJournal: {
@@ -11709,6 +11874,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CloseTask"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_configuration_api_v1_configuration_export_get: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["ConfigKind"][] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationBundle"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_configuration_api_v1_configuration_import_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationImport"];
                 };
             };
             /** @description Validation Error */

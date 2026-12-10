@@ -1,0 +1,120 @@
+# Stage 16 plan: Journal Entry
+
+> **Written 2026-12-10,** after Stage 15. The parity analysis's Journal Entry table ([docs/plan/blackline-parity.md](../plan/blackline-parity.md), section 2) is the scope: what it marks partly built or missing. Workday is the first ERP connector (decided 2026-12-10), built in Stage 22. Until the real inputs arrive (CLAUDE.md rule 14), this stage builds the posting adapter against a stand-in, as that decision says.
+
+Journals already go through the whole workflow: keyed in a grid or imported, routed by the approval matrix, approved at up to three levels, posted to the ledger in Databricks in runs, and confirmed by the ERP. Recurring journals, batches and automatic reversals are built. Event-driven definitions write the subledger through the `journal_ref` stand-in.
+
+What's missing is mostly around that core:
+
+- **The configuration is JSON.** Templates, the approval matrix and the journaling definitions are edited as text on Administration's configuration pages.
+- **Nothing makes journals from the close's own results.** Matching's differences and open items, and reconciliations' adjustments, become journals only when a person drafts them, one at a time (15e-3).
+- **Nothing for the people around a journal:** no comments, no links, and the next approver hears of a journal only when the first reminder comes.
+- **Posting stops at the ledger:** no adapter for an ERP, no check before posting, no rejection, no file extract.
+- **Configuration can't be moved** from one install to another, a test install to production say, except by retyping it.
+
+## Five parts
+
+- **16a, the builders and moving configuration:** journal templates and the approval matrix built on screen, in the new design, under the same maker-checker as now; configuration exported from one install and imported into another as drafts.
+- **16b, journal rules:** journals made from matching results and from reconciliation items by rules people configure, each journal reviewed before posting or posted directly as its rule says, in the period its rule says, and linked to what it came from.
+- **16c, posting to the ERP:** an adapter that checks journals before posting, posts them and reverses them, against a stand-in ERP; the ERP's rejections; file extracts of posted journals for ERPs without a connector; imports that submit what passes.
+- **16d, comments, links and the next approver:** comments and links on a journal, and the people who may approve its next level told when it reaches them.
+- **16e, the journaling definitions on screen:** event types, account mappings and automated journal definitions built on screen, with the period each journal books in stated in words, and a catalog of what they can read.
+
+**The order:** a, b, c, d, e. The builders come first, as they did for matching: they are what people see of the configuration. 16b follows 15e-3 directly, from the same results. The posting adapter comes before Stage 22's Workday connector needs it. 16e is the largest builder (the definitions' expressions), and nothing else waits on it.
+
+## 16a decisions
+
+1. **A template builder** in the new design, on the template's configuration page, beside the JSON:
+   - General: the id, the name, the description.
+   - Header columns and line columns: a row each, with its id, label, type, whether it is required, a default (read-only columns need one), the values it allows (text columns), its longest length (text) and whether it may be negative (numbers). Rows are added, removed and moved.
+   - Accounts: the account types, ranges and codes a journal may use, picked from the active chart; none means every postable account.
+   - Limits: the most lines, the amount from which a document is required, the shortest description, the currencies besides the functional one, and whether journals reverse automatically.
+   - The server's issues are shown on the field they name, as the matching builders show theirs (`BuilderFrame`).
+2. **An approval matrix builder**, the same way:
+   - Thresholds: one row per currency, with the amounts from which level 2 and level 3 approve, in the currency's units.
+   - Routing rules: an ordered list, each with the entities, templates and accounts it applies to and the levels it requires at least.
+   - Risk scoring: each factor's weight, the bands, the windows, the round amount and the sensitive accounts.
+   - Reminders and the journals that may skip approval.
+3. **Routing rules gain two conditions,** for the workflow scenarios BlackLine chooses approvers by:
+   - an amount from which the rule applies, compared with the journal's functional total;
+   - header column values: the rule applies when a header column holds one of the values it lists.
+
+   A journal frozen at submit keeps the rules that matched, as now.
+4. **Approvers stay roles in the entity,** granted to people or to groups (13a), with delegations. A rule that needs particular people grants a group the approver role. Named approvers per rule aren't added.
+5. **Configuration moves between installs as a bundle:**
+   - `GET /api/v1/configuration/export` gives the active versions of the kinds asked for, that the caller may read: each with its kind, id, version, effective date, content hash and specification, and the bundle's own hash.
+   - `POST /api/v1/configuration/import` takes a bundle. It checks each item's hash against its specification and the kind's rules as saving does, then makes the next draft version of each configuration whose specification differs from the latest there, all or nothing. Unchanged ones are skipped.
+   - A dry run says what an import would make. The drafts are then submitted, approved and activated in the receiving install as any other: an import never activates anything.
+   - Importing needs `config.author`, and each import is one audit event naming the items and the bundle's hash. A bundle is 5 MiB and 500 items at most.
+   - Administration gains Export and Import.
+
+## 16b decisions
+
+1. **A journal rule is configuration** (`journal_rules`, entity-scoped, under maker-checker). It names:
+   - what it reads:
+     - a match set's matched groups with a difference, to book the difference;
+     - a match set's items open past a number of days on a side, to book them;
+     - or a reconciliation profile's adjustment items without a journal;
+   - the journal template, and the accounts and dimensions of its lines: the source's amount to one account, and the balancing line to another, as 15e-3's hand-off does;
+   - its period, from three choices:
+     - the source's own date (the group's clearing date, the item's date);
+     - the reconciliation's period;
+     - or the first open period;
+   - and its posting:
+     - `review`: the journal is submitted and routed by the matrix as any other;
+     - `direct`: approved without approval, which the matrix must allow (a new `bypass.rules`, with its caps per currency). A journal above the cap is routed normally.
+2. **One journal per source item or group, per rule,** never twice. The journal is linked to what it came from: matching items through `journal_match_items`, reconciliation items through their `journal_id`. A second run of the rule makes nothing for what it booked already. A rejected or cancelled journal lets its source go, as 15e-3's links do.
+3. **A period that no longer takes entries** books in the first open period after it, and the journal says it is a prior-period adjustment, with the period it belongs to, as the subledger does.
+4. **Running a rule:**
+   - on demand by a journal preparer in the entity, for a period;
+   - and, for matching rules, after each matching run of the match set settles.
+
+   Each run is recorded with what it read, what it made and what it skipped, and audited. It reads matching results through the read path at one version, as 15e-3's refresh does.
+5. **The journals' source is `rule`,** with the rule and its version on the journal, and they show on screen as made by a rule. Their preparer is the rule's owner, named in the rule, who must hold `journal.prepare` in the entity. A journal made by a rule is never approved by its owner.
+6. **A rule builder** in the new design, with the template's accounts and the source's fields offered.
+
+## 16c decisions
+
+1. **An ERP adapter** behind three calls: check journals, post them, and reverse one. The adapter is chosen per install. The stack's is a stand-in ERP that keeps what it is sent, refuses what its rules refuse, and answers as an ERP would. Workday's is Stage 22.
+2. **Checking before posting:** a posting run asks the adapter to check each journal before the job writes the ledger: that its accounts and dimensions are known to the ERP, and its period open there. A journal the ERP would refuse stays approved, with the ERP's reason on it, and the rest post.
+3. **The ERP's answers:**
+   - `POST /posting/status` takes a rejection beside a confirmation: a status, the ERP's message, and a link to its document, as the concept map describes ([docs/domain/blackline-concept-map.md](../domain/blackline-concept-map.md)).
+   - A rejected journal shows the ERP's message and is corrected through a reversal and a new journal: the ledger keeps what it posted.
+4. **File extracts** for an ERP without a connector:
+   - each entity's posted journals of a period, with their lines, as CSV and as JSON lines, in a versioned layout;
+   - each with a manifest: the count, the totals and the files' hashes;
+   - made on demand by those who may post, listed with who made them and when, and downloaded;
+   - an extract is a record: it can be made again, and each says which journals it holds.
+5. **An import may submit what it creates:** the importer asks for it on the import screen, and the journals, still checked all or nothing, are submitted and routed as if each were submitted by hand.
+
+## 16d decisions
+
+1. **Comments on a journal,** from anyone who may read it: 1 to 4,000 characters, never changed or removed (the app's role can't), shown on the journal's page with who wrote them and when, and in the period's evidence pack.
+2. **Links on a journal:** up to 20, each an `https` address and a label, added and removed by its preparer while it is a draft, as attachments are; the page opens them in a new tab.
+3. **The next approver is told:** when a journal is submitted, and when a level approves it, each person who may approve its next level in the entity (by their roles, through groups, or as a delegate) gets a notification at once. The reminders follow as now.
+4. **Email waits for a transport:** the notification is written to the outbox, so an email can be sent from it when an email service is chosen, without changing the workflow.
+
+## 16e decisions
+
+1. **Builders for the journaling definitions,** in the new design:
+   - event types: their sources, lookups, filters and mapping;
+   - account mappings: their keys and accounts in a grid, with rows imported from a CSV file;
+   - automated journal definitions: the event types, the condition, and the lines with their accounts and amounts.
+   The expressions use 15c's expression input and its typechecking.
+2. **A journaling catalog** (`GET /api/v1/journaling/catalog`), as matching's: the landing tables and their columns an event type may read, the event fields, and the functions.
+3. **Each definition states its period in words:** the month of the event's accounting date, or the first open period after it when that month no longer takes entries, as a prior-period adjustment.
+4. **The subledger still posts directly.** A journaling run's lines are the subledger's, controlled by the run: its snapshot, its totals and the tie-outs. Review before posting is for the journals rules make (16b).
+
+## Gates (outline)
+
+Each part has its own gate, `make gate-16a` and so on, with every earlier gate's steps as regression:
+
+- **16a:** the builders round-trip every sample template and the sample matrix (forms to JSON and back); the routing rules' new conditions in the contract and the router; export and import (hashes checked, drafts made, unchanged skipped, all or nothing, a dry run, limits, audit); in the browser with axe: a template and a matrix built on screen through maker-checker, and a bundle exported and imported.
+- **16b:** rules from matching differences, open items and reconciliation adjustments; one journal per source; the periods; review and direct posting with the bypass and its cap; on the stack, a matching run followed by its rule's journals.
+- **16c:** the adapter's three calls against the stand-in; a journal refused at the check stays approved; rejections; extracts and their manifests; an import that submits.
+- **16d:** comments and links, append-only and on the evidence; the next approvers told at submit and approval, delegates included.
+- **16e:** the definitions' builders round-trip every sample; the catalog; a definition built on screen and run on the stack.
+
+## Needs your decision
+
+1. **An email service** for notifications (16d): an SMTP relay your organization runs, or a provider's API. Either is a new outbound connection from the app, and a provider's is a new package. Until then, notifications stay in the app.

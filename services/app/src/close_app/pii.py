@@ -70,7 +70,7 @@ def _looked_up(call: Any) -> list[Revealed]:
     try:
         found: list[Revealed] = call()
     except VaultRequestError as exc:
-        raise Problem(422, "Unprocessable request", str(exc), kind="validation") from None
+        raise Problem(422, "Unprocessable request", str(exc), kind="validation-failed") from None
     return found
 
 
@@ -152,9 +152,9 @@ def request_erasure(
     try:
         wanted = check_tokens(tokens)
     except VaultRequestError as exc:
-        raise Problem(422, "Unprocessable request", str(exc), kind="validation") from None
+        raise Problem(422, "Unprocessable request", str(exc), kind="validation-failed") from None
     if not wanted:
-        raise Problem(422, "Unprocessable request", "name at least one token", kind="validation")
+        raise Problem(422, "Unprocessable request", "name at least one token", kind="validation-failed")
     run_id = uuid.uuid4()
     tx.execute(_INSERT, {"id": run_id, "by": p.user_id, "case": case, "tokens": wanted})
     try:

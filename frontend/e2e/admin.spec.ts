@@ -22,12 +22,18 @@ test("a template goes from draft to active and is retired, with two people", asy
   await expect(page.getByRole("heading", { level: 1, name: "Configurations" })).toBeVisible();
   await expectAccessible(page);
   await page.getByRole("button", { name: "New configuration" }).click();
-  await page.getByLabel("Specification (JSON)").fill("{ not json");
-  await page.getByRole("button", { name: "Save the draft" }).click();
-  await expect(page.getByLabel("Specification (JSON)")).toHaveAttribute("aria-invalid", "true"); // not sent
-  await page.getByLabel("Specification (JSON)").fill(JSON.stringify(spec, null, 2));
+  // Stage 16a: a template has a builder of its own now, with the specification as JSON on its second tab
+  await expect(page.getByRole("heading", { level: 1, name: "New journal template" })).toBeVisible();
+  await page.getByRole("tab", { name: "JSON" }).click();
+  const json = page.getByRole("textbox", { name: "The specification as JSON" });
+  await json.fill("{ not json");
+  await page.getByRole("button", { name: "Use this JSON in the forms" }).click();
+  await expect(json).toHaveAttribute("aria-invalid", "true"); // not read
+  await json.fill(JSON.stringify(spec, null, 2));
+  await page.getByRole("button", { name: "Use this JSON in the forms" }).click();
+  await expect(page.getByRole("textbox", { name: "Template id" })).toHaveValue(id); // the forms took it
   await expectAccessible(page);
-  await page.getByRole("button", { name: "Save the draft" }).click();
+  await page.getByRole("button", { name: "Save as a draft" }).click();
   await expect(page.getByRole("heading", { level: 1, name: `Journal templates: ${id}` })).toBeVisible();
   await expect(page.getByText("This is the first version")).toBeVisible();
   await page.getByRole("button", { name: "Submit for approval" }).click();

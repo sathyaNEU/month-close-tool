@@ -47,7 +47,9 @@
           "accounts": [
             "1010"
           ],
+          "amount_from_minor": {},
           "entities": [],
+          "header": {},
           "min_levels": 2,
           "rule_id": "cash_needs_two",
           "templates": []

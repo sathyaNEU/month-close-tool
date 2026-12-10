@@ -19,15 +19,16 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated, Any
+from functools import partial
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, RowMapping
 
-from close_app import configs, idempotency
-from close_app.api_models import ConfigVersion, ConfigVersionList, described
+from close_app import config_bundles, configs, idempotency
+from close_app.api_models import ConfigurationBundle, ConfigurationImport, ConfigVersion, ConfigVersionList, described
 from close_app.authz import Action, access, allowed, allowed_any
 from close_app.context import AppContext
 from close_app.errors import Denied, Problem
@@ -315,3 +316,116 @@ def _register_transition(base: str, kind: ConfigKind, verb: str, action: Action)
 
 for _resource, _kind in configs.RESOURCES.items():
     _register(_resource, _kind)
+
+
+# ---------------------------------------------------------------------------------------------- moving configuration
+
+
+class BundleItemIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: ConfigKind
+    config_id: str = Field(min_length=1, max_length=64)
+    version: int = Field(ge=1)
+    effective_from: date
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    spec: dict[str, Any]
+
+
+class BundleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["closewise.configuration"]
+    format_version: Literal[1]
+    exported_at: str = Field(max_length=64)
+    exported_by: str = Field(max_length=200)
+    items: list[BundleItemIn] = Field(min_length=1, max_length=config_bundles.MAX_ITEMS)
+    bundle_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ImportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    bundle: BundleIn
+    dry_run: bool = False
+
+
+@router.get(
+    "/configuration/export",
+    openapi_extra=access(Action.CONFIG_READ),
+    name="export_configuration",
+    responses=described(ConfigurationBundle),
+)
+def export_configuration(
+    request: Request, p: Caller, kind: Annotated[list[ConfigKind] | None, Query()] = None
+) -> dict[str, Any]:
+    """Stage 16a (ADR-0040): the active versions of the kinds asked for (every kind without one), that the caller may
+    read, as a bundle another install imports. Audited, as it leaves the install."""
+    require_anywhere(p, Action.CONFIG_READ, target="configuration")
+
+    def readable(row: RowMapping) -> bool:
+        return row["kind"] not in configs.ENTITY_SCOPED or allowed_any(
+            p.assignments, Action.CONFIG_READ, configs.entities(row)
+        )
+
+    with _ctx(request).engine.begin() as tx:
+        kinds = kind or list(config_bundles.ORDER)
+        return config_bundles.export(tx, p, kinds, readable=readable, request_id=request_id_var.get())
+
+
+@router.post(
+    "/configuration/import",
+    status_code=201,
+    openapi_extra=access(Action.CONFIG_AUTHOR),
+    name="import_configuration",
+    responses=described(ConfigurationImport, status=201),
+)
+def import_configuration(
+    request: Request,
+    p: Caller,
+    body: ImportBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Stage 16a (ADR-0040): a bundle's items made the next drafts here, all or nothing, each as its author would make
+    it; unchanged ones skipped. A dry run answers what an import would make, and makes nothing."""
+    require_anywhere(p, Action.CONFIG_AUTHOR, target="configuration")
+    size = request.headers.get("content-length", "")
+    if size.isdigit() and int(size) > config_bundles.MAX_BYTES:
+        raise Problem(413, "The bundle is too large", f"{config_bundles.MAX_BYTES} bytes at most")
+    ctx = _ctx(request)
+    items = [
+        config_bundles.Item(i.kind, i.config_id, i.version, i.effective_from, i.content_hash, i.spec)
+        for i in body.bundle.items
+    ]
+    config_bundles.checked(items, body.bundle.bundle_hash)
+
+    def parse(kind: ConfigKind, spec: dict[str, Any]) -> configs.Parsed:
+        return configs.parse(kind, spec, registered=lambda name: matching_tables.dsl_columns(ctx.engine, name))
+
+    def author_existing(kind: ConfigKind, config_id: str, current: list[RowMapping]) -> None:
+        _author_existing(p, kind, config_id, current, in_path=False)
+
+    def made(tx: Connection) -> list[dict[str, Any]]:
+        return config_bundles.import_items(
+            tx,
+            items,
+            p=p,
+            parse=parse,
+            author_new=partial(_author_new, p),
+            author_existing=author_existing,
+            request_id=request_id_var.get(),
+        )
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        answer = {"dry_run": body.dry_run, "bundle_hash": body.bundle.bundle_hash}
+        if body.dry_run:  # everything an import does, in a savepoint rolled back
+            savepoint = tx.begin_nested()
+            try:
+                return 200, answer | {"items": made(tx)}, "configuration"
+            finally:
+                savepoint.rollback()
+        out = made(tx)
+        config_bundles.audit_import(tx, p, body.bundle.bundle_hash, out, request_id_var.get())
+        return 201, answer | {"items": out}, "configuration"
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, body.model_dump(mode="json"), effect)

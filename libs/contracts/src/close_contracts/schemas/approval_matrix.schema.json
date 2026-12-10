@@ -178,7 +178,7 @@
     },
     "RoutingRule": {
       "additionalProperties": false,
-      "description": "Journals matching every listed condition need at least ``min_levels`` levels. An empty list matches all.",
+      "description": "Journals matching every listed condition need at least ``min_levels`` levels. An empty list matches all.\n\nStage 16a, the workflow scenarios' amount and other fields: ``amount_from_minor`` applies the rule to journals\nwhose total debits in their functional currency reach the amount listed for it (a journal in a currency not\nlisted: the rule doesn't apply); ``header`` to journals whose header column holds one of the values listed for\nit (a journal without the column: the rule doesn't apply).",
       "properties": {
         "accounts": {
           "default": [],
@@ -188,6 +188,15 @@
           "title": "Accounts",
           "type": "array"
         },
+        "amount_from_minor": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "default": {},
+          "maxProperties": 40,
+          "title": "Amount From Minor",
+          "type": "object"
+        },
         "entities": {
           "default": [],
           "items": {
@@ -195,6 +204,18 @@
           },
           "title": "Entities",
           "type": "array"
+        },
+        "header": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default": {},
+          "maxProperties": 10,
+          "title": "Header",
+          "type": "object"
         },
         "min_levels": {
           "maximum": 3,

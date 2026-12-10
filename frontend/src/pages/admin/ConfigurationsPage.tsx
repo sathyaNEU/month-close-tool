@@ -50,16 +50,21 @@ export function ConfigurationsPage() {
         subtitle={t("configs.intro")}
         crumbs={CRUMBS}
         actions={
-          (kind.entityScoped ? workspace.can("config.author") : authorsGlobally) && (
-            <Button
-              leftSection={<Add size={16} />}
-              onClick={() => {
-                void navigate(newPath(kind));
-              }}
-            >
-              {t("configs.new")}
+          <Group gap="sm">
+            <Button variant="default" component={Link} to="/admin/configurations/move">
+              {t("transfer.link")}
             </Button>
-          )
+            {(kind.entityScoped ? workspace.can("config.author") : authorsGlobally) && (
+              <Button
+                leftSection={<Add size={16} />}
+                onClick={() => {
+                  void navigate(newPath(kind));
+                }}
+              >
+                {t("configs.new")}
+              </Button>
+            )}
+          </Group>
         }
       />
       <Stack gap="lg">

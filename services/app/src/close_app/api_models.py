@@ -920,6 +920,49 @@ class ConfigVersionList(_Described):
     items: list[ConfigVersionSummary]
 
 
+class ConfigurationItem(_Described):
+    """One active configuration version in a bundle (Stage 16a): its kind, id, version, effective date, content hash
+    (over its specification as exported) and specification."""
+
+    kind: str
+    config_id: str
+    version: int
+    effective_from: str
+    content_hash: str
+    spec: dict[str, Any]
+
+
+class ConfigurationBundle(_Described):
+    """Configuration exported from one install, for another to import as drafts (Stage 16a), with the hash of its
+    items."""
+
+    format: str
+    format_version: int
+    exported_at: str
+    exported_by: str
+    items: list[ConfigurationItem]
+    bundle_hash: str
+
+
+class ConfigurationImported(_Described):
+    """What an import made of one item: the draft it created, or the latest version here that it equals."""
+
+    kind: str
+    config_id: str
+    outcome: Literal["created", "unchanged"]
+    version: int
+    status: str
+    effective_from: str
+
+
+class ConfigurationImport(_Described):
+    """An import's answer, or a dry run's: what each item came to."""
+
+    dry_run: bool
+    bundle_hash: str
+    items: list[ConfigurationImported]
+
+
 class RoleInfo(_Described):
     role: str
     actions: list[str]

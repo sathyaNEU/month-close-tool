@@ -1612,6 +1612,98 @@
         "title": "BatchedCommand",
         "type": "object"
       },
+      "BundleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "bundle_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Bundle Hash",
+            "type": "string"
+          },
+          "exported_at": {
+            "maxLength": 64,
+            "title": "Exported At",
+            "type": "string"
+          },
+          "exported_by": {
+            "maxLength": 200,
+            "title": "Exported By",
+            "type": "string"
+          },
+          "format": {
+            "const": "closewise.configuration",
+            "title": "Format",
+            "type": "string"
+          },
+          "format_version": {
+            "const": 1,
+            "title": "Format Version",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BundleItemIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "format_version",
+          "exported_at",
+          "exported_by",
+          "items",
+          "bundle_hash"
+        ],
+        "title": "BundleIn",
+        "type": "object"
+      },
+      "BundleItemIn": {
+        "additionalProperties": false,
+        "properties": {
+          "config_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Config Id",
+            "type": "string"
+          },
+          "content_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConfigKind"
+          },
+          "spec": {
+            "title": "Spec",
+            "type": "object"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "config_id",
+          "version",
+          "effective_from",
+          "content_hash",
+          "spec"
+        ],
+        "title": "BundleItemIn",
+        "type": "object"
+      },
       "CatalogColumn": {
         "additionalProperties": false,
         "properties": {
@@ -2775,6 +2867,27 @@
         "title": "CommentBody",
         "type": "object"
       },
+      "ConfigKind": {
+        "enum": [
+          "data_source",
+          "match_set",
+          "accounting_policy",
+          "event_type",
+          "auto_journal_definition",
+          "account_mapping",
+          "chart_of_accounts",
+          "dimension_set",
+          "entity_set",
+          "journal_template",
+          "approval_matrix",
+          "recurring_journal",
+          "close_checklist",
+          "flux_rules",
+          "reconciliation_profiles"
+        ],
+        "title": "ConfigKind",
+        "type": "string"
+      },
       "ConfigVersion": {
         "additionalProperties": false,
         "description": "One version with its specification, whose shape is the kind's model in close_contracts.",
@@ -3209,6 +3322,161 @@
           "allowed_actions"
         ],
         "title": "ConfigVersionSummary",
+        "type": "object"
+      },
+      "ConfigurationBundle": {
+        "additionalProperties": false,
+        "description": "Configuration exported from one install, for another to import as drafts (Stage 16a), with the hash of its\nitems.",
+        "properties": {
+          "bundle_hash": {
+            "title": "Bundle Hash",
+            "type": "string"
+          },
+          "exported_at": {
+            "title": "Exported At",
+            "type": "string"
+          },
+          "exported_by": {
+            "title": "Exported By",
+            "type": "string"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "format_version": {
+            "title": "Format Version",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigurationItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "format_version",
+          "exported_at",
+          "exported_by",
+          "items",
+          "bundle_hash"
+        ],
+        "title": "ConfigurationBundle",
+        "type": "object"
+      },
+      "ConfigurationImport": {
+        "additionalProperties": false,
+        "description": "An import's answer, or a dry run's: what each item came to.",
+        "properties": {
+          "bundle_hash": {
+            "title": "Bundle Hash",
+            "type": "string"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigurationImported"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dry_run",
+          "bundle_hash",
+          "items"
+        ],
+        "title": "ConfigurationImport",
+        "type": "object"
+      },
+      "ConfigurationImported": {
+        "additionalProperties": false,
+        "description": "What an import made of one item: the draft it created, or the latest version here that it equals.",
+        "properties": {
+          "config_id": {
+            "title": "Config Id",
+            "type": "string"
+          },
+          "effective_from": {
+            "title": "Effective From",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "created",
+              "unchanged"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "config_id",
+          "outcome",
+          "version",
+          "status",
+          "effective_from"
+        ],
+        "title": "ConfigurationImported",
+        "type": "object"
+      },
+      "ConfigurationItem": {
+        "additionalProperties": false,
+        "description": "One active configuration version in a bundle (Stage 16a): its kind, id, version, effective date, content hash\n(over its specification as exported) and specification.",
+        "properties": {
+          "config_id": {
+            "title": "Config Id",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "effective_from": {
+            "title": "Effective From",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "spec": {
+            "title": "Spec",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "config_id",
+          "version",
+          "effective_from",
+          "content_hash",
+          "spec"
+        ],
+        "title": "ConfigurationItem",
         "type": "object"
       },
       "Confirmation": {
@@ -4420,6 +4688,24 @@
           "at"
         ],
         "title": "HistoryEntry",
+        "type": "object"
+      },
+      "ImportBody": {
+        "additionalProperties": false,
+        "properties": {
+          "bundle": {
+            "$ref": "#/components/schemas/BundleIn"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bundle"
+        ],
+        "title": "ImportBody",
         "type": "object"
       },
       "ImportIssue": {
@@ -19395,6 +19681,118 @@
         },
         "summary": "Send Back Close Task",
         "x-close-access": "close.review"
+      }
+    },
+    "/api/v1/configuration/export": {
+      "get": {
+        "description": "Stage 16a (ADR-0040): the active versions of the kinds asked for (every kind without one), that the caller may\nread, as a bundle another install imports. Audited, as it leaves the install.",
+        "operationId": "export_configuration_api_v1_configuration_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ConfigKind"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationBundle",
+                  "title": "Response Export Configuration Api V1 Configuration Export Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Configuration",
+        "x-close-access": "config.read"
+      }
+    },
+    "/api/v1/configuration/import": {
+      "post": {
+        "description": "Stage 16a (ADR-0040): a bundle's items made the next drafts here, all or nothing, each as its author would make\nit; unchanged ones skipped. A dry run answers what an import would make, and makes nothing.",
+        "operationId": "import_configuration_api_v1_configuration_import_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationImport",
+                  "title": "Response Import Configuration Api V1 Configuration Import Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Configuration",
+        "x-close-access": "config.author"
       }
     },
     "/api/v1/data-sources": {

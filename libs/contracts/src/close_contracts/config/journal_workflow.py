@@ -228,13 +228,49 @@ class LevelThresholds(_Strict):
 
 
 class RoutingRule(_Strict):
-    """Journals matching every listed condition need at least ``min_levels`` levels. An empty list matches all."""
+    """Journals matching every listed condition need at least ``min_levels`` levels. An empty list matches all.
+
+    Stage 16a, the workflow scenarios' amount and other fields: ``amount_from_minor`` applies the rule to journals
+    whose total debits in their functional currency reach the amount listed for it (a journal in a currency not
+    listed: the rule doesn't apply); ``header`` to journals whose header column holds one of the values listed for
+    it (a journal without the column: the rule doesn't apply)."""
 
     rule_id: str = Field(pattern=NAME)
     entities: tuple[str, ...] = ()
     templates: tuple[str, ...] = ()
     accounts: tuple[str, ...] = ()  # any line on one of these accounts
+    amount_from_minor: dict[str, int] = Field(default={}, max_length=40)
+    header: dict[str, tuple[str, ...]] = Field(default={}, max_length=10)
     min_levels: int = Field(ge=1, le=3)
+
+    @model_validator(mode="after")
+    def _conditions(self) -> Self:
+        for currency, amount in self.amount_from_minor.items():
+            if not re.fullmatch(CURRENCY, currency) or amount < 1:
+                raise ValueError(f"an amount is a currency code and an amount from 1: {currency} {amount}")
+        for column, values in self.header.items():
+            if not re.fullmatch(NAME, column):
+                raise ValueError(f"a header condition names a column id: {column!r}")
+            if not 1 <= len(values) <= 100 or len(set(values)) != len(values):
+                raise ValueError(f"header column {column}: 1 to 100 distinct values")
+            if any(not 1 <= len(value) <= 500 for value in values):
+                raise ValueError(f"header column {column}: each value is 1 to 500 characters")
+        return self
+
+    def applies(self, entity_id: str, template_id: str, accounts: set[str], header: dict[str, str], *,
+                currency: str, total_minor: int) -> bool:  # fmt: skip
+        """Whether a journal meets every condition the rule lists."""
+        if self.entities and entity_id not in self.entities:
+            return False
+        if self.templates and template_id not in self.templates:
+            return False
+        if self.accounts and not accounts & set(self.accounts):
+            return False
+        if self.amount_from_minor:
+            amount = self.amount_from_minor.get(currency)
+            if amount is None or total_minor < amount:
+                return False
+        return all(header.get(column) in values for column, values in self.header.items())
 
 
 class RiskScoring(_Strict):

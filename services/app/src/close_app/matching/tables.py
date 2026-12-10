@@ -89,9 +89,7 @@ def read_columns(lookup: TableLookup | None, name: str) -> list[dict[str, Any]]:
     """The table's columns from the workspace, outside any transaction: a 422 for a name that isn't a table one may
     register, or one with no column the DSL reads; a 404 when no Delta table by that name is one the app may read."""
     if lookup is None:
-        raise Problem(
-            503, "The read path isn't configured", "registering a table reads its columns", kind="unavailable"
-        )
+        raise Problem(503, "The read path isn't configured", "registering a table reads its columns")
     try:
         found = lookup.columns(name)
     except (ResolverError, ValueError) as exc:

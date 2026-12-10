@@ -365,9 +365,7 @@ def route(draft: JournalDraft, *, currency: str, total_minor: int, matrix: Appro
     matched = [
         r
         for r in matrix.rules
-        if (not r.entities or draft.entity_id in r.entities)
-        and (not r.templates or draft.template_id in r.templates)
-        and (not r.accounts or accounts & set(r.accounts))
+        if r.applies(draft.entity_id, draft.template_id, accounts, draft.header, currency=currency, total_minor=total)
     ]
     rule_levels = max((r.min_levels for r in matched), default=1)
     return Routing(

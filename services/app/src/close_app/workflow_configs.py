@@ -132,13 +132,55 @@ def _recurring_issues(model: RecurringJournal, ctx: Context) -> list[Issue]:
     return issues
 
 
+def _matrix_issues(model: ApprovalMatrix, ctx: Context) -> list[Issue]:
+    """Stage 16a: a routing rule's header conditions name header columns that the templates it names have (some
+    template has, when it names none), and its amounts are in currencies the matrix has thresholds for."""
+    issues: list[Issue] = []
+    for n, rule in enumerate(model.rules):
+        if rule.templates:
+            named = [ctx.templates[t][0] for t in rule.templates if t in ctx.templates]
+        else:
+            named = [template for template, _ in ctx.templates.values()]
+        for column in rule.header:
+            having = {t.template_id for t in named if any(c.column_id == column for c in t.header_columns)}
+            lacking = sorted({t.template_id for t in named} - having)
+            if rule.templates and lacking:
+                message = f"template {', '.join(lacking)} has no header column {column}"
+                issues.append(Issue("unknown_header_column", f"/rules/{n}/header/{column}", message))
+            elif not rule.templates and not having:
+                message = f"no template has a header column {column}"
+                issues.append(Issue("unknown_header_column", f"/rules/{n}/header/{column}", message))
+        for currency in rule.amount_from_minor:
+            if model.thresholds_for(currency) is None:
+                message = f"the matrix has no thresholds for {currency}"
+                issues.append(Issue("unknown_currency", f"/rules/{n}/amount_from_minor/{currency}", message))
+    return issues
+
+
+def _header_columns_in_use(model: JournalTemplate, ctx: Context) -> list[Issue]:
+    """Stage 16a: a template's version keeps the header columns the active matrix's rules naming it route on."""
+    if ctx.matrix is None:
+        return []
+    kept = {c.column_id for c in model.header_columns}
+    issues: list[Issue] = []
+    for rule in ctx.matrix[0].rules:
+        if model.template_id not in rule.templates:
+            continue
+        for column in sorted(set(rule.header) - kept):
+            message = f"the approval matrix's rule {rule.rule_id} routes on header column {column}"
+            issues.append(Issue("header_column_in_use", "/header_columns", message))
+    return issues
+
+
 def save_checks(tx: Connection, model: BaseModel) -> None:
     """A new version's references must exist in some live version."""
-    if not isinstance(model, JournalTemplate | RecurringJournal):
+    if not isinstance(model, JournalTemplate | RecurringJournal | ApprovalMatrix):
         return
     ctx = context(tx, LIVE)
     if isinstance(model, JournalTemplate):
         problems = template_issues(model, ctx.chart) if ctx.chart is not None else []
+    elif isinstance(model, ApprovalMatrix):
+        problems = _matrix_issues(model, ctx)
     else:
         problems = _recurring_issues(model, ctx)
     if problems:
@@ -214,6 +256,7 @@ def _activation_problems(tx: Connection, model: BaseModel, active: Context) -> l
             problems.append(Issue("no_active_chart", "/", "no chart of accounts is active"))
         else:
             problems += template_issues(model, active.chart)
+        problems += _header_columns_in_use(model, active)
     elif isinstance(model, ApprovalMatrix):
         if active.entities is None:
             problems.append(Issue("no_active_entities", "/", "no entity set is active"))
@@ -224,6 +267,7 @@ def _activation_problems(tx: Connection, model: BaseModel, active: Context) -> l
                 for c in sorted(currencies)
                 if model.thresholds_for(c) is None
             ]
+        problems += _matrix_issues(model, active)
     elif isinstance(model, EntitySet):
         kept = {e.entity_id for e in model.entities}
         for entity_id, users in sorted(_entities_in_use(tx, active).items()):

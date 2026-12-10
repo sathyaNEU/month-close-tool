@@ -5328,6 +5328,81 @@ def _gate_15e3() -> Gate:
 GATES["15e3"] = _gate_15e3()
 
 
+def _adr_16a(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0040-journal-builders-and-configuration-bundles.md"
+    recorded = adr.exists() and "Status: proposed with Stage 16a" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0040 {'records' if recorded else 'does not record'} 16a's decisions"
+
+
+_16A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "An approval matrix's routing rule may also ask for a total from an amount in a currency and for header "
+        "values; a rule's header column is one its templates have, and its currency one with a threshold, when saved "
+        "and when activated; a template keeps the header columns a rule asks for",
+        lambda _: _combine(
+            _tests("unit", "test_journal_workflow::test_a_rule_may_ask_for_an_amount_and_header_values_too"),
+            _tests(
+                "app",
+                "test_workflow_configs_api::test_routing_rules_name_header_columns_their_templates_have_and_"
+                "currencies_with_thresholds",
+            ),
+            _tests("app", "test_workflow_configs_api::", at_least=9),
+        ),
+    ),
+    (
+        "An export is the active versions of the kinds asked for that the caller may read, each with its content's "
+        "hash, under one hash, in the order an import makes them, and is audited; an import checks every hash, then "
+        "makes a draft of each changed item as its author would (dated after the active version), all or nothing, "
+        "and skips the unchanged; a dry run makes nothing; an auditor can't import, nor anyone send more than 500 "
+        "items or 5 MiB",
+        lambda _: _tests("app", "test_config_bundles::", at_least=3),
+    ),
+    (
+        "Every POST replays (the import included), the authorization matrix holds, every list is paged or bounded "
+        "(the export by its kinds), and the UI offers every kind of configuration the API serves",
+        lambda _: _combine(
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("app", "test_every_list_is_paged_or_bounded_by_its_parent"),
+            _tests("unit", "test_ui_configuration_kinds::test_the_ui_offers_every_kind_the_api_serves"),
+        ),
+    ),
+    (
+        "In the browser with axe: a journal template built on screen, with a header column of allowed values, and "
+        "the approval matrix's next version given a rule for that template and value at three levels, each through "
+        "maker-checker",
+        lambda _: _browser_tests("a template and an approval matrix rule built on screen, each through maker-checker"),
+    ),
+    (
+        "In the browser with axe: the journal templates exported to a file, and that file's import checked against "
+        "this install (nothing differs); a file that isn't a bundle refused",
+        lambda _: _browser_tests("configuration exported to a file, and an import of it checked against this install"),
+    ),
+    (
+        "The UI's unit tests: the builders read a whole template or matrix back as it is (amounts exact), fill in "
+        "the contract's defaults, and tell a column's, a rule's and a threshold's problem before the server does",
+        lambda r: _combine(_vitest(r, at_least=118), _vitest_file(r, "src/journals/specs.test.ts")),
+    ),
+    ("ADR-0040 records 16a's decisions", _adr_16a),
+]
+
+
+def _gate_16a() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (15e-3): {name}", check)
+        for name, check in GATES["15e3"].criteria
+    ]
+    return Gate(
+        number="16a",
+        title="Stage 16a: journal builders and configuration bundles",
+        steps=_12a_steps("16a"),
+        criteria=[*_16A_CRITERIA, *regression],
+    )
+
+
+GATES["16a"] = _gate_16a()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

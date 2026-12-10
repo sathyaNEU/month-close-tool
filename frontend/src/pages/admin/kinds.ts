@@ -5,6 +5,8 @@ import type { MessageKey } from "../../i18n/i18n";
 
 export interface Kind {
   resource: string;
+  /** Its name in a configuration bundle and the API's audit (Stage 16a): the kind the server keeps it as. */
+  configKind: string;
   label: MessageKey;
   entityScoped: boolean;
   /** Where a builder of its own edits it (Stage 15c), in place of the JSON editor: new, next version and edit. */
@@ -12,24 +14,30 @@ export interface Kind {
 }
 
 export const KINDS: Kind[] = [
-  { resource: "entities", label: "kind.entities", entityScoped: false },
-  { resource: "accounts", label: "kind.accounts", entityScoped: false },
-  { resource: "dimensions", label: "kind.dimensions", entityScoped: false },
-  { resource: "journal-templates", label: "kind.journal-templates", entityScoped: false },
-  { resource: "approval-matrices", label: "kind.approval-matrices", entityScoped: false },
-  { resource: "recurring-journals", label: "kind.recurring-journals", entityScoped: true },
-  { resource: "close-checklists", label: "kind.close-checklists", entityScoped: false },
-  { resource: "flux-rules", label: "kind.flux-rules", entityScoped: false },
-  { resource: "programs", label: "kind.programs", entityScoped: false },
-  { resource: "event-types", label: "kind.event-types", entityScoped: false },
-  { resource: "auto-journal-definitions", label: "kind.auto-journal-definitions", entityScoped: false },
-  { resource: "account-mappings", label: "kind.account-mappings", entityScoped: false },
-  { resource: "data-sources", label: "kind.data-sources", entityScoped: false, builder: "/matching/data-sources" },
-  { resource: "match-sets", label: "kind.match-sets", entityScoped: true, builder: "/matching/sets" },
+  { resource: "entities", configKind: "entity_set", label: "kind.entities", entityScoped: false },
+  { resource: "accounts", configKind: "chart_of_accounts", label: "kind.accounts", entityScoped: false },
+  { resource: "dimensions", configKind: "dimension_set", label: "kind.dimensions", entityScoped: false },
+  { resource: "journal-templates", configKind: "journal_template", label: "kind.journal-templates", entityScoped: false },
+  { resource: "approval-matrices", configKind: "approval_matrix", label: "kind.approval-matrices", entityScoped: false },
+  { resource: "recurring-journals", configKind: "recurring_journal", label: "kind.recurring-journals", entityScoped: true },
+  { resource: "close-checklists", configKind: "close_checklist", label: "kind.close-checklists", entityScoped: false },
+  { resource: "flux-rules", configKind: "flux_rules", label: "kind.flux-rules", entityScoped: false },
+  { resource: "reconciliation-profiles", configKind: "reconciliation_profiles", label: "kind.reconciliation-profiles", entityScoped: false },
+  { resource: "programs", configKind: "accounting_policy", label: "kind.programs", entityScoped: false },
+  { resource: "event-types", configKind: "event_type", label: "kind.event-types", entityScoped: false },
+  { resource: "auto-journal-definitions", configKind: "auto_journal_definition", label: "kind.auto-journal-definitions", entityScoped: false },
+  { resource: "account-mappings", configKind: "account_mapping", label: "kind.account-mappings", entityScoped: false },
+  { resource: "data-sources", configKind: "data_source", label: "kind.data-sources", entityScoped: false, builder: "/matching/data-sources" },
+  { resource: "match-sets", configKind: "match_set", label: "kind.match-sets", entityScoped: true, builder: "/matching/sets" },
 ];
 
 export function kindOf(resource: string | undefined): Kind | undefined {
   return KINDS.find((k) => k.resource === resource);
+}
+
+/** The kind a bundle's item names by the server's name for it. */
+export function kindByConfigKind(configKind: string): Kind | undefined {
+  return KINDS.find((k) => k.configKind === configKind);
 }
 
 const base = (kind: Kind) => kind.builder ?? `/admin/configurations/${kind.resource}`;

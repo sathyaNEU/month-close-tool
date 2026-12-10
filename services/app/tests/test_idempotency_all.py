@@ -576,6 +576,25 @@ def _retire_workflow(r: Replayer, active: dict[str, dict[str, Any]]) -> None:
         r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active[resource]["etag"])
 
 
+def _erasure(r: Replayer, engine: Engine) -> None:
+    """Stage 11d: an erasure; a reveal or a search is a read, never replayed (READS_BY_POST)."""
+    assign(engine, OFFICER, "privacy_officer", "GLOBAL")
+    erasure = {"tokens": ["pii_" + "1" * 32], "case": "REPLAY-0001"}
+    r.post("/api/v1/personal-data/erasures", "/api/v1/personal-data/erasures", OFFICER, erasure)
+
+
+def _bundle_imported_again(r: Replayer, client: TestClient) -> None:
+    """Stage 16a: the active data sources exported, and the bundle imported here again: every item is unchanged, so the
+    import's one effect is its audit event."""
+    reader = {"X-Forwarded-User": AUTHOR, "X-Forwarded-Email": "a@x"}
+    bundle = client.get("/api/v1/configuration/export", params={"kind": "data_source"}, headers=reader).json()
+    assert bundle["items"]
+    imported = r.post(
+        "/api/v1/configuration/import", "/api/v1/configuration/import", AUTHOR, {"bundle": bundle, "dry_run": False}
+    )
+    assert {i["outcome"] for i in imported["items"]} == {"unchanged"}
+
+
 def test_every_post_replays_byte_identically_without_a_second_effect(
     client: TestClient,
     engine: Engine,
@@ -697,10 +716,8 @@ def test_every_post_replays_byte_identically_without_a_second_effect(
     )
     run = r.post("/api/v1/smoke/runs", "/api/v1/smoke/runs", RUNNER, {"rows": 5})
     r.post("/api/v1/smoke/runs/{run_id}:cancel", f"/api/v1/smoke/runs/{run['run_id']}:cancel", RUNNER)
-    # Stage 11d: an erasure; a reveal or a search is a read, never replayed (READS_BY_POST).
-    assign(engine, OFFICER, "privacy_officer", "GLOBAL")
-    erasure = {"tokens": ["pii_" + "1" * 32], "case": "REPLAY-0001"}
-    r.post("/api/v1/personal-data/erasures", "/api/v1/personal-data/erasures", OFFICER, erasure)
+    _erasure(r, engine)
+    _bundle_imported_again(r, client)
     assert active["status"] == "active"
     served = {(m, p) for m, p, _ in operations() if m == "POST" and p not in READS_BY_POST}
     assert r.seen == served

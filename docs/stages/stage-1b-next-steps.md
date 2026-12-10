@@ -1,5 +1,19 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, late night: 16a built; gate step 35 again)
+
+- **16a built** ([stage-16a-summary.md](stage-16a-summary.md), [ADR-0040](../adr/0040-journal-builders-and-configuration-bundles.md)): the first part of Stage 16, Journal Entry.
+  - A template builder and an approval matrix builder on Administration's configuration pages, beside the JSON; each reads any version back as it is and saves a draft under maker-checker.
+  - Routing rules may also ask for a total from an amount, by currency, and for header values; the configuration checks that a rule's column and currency exist, and that a template keeps a column a rule routes on.
+  - Configuration exported to a file and imported into another install: checked by its hashes, a dry run first, drafts made all or nothing, nothing activated. Reconciliation profiles are on Administration too.
+  - The threat model's T69 to T72, and gate 16a. Its browser tests run on the stack in the gate.
+- **Gate step 35 again:** the shared run timed the small sample at 186 s against its 3 minutes. The generator's batches are now written side by side while it goes on generating (at most 120,000 rows waiting, so the medium run's memory stays as measured), and the run's last records too, the run record last.
+- **Next:**
+  1. the shared run finishes; commit its reports, fixing anything that fails but step 44;
+  2. gates 15e-2, 15e-3 and 16a on a fresh stack (`make gates GATES="15e2 15e3 16a"`), which also times step 35 with the fix;
+  3. 16b, journal rules from matching and reconciliations, building meanwhile.
+- **Waiting for you:** as below (AI assistance; an email service for 16d; `close-dev`'s sample; personal data in uploaded files and registered tables).
+
 ## Progress checkpoint (2026-12-10, night: 15e-3 built)
 
 - **15e-3 built** ([stage-15e3-summary.md](stage-15e3-summary.md), [ADR-0039](../adr/0039-reconciliations-and-journals-from-matching.md)): reconciliations and journals from matching, the last part of 15e.
@@ -8,11 +22,14 @@
   - A profile set naming a match set that isn't active, or doesn't match in the profile's entities, can't be activated. The evidence pack carries the links.
   - Migration 0027, the threat model's T66 to T68, and gate 15e-3. Its end-to-end and browser tests run on the stack in the gate.
 - **The shared run of every gate from 9c to 15e-1** at 1f5ab0c is still going.
+- **Stage 16 planned** ([stage-16-plan.md](stage-16-plan.md), approved automatically): Journal Entry in five parts, each with its own gate. 16a is the template and approval matrix builders, with configuration moved between installs; 16b journal rules from matching and reconciliations; 16c the ERP posting adapter against a stand-in, rejections and file extracts; 16d comments, links and the next approver told; 16e the journaling definitions' builders.
 - **Next:**
   1. the shared run finishes; commit its reports, fixing anything that fails but step 44;
-  2. gates 15e-2 and 15e-3 on a fresh stack (`make gates GATES="15e2 15e3"`).
+  2. gates 15e-2 and 15e-3 on a fresh stack (`make gates GATES="15e2 15e3"`);
+  3. 16a, building meanwhile.
 - **Waiting for you:**
   - AI assistance (in scope, and which provider);
+  - an email service for notifications (16d): an SMTP relay of yours, or a provider's API;
   - how `close-dev` gets the current sample (a new catalog, you deleting the old ledger, or leaving it);
   - personal data in uploaded files and registered tables (T61, T64): tokenize the columns marked personal as they are read, or keep them out of data sources.
 

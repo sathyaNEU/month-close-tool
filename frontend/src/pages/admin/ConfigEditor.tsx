@@ -15,7 +15,9 @@ import type { ConfigVersion } from "../../api/types";
 import { Loading, PageHeader, ProblemNotice } from "../../components/common";
 import { t } from "../../i18n/i18n";
 import type { Crumb } from "../../ui/page";
+import { TemplateBuilder } from "../journals/TemplateBuilder";
 import { kindOf, type Kind } from "./kinds";
+import { MatrixBuilder } from "./MatrixBuilder";
 
 const today = (): string => new Date().toISOString().slice(0, 10);
 const crumbs = (kind?: Kind): Crumb[] => [
@@ -27,7 +29,7 @@ export function NewConfiguration() {
   const { resource = "" } = useParams();
   const kind = kindOf(resource);
   if (kind === undefined) return <PageHeader title={t("configs.title")} subtitle={t("configs.unknownKind")} crumbs={crumbs()} />;
-  return <SpecEditor kind={kind} configId={undefined} start={{ spec: {}, effective_from: today() }} />;
+  return <Editor kind={kind} configId={undefined} start={{ spec: {}, effective_from: today() }} />;
 }
 
 export function NextConfigVersion() {
@@ -38,7 +40,7 @@ export function NextConfigVersion() {
   if (kind === undefined) return <PageHeader title={t("configs.title")} subtitle={t("configs.unknownKind")} crumbs={crumbs()} />;
   if (from.isPending) return <Loading />;
   if (from.isError) return <ProblemNotice error={from.error} onRetry={() => void from.refetch()} />;
-  return <SpecEditor kind={kind} configId={configId} start={{ spec: from.data.spec, effective_from: today() }} />;
+  return <Editor kind={kind} configId={configId} start={{ spec: from.data.spec, effective_from: today() }} />;
 }
 
 export function EditConfigVersion() {
@@ -50,7 +52,22 @@ export function EditConfigVersion() {
   if (editing.isPending) return <Loading />;
   if (editing.isError) return <ProblemNotice error={editing.error} onRetry={() => void editing.refetch()} />;
   const v = editing.data;
-  return <SpecEditor kind={kind} configId={configId} editing={v} start={{ spec: v.spec, effective_from: v.effective_from }} />;
+  return <Editor kind={kind} configId={configId} editing={v} start={{ spec: v.spec, effective_from: v.effective_from }} />;
+}
+
+/** Stage 16a: the kinds with a builder of their own get it, with the JSON beside it; the others the JSON alone. */
+function Editor(props: { kind: Kind; configId: string | undefined; editing?: ConfigVersion; start: { spec: unknown; effective_from: string } }) {
+  const { kind, configId, editing, start } = props;
+  const common = {
+    start: start.spec,
+    effective: start.effective_from,
+    configId,
+    crumbs: crumbs(kind),
+    ...(editing === undefined ? {} : { editing }),
+  };
+  if (kind.resource === "journal-templates") return <TemplateBuilder {...common} />;
+  if (kind.resource === "approval-matrices") return <MatrixBuilder {...common} />;
+  return <SpecEditor {...props} />;
 }
 
 function SpecEditor({ kind, configId, editing, start }: {

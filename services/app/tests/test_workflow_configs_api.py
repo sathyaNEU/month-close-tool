@@ -74,6 +74,36 @@ def test_a_number_canonical_json_cannot_hold_exactly_is_a_422_not_a_500(client: 
     assert (issue["code"], issue["path"]) == ("not_representable", "/thresholds/0/level_3_from_minor")
 
 
+def test_routing_rules_name_header_columns_their_templates_have_and_currencies_with_thresholds(
+    client: TestClient, people: None
+) -> None:
+    """Stage 16a: a rule's header conditions name columns its templates have, and its amounts currencies the matrix
+    has thresholds for; a template's next version keeps the header columns the active matrix's rules route on."""
+    base(client)
+    standard = one("journal-templates", "sample_standard_journal")
+    activate(client, "journal-templates", standard)
+    matrix = samples("approval-matrices")[0]
+    n = len(matrix["spec"]["rules"])
+    rule = {"rule_id": "by_reference", "templates": ["sample_standard_journal"], "header": {"reference": ["IT-1"]},
+            "amount_from_minor": {"USD": 100_000}, "min_levels": 2}  # fmt: skip
+
+    def matrix_with(extra: dict[str, Any]) -> dict[str, Any]:
+        rules = [*matrix["spec"]["rules"], rule | extra]
+        return {"effective_from": "2026-07-01", "spec": matrix["spec"] | {"rules": rules}}
+
+    for extra, code, path in (
+        ({"header": {"department": ["it"]}}, "unknown_header_column", f"/rules/{n}/header/department"),
+        ({"amount_from_minor": {"JPY": 100}}, "unknown_currency", f"/rules/{n}/amount_from_minor/JPY"),
+    ):
+        r = create(client, "approval-matrices", matrix_with(extra))
+        assert (r.status_code, [(i["code"], i["path"]) for i in r.json()["issues"]]) == (422, [(code, path)])
+    activate(client, "approval-matrices", matrix_with({}))  # the template's reference column routes it
+    without = [c for c in standard["spec"]["header_columns"] if c["column_id"] != "reference"]
+    dropped = {"effective_from": "2026-07-01", "spec": standard["spec"] | {"header_columns": without}}
+    issues = refused(client, "journal-templates", dropped)["issues"]
+    assert [(i["code"], i["path"]) for i in issues] == [("header_column_in_use", "/header_columns")]
+
+
 def test_templates_need_the_chart_and_its_accounts(client: TestClient, people: None) -> None:
     standard = one("journal-templates", "sample_standard_journal")
     early = standard | {"spec": standard["spec"] | {"template_id": "template_before_the_chart"}}

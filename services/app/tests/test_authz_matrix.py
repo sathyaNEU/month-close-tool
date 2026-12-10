@@ -32,10 +32,12 @@ from journalkit import h as journal_headers
 from sqlalchemy import Engine, text
 from test_route_inventory import operations
 
+from close_app.config_bundles import bundle_hash
 from close_app.context import AppContext, build_context
 from close_app.groups import Identity
 from close_app.main import create_app
 from close_app.settings import Settings
+from close_contracts.canonical_json import content_sha256
 from close_contracts.config.data_source import DataSource
 from close_contracts.config.envelope import ConfigKind
 from close_contracts.default_sources import BY_ID as SOURCES
@@ -300,6 +302,9 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("POST", MSR + "/to-reconciliation", in_us01(CLOSE_PREPARERS & MATCH_READERS), "to-reconciliation"),
     ("POST", MSR + "/to-journal", nobody, "to-journal"),
     ("GET", MSR + "/items/{item_id}/links", in_us01(MATCH_READERS), None),
+    # Stage 16a: configuration moved between installs; importing the world's chart needs its author at GLOBAL
+    ("GET", "/api/v1/configuration/export", anywhere(EVERYONE), None),
+    ("POST", "/api/v1/configuration/import", global_(AUTHORS), "bundle"),
     # Stage 15b-2: commands on the results; the world's command waits for a second person (made by someone else)
     ("POST", MSR + "/commands", in_us01(MATCH_COMMANDERS), "command"),
     ("GET", MC, in_us01(MATCH_READERS), None),
@@ -508,6 +513,14 @@ def _body(kind: Any) -> Any:
         items = [{"item_id": RESULT_ITEMS[0], "item_version": 1}]
         return {"entity_id": "US01", "template_id": "sample_standard_journal", "accounting_date": "2026-09-30",
                 "account": "6030", "offset_account": "2430", "items": items}  # fmt: skip
+    if kind == "bundle":  # Stage 16a: the world's chart, as another install would export it
+        chart = SAMPLE_BODIES[("accounts", "sample_chart")]
+        item = {"kind": "chart_of_accounts", "config_id": "sample_chart", "version": 1,
+                "effective_from": chart["effective_from"], "content_hash": content_sha256(chart["spec"]),
+                "spec": chart["spec"]}  # fmt: skip
+        bundle = {"format": "closewise.configuration", "format_version": 1, "exported_at": "2026-12-10T00:00:00+00:00",
+                  "exported_by": "matrix", "items": [item], "bundle_hash": bundle_hash([item])}  # fmt: skip
+        return {"bundle": bundle, "dry_run": True}
     if kind == "comment":  # Stage 15b-3: on the world's item
         return {"entity_id": "US01", "item_id": RESULT_ITEMS[0], "body": "matrix"}
     if kind == "command":  # Stage 15b-2: unmatch the world's match, as the results show it

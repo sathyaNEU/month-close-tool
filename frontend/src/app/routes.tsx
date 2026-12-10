@@ -169,6 +169,12 @@ export const routes: RouteObject[] = [
             lazy: async () => ({ Component: (await import("../pages/admin/ConfigurationsPage")).ConfigurationsPage }),
           },
           {
+            path: "admin/configurations/move", // Stage 16a: export and import
+            lazy: async () => ({
+              Component: (await import("../pages/admin/ConfigurationTransferPage")).ConfigurationTransferPage,
+            }),
+          },
+          {
             path: "admin/configurations/:resource/new",
             lazy: async () => ({ Component: (await import("../pages/admin/ConfigEditor")).NewConfiguration }),
           },
