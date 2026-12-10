@@ -11,7 +11,7 @@
 - **Step 46, the clean install,** was refused by the Apps API: an app takes 20 resources at most, and the matching results (15b-1) had brought the install's to 22. Fixed now:
   - the tables the read path serves in the engine's schemas (`ledger`, `match`) take no resource of their own: the app already reads those schemas under the writer check's `SELECT`, so what it may read is unchanged (ADR-0021);
   - the install has 16 resources with 15e-1's job, and the installer and the dev deploy refuse more than 20 before the Apps API does, which a test holds them to.
-- **Step 44, `close-dev`'s engine,** now stops earlier than before: `close-dev` has neither the `match_ref` job (15a) nor `upload_ref` (15e-1). Deploying them (`databricks_dev.py engine`) costs nothing while idle, and I'll do it before the next run; `journal_ref` is still refused by the old ledger until you decide on the sample.
+- **Step 44, `close-dev`'s engine,** now stops earlier than before: `close-dev` has neither the `match_ref` job (15a) nor `upload_ref` (15e-1). A deploy that gives the app their resources redeploys the app too, and step 44 can't pass before your decision anyway (`journal_ref` is still refused by the old ledger), so `close-dev` waits for that decision.
 - **Afterwards:** `close-dev`'s app and the SQL warehouse are stopped, and the clean install's app is gone.
 - **Step 39, the browser suite,** failed 20 tests, all for one reason, fixed now:
   - Mantine's modals lock the page's scroll with a `<style>` element of their own (react-remove-scroll), which took its nonce from `get-nonce`, and nothing had given `get-nonce` the page's nonce. So the content security policy refused that style whenever a modal opened, and the suite's policy check failed the test.
