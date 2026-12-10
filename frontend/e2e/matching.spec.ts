@@ -9,9 +9,11 @@
 // on and resolved, which the next run leaves as it is; and a hold that must give one of the match set's reasons.
 // Stage 15d: suggestions confirmed and rejected in bulk, each batch applied by the next run; then the workspace, both
 // sides side by side, a match by hand picked across them with the difference shown, and a view saved and applied.
+// Stage 15e-1: a data source of files people upload, laid out in the builder; a file uploaded on its page, its row
+// with a problem rejected and offered as CSV, and its good row landed in the lake.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
-import { apiAs, choose, expect, expectAccessible, navigate, signIn, test, unique, workIn } from "./kit";
+import { apiAs, choose, expect, expectAccessible, navigate, signIn, test, textFile, unique, workIn } from "./kit";
 
 const SET = "Template 3: Stripe payouts to bai2 bank credits (US01)";
 const TEMPLATE = "t3_stripe_bank_bai2_us01";
@@ -549,4 +551,92 @@ test("the workspace: suggestions worked in bulk, a match by hand across both gri
   await results.getByRole("tab", { name: "Matches" }).click();
   await expect(page.getByRole("table", { name: "Matches" }).getByRole("row").filter({ hasText: "By hand" })).toHaveCount(1);
   await expectAccessible(page);
+});
+
+test("an upload data source laid out in the builder, and a file uploaded with a rejected row", async ({ page }) => {
+  test.setTimeout(480_000); // the rows land through a job on the stack
+  const source = unique("e2e_up").replace(/[^a-z0-9_]/g, "_").toLowerCase();
+  await signIn(page, "alice");
+  await page.goto("/");
+  await workIn(page, "US01");
+  await navigate(page, "Transaction Matching", "Data sources");
+  await page.getByRole("link", { name: "New data source" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New data source" })).toBeVisible();
+
+  // Files people upload: the layout starts empty, and a column's name comes from its header.
+  await page.getByRole("radiogroup", { name: "Reads from" }).getByText("Files people upload").click();
+  const layout = page.getByRole("region", { name: "File layout" });
+  await expect(layout).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Landing table" })).toHaveCount(0);
+  await layout.getByRole("button", { name: "Add a column" }).click();
+  await layout.getByRole("textbox", { name: "Header in the file, column 1" }).fill("Settlement ID");
+  await expect(layout.getByRole("textbox", { name: "Name, column 1" })).toHaveValue("settlement_id");
+  await expectAccessible(page);
+
+  // The rest of the layout and the mapping, given on the JSON tab, fill the forms.
+  const spec = {
+    source_id: source,
+    description: `Browser test ${source}`,
+    kind: "upload",
+    landing_table: "landing.matching_uploads",
+    file_columns: [
+      { name: "settlement_id", header: "Settlement ID", type: "text", required: true },
+      { name: "settled_on", header: "Settled on", type: "date", required: true },
+      { name: "amount", header: "Amount", type: "amount", required: true },
+      { name: "currency", header: "Currency", type: "text", required: true },
+    ],
+    identity_key: ["settlement_id"],
+    mapping: {
+      entity_id: { col: "entity_id" },
+      currency: { col: "currency" },
+      amount_minor: { fn: "to_minor_units", args: [{ col: "amount" }, { col: "currency" }] },
+      transaction_date: { col: "settled_on" },
+      reference: { col: "settlement_id" },
+    },
+    filter: null,
+    sign: "as_is",
+    incremental: { mode: "cdf", column: null, lookback_days: 0 },
+  };
+  await page.getByRole("tab", { name: "JSON" }).click();
+  await page.getByRole("textbox", { name: "The specification as JSON" }).fill(JSON.stringify(spec, null, 2));
+  await page.getByRole("button", { name: "Use this JSON in the forms" }).click();
+  await expect(layout.getByRole("textbox", { name: "Header in the file, column 4" })).toHaveValue("Currency");
+  await expect(layout.getByRole("combobox", { name: "Type, column 3" })).toHaveValue("Amount");
+  await expect(page.getByRole("table", { name: "Mapping" }).getByRole("textbox", { name: "amount_minor from" })).toHaveValue(
+    "to_minor_units(amount, currency)",
+  );
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Save as a draft" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Data sources: ${source}` })).toBeVisible();
+  await page.getByRole("button", { name: "Submit for approval" }).click();
+  await expect(page.getByText("Submitted. Someone else approves it.")).toBeVisible();
+  const sourceUrl = page.url();
+  await approveAndActivate(page, sourceUrl);
+
+  // A match preparer uploads a file on the source's page: one row is good, one has an amount that isn't one.
+  await signIn(page, "alice");
+  await page.goto("/");
+  await workIn(page, "US01");
+  await page.goto(`/matching/data-sources/${source}`);
+  await expect(page.getByRole("table", { name: "File layout" })).toContainText("Settled on");
+  const uploads = page.getByRole("region", { name: "Uploads in US01" });
+  await expect(uploads.getByText("No file uploaded here yet.")).toBeVisible();
+  const file = ["Settlement ID,Settled on,Amount,Currency", "S-1,2026-11-02,1250.00,USD", "S-2,2026-11-03,abc,USD"].join("\n");
+  await uploads.getByLabel("Choose a file").setInputFiles(textFile("settlements.csv", file));
+  await expect(uploads.getByText("settlements.csv, 1 KB, ready to upload.")).toBeVisible();
+  await uploads.getByRole("button", { name: "Upload", exact: true }).click();
+  await expect(uploads.getByText("settlements.csv was uploaded: 1 rows accepted and 1 rejected.", { exact: false })).toBeVisible();
+  const row = uploads.getByRole("row").filter({ hasText: "settlements.csv" });
+  await expect(row).toContainText("Landed", { timeout: 300_000 }); // the upload_ref job has written its row
+  await expect(row.getByRole("link", { name: "1 rejected" })).toHaveAttribute("href", /\/rejects\.csv$/);
+  await expectAccessible(page);
+
+  // A file whose header lacks a required column is refused whole, with why.
+  await uploads.getByLabel("Choose a file").setInputFiles(textFile("short.csv", "Settlement ID,Amount\nS-9,1.00"));
+  await uploads.getByRole("button", { name: "Upload", exact: true }).click();
+  const refused = uploads.getByRole("alert").filter({ hasText: "The file was not uploaded" });
+  await expect(refused).toContainText("the header has no column 'Settled on', 'Currency'");
+  await expectAccessible(page);
+
+  await retire(page, sourceUrl);
 });

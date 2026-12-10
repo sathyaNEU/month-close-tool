@@ -187,13 +187,27 @@ export const DEFAULT_MANUAL: ManualMatchSpec = { max_difference_minor: 0, one_cu
 export interface DataSourceSpec {
   source_id: string;
   description: string;
+  kind?: "table" | "upload"; // Stage 15e-1: a landing table, or files people upload (a version from before: table)
   landing_table: string;
+  file_columns?: FileColumnSpec[]; // an upload source's file layout
   identity_key: string[];
   mapping: Record<string, Expr>;
   filter?: Expr | null;
   sign: string;
   incremental: { mode: string; column?: string | null; lookback_days: number };
 }
+
+/** A column of an upload source's file (Stage 15e-1): the name expressions use, its header in the file, its type,
+ * and whether every row must give it. */
+export interface FileColumnSpec {
+  name: string;
+  header: string;
+  type: "text" | "amount" | "date" | "integer";
+  required: boolean;
+}
+
+export const UPLOADS_TABLE = "landing.matching_uploads"; // where every upload source's rows land
+export const UPLOAD_ENTITY = "entity_id"; // the column an upload source reads its rows' entity from
 
 /** A version's specification, read as a match set: the server wrote it, so its shape holds. */
 export function asMatchSet(spec: unknown): MatchSetSpec {

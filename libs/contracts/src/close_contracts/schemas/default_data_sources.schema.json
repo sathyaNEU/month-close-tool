@@ -63,6 +63,7 @@
   "sources": [
     {
       "description": "Marketplace orders (presentment currency)",
+      "file_columns": [],
       "filter": null,
       "identity_key": [
         "order_id"
@@ -72,6 +73,7 @@
         "lookback_days": 3,
         "mode": "cdf"
       },
+      "kind": "table",
       "landing_table": "landing.orders",
       "mapping": {
         "amount_minor": {
@@ -127,6 +129,7 @@
     },
     {
       "description": "Stripe balance transactions (settlement currency)",
+      "file_columns": [],
       "filter": null,
       "identity_key": [
         "id"
@@ -136,6 +139,7 @@
         "lookback_days": 3,
         "mode": "cdf"
       },
+      "kind": "table",
       "landing_table": "landing.stripe_balance_transactions",
       "mapping": {
         "amount_minor": {
@@ -237,6 +241,7 @@
     },
     {
       "description": "Stripe payouts",
+      "file_columns": [],
       "filter": null,
       "identity_key": [
         "id"
@@ -246,6 +251,7 @@
         "lookback_days": 3,
         "mode": "cdf"
       },
+      "kind": "table",
       "landing_table": "landing.stripe_payouts",
       "mapping": {
         "amount_minor": {
@@ -301,6 +307,7 @@
     },
     {
       "description": "Adyen settlement details (net in the settlement currency, gross in the payment currency)",
+      "file_columns": [],
       "filter": null,
       "identity_key": [
         "merchant_account",
@@ -314,6 +321,7 @@
         "lookback_days": 3,
         "mode": "cdf"
       },
+      "kind": "table",
       "landing_table": "landing.adyen_settlement_details",
       "mapping": {
         "amount_minor": {
@@ -480,6 +488,7 @@
     },
     {
       "description": "Bank statement lines delivered as bai2",
+      "file_columns": [],
       "filter": {
         "args": [
           {
@@ -501,6 +510,7 @@
         "lookback_days": 5,
         "mode": "column"
       },
+      "kind": "table",
       "landing_table": "landing.bank_statement_lines",
       "mapping": {
         "amount_minor": {
@@ -614,6 +624,7 @@
     },
     {
       "description": "Bank statement lines delivered as camt053",
+      "file_columns": [],
       "filter": {
         "args": [
           {
@@ -635,6 +646,7 @@
         "lookback_days": 5,
         "mode": "column"
       },
+      "kind": "table",
       "landing_table": "landing.bank_statement_lines",
       "mapping": {
         "amount_minor": {
@@ -740,6 +752,7 @@
     },
     {
       "description": "Bank statement lines delivered as mt940",
+      "file_columns": [],
       "filter": {
         "args": [
           {
@@ -761,6 +774,7 @@
         "lookback_days": 5,
         "mode": "column"
       },
+      "kind": "table",
       "landing_table": "landing.bank_statement_lines",
       "mapping": {
         "amount_minor": {
@@ -866,6 +880,7 @@
     },
     {
       "description": "The platform's seller-payable ledger",
+      "file_columns": [],
       "filter": null,
       "identity_key": [
         "payable_id"
@@ -875,6 +890,7 @@
         "lookback_days": 3,
         "mode": "cdf"
       },
+      "kind": "table",
       "landing_table": "landing.seller_payables",
       "mapping": {
         "amount_minor": {
@@ -915,6 +931,7 @@
     },
     {
       "description": "Seller payout items from the payout providers",
+      "file_columns": [],
       "filter": null,
       "identity_key": [
         "provider",
@@ -925,6 +942,7 @@
         "lookback_days": 3,
         "mode": "cdf"
       },
+      "kind": "table",
       "landing_table": "landing.payout_items",
       "mapping": {
         "amount_minor": {
@@ -981,6 +999,7 @@
     },
     {
       "description": "Shipping labels bought at a quoted price",
+      "file_columns": [],
       "filter": null,
       "identity_key": [
         "label_id"
@@ -990,6 +1009,7 @@
         "lookback_days": 3,
         "mode": "cdf"
       },
+      "kind": "table",
       "landing_table": "landing.shipping_labels",
       "mapping": {
         "amount_minor": {
@@ -1022,6 +1042,7 @@
     },
     {
       "description": "Carrier invoice lines, billed amounts",
+      "file_columns": [],
       "filter": null,
       "identity_key": [
         "invoice_id",
@@ -1032,6 +1053,7 @@
         "lookback_days": 3,
         "mode": "cdf"
       },
+      "kind": "table",
       "landing_table": "landing.carrier_invoice_lines",
       "mapping": {
         "amount_minor": {
@@ -1131,6 +1153,7 @@
     },
     {
       "description": "Committed tax documents from the tax engine",
+      "file_columns": [],
       "filter": {
         "args": [
           {
@@ -1151,6 +1174,7 @@
         "lookback_days": 3,
         "mode": "cdf"
       },
+      "kind": "table",
       "landing_table": "landing.tax_documents",
       "mapping": {
         "amount_minor": {
@@ -1193,6 +1217,7 @@
     },
     {
       "description": "Sales tax remitted to the authorities",
+      "file_columns": [],
       "filter": null,
       "identity_key": [
         "remittance_id"
@@ -1202,6 +1227,7 @@
         "lookback_days": 3,
         "mode": "cdf"
       },
+      "kind": "table",
       "landing_table": "landing.tax_remittances",
       "mapping": {
         "amount_minor": {

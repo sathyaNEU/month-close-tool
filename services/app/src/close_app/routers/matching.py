@@ -25,22 +25,29 @@
     POST /matching/sets/{id}/views                  save a view
     PUT  /matching/views/{view_id}                  change one's view (If-Match)
     POST /matching/views/{view_id}:remove           remove one's view (If-Match)
+    POST /matching/uploads?data_source_id=&entity_id=   a file for an upload data source (Stage 15e-1)
+    GET  /matching/uploads?entity_id=&data_source_id=   uploads, the newest first, by page
+    GET  /matching/uploads/{upload_id}              one upload, and its ingest
+    GET  /matching/uploads/{upload_id}/rejects.csv  its rejected rows, each with why
 
 Starting a run needs ``matching.run`` in the entity (a match preparer or a controller); it is idempotent and audited.
 Reading runs and results needs ``matching.read``, and a list covers only the caller's entities. A command needs
 ``matching.command`` (a match preparer or a controller); approving or declining one needs ``matching.approve`` (a
 match approver or a controller), never the person who asked. A comment needs either; working on exceptions needs
 ``matching.command``. A reader of matching saves views of their own; sharing one needs ``matching.command`` or
-``matching.approve``.
+``matching.approve``. Uploading a file needs ``matching.upload`` (match preparers, controllers and integration clients).
 """
 
 from __future__ import annotations
 
+import csv
+import hashlib
+import io
 from datetime import date
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Path, Query, Request
+from fastapi import APIRouter, Body, Header, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import Connection, text
@@ -61,6 +68,8 @@ from close_app.api_models import (
     MatchingMembers,
     MatchingRun,
     MatchingRunList,
+    MatchingUpload,
+    MatchingUploadList,
     MatchingView,
     MatchingViewList,
     MatchingViewRemoved,
@@ -73,8 +82,10 @@ from close_app.authz import Action, access, allowed
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, not_found, require, require_anywhere
+from close_app.journals import xlsx
+from close_app.journals.evidence import spreadsheet_safe
 from close_app.logs import request_id_var
-from close_app.matching import commands, results, review, runs, views
+from close_app.matching import commands, results, review, runs, uploads, views
 from close_app.matching.catalog import catalog
 from close_app.matching.library import library
 from close_app.routers.journals import check_if_match, readable_entities
@@ -985,3 +996,128 @@ def remove_matching_view(
         return 200, views.remove(tx, row, p=p, request_id=request_id_var.get()), views.target(view_id)
 
     return idempotency.run_once(ctx.engine, request, p.user_id, {}, effect)
+
+
+# ---------------------------------------------------------------------------------------------- uploads (15e-1)
+
+
+@router.post(
+    "/matching/uploads",
+    status_code=201,
+    openapi_extra=access(Action.MATCHING_UPLOAD),
+    name="upload_to_data_source",
+    responses=described(MatchingUpload, status=201),
+)
+def upload_to_data_source(
+    request: Request,
+    p: Caller,
+    *,
+    data_source_id: Annotated[str, Query(pattern=SLUG)],
+    entity_id: Annotated[str, Query(pattern=ENTITY)],
+    body: Annotated[bytes, Body(media_type="text/csv")],
+    file_name: Annotated[str | None, Query(max_length=255)] = None,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """A file of rows for an upload data source in an entity: CSV, or an XLSX workbook's first sheet, 10 MB and
+    50,000 rows at most. Each row is checked against the source's file layout; the rejects are kept with why, and a
+    file with no row accepted is refused (422). The accepted rows land in the lake by the upload_ref job, and each
+    active match set that reads the source in the entity runs when they have."""
+    where = f"matching_upload:{data_source_id}.{entity_id}"
+    require(p, Action.MATCHING_UPLOAD, [entity_id], target=where)
+    digest = hashlib.sha256(body).hexdigest()
+    name = uploads.file_name(file_name)
+    payload = {"data_source_id": data_source_id, "entity_id": entity_id, "sha256": digest, "file_name": name}
+    ctx = _ctx(request)
+    if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
+        return stored  # a replay never reads the file again
+    with ctx.engine.connect() as conn:
+        source, version = uploads.active_source(conn, data_source_id)
+    if entity_id not in p.entities:
+        raise not_found(where)
+    csv_body = body
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() == xlsx.CONTENT_TYPE:
+        csv_body = xlsx.to_csv(body)  # before the transaction: no connection is held while it is parsed
+    found = uploads.read(source, csv_body)
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = uploads.record(
+            tx,
+            ctx.coordinator,
+            source=source,
+            version=version,
+            entity_id=entity_id,
+            name=name,
+            sha256=digest,
+            size=len(body),
+            found=found,
+            uploaded_by=p.user_id,
+            request_id=request_id_var.get(),
+        )
+        return 201, uploads.plain(row), uploads.target(row["upload_id"])
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
+
+
+@router.get(
+    "/matching/uploads",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="list_matching_uploads",
+    responses=described(MatchingUploadList),
+)
+def list_matching_uploads(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: Annotated[str | None, Query(pattern=ENTITY)] = None,
+    data_source_id: Annotated[str | None, Query(pattern=SLUG)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """Uploads in the caller's entities, the newest first, a page at a time: of one data source, or of every one."""
+    entities = readable_entities(p, Action.MATCHING_READ, entity_id)
+    fp = paging.fingerprint(p.user_id, {"list": "matching-uploads", "entity_id": entity_id, "source": data_source_id})
+    with _ctx(request).engine.connect() as conn:
+        rows, next_cursor = uploads.page(conn, entities, source_id=data_source_id, fp=fp, limit=limit, cursor=cursor)
+    return {"items": [uploads.plain(r) for r in rows], "next_cursor": next_cursor}
+
+
+def _upload(conn: Connection, p: Caller, upload_id: UUID) -> Any:
+    """An upload, for a reader of matching in its entity; or for whoever uploaded it, while they may still upload
+    there: a feed that sends files (the integration client) reads how each landed, and its rejects."""
+    row = uploads.one(conn, upload_id)
+    if row["uploaded_by"] == p.user_id and allowed(p.assignments, Action.MATCHING_UPLOAD, [row["entity_id"]]):
+        return row
+    require(p, Action.MATCHING_READ, [row["entity_id"]], target=uploads.target(upload_id))
+    return row
+
+
+@router.get(
+    "/matching/uploads/{upload_id:uuid}",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="get_matching_upload",
+    responses=described(MatchingUpload),
+)
+def get_matching_upload(request: Request, p: Caller, upload_id: UUID) -> dict[str, Any]:
+    with _ctx(request).engine.connect() as conn:
+        return uploads.plain(_upload(conn, p, upload_id))
+
+
+@router.get(
+    "/matching/uploads/{upload_id:uuid}/rejects.csv",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="matching_upload_rejects",
+    response_class=Response,
+    responses={200: {"content": {"text/csv": {}}, "description": "the rejected rows, each with its line and why"}},
+)
+def matching_upload_rejects(request: Request, p: Caller, upload_id: UUID) -> Response:
+    """The upload's rejected rows as CSV: each one's line in the file, and why it was rejected. A reason quotes the
+    file, so one that starts like a spreadsheet formula gets a leading apostrophe (CWE-1236)."""
+    with _ctx(request).engine.connect() as conn:
+        _upload(conn, p, upload_id)
+        found = uploads.rejects(conn, upload_id)
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["line", "reason"])
+    writer.writerows((line, spreadsheet_safe(reason)) for line, reason in found)
+    headers = {"Content-Disposition": f'attachment; filename="rejects-{upload_id}.csv"'}
+    return Response(out.getvalue(), media_type="text/csv", headers=headers)

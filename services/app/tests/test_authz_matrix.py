@@ -26,7 +26,7 @@ from typing import Any
 import pytest
 from apptestkit import assign, journal_samples
 from fastapi.testclient import TestClient
-from journalkit import APPROVER_1, CONTROLLER, PREPARER, approved, create, open_period, set_up
+from journalkit import APPROVER_1, CONTROLLER, PREPARER, activate, approved, create, open_period, set_up
 from journalkit import body as journal_body
 from journalkit import h as journal_headers
 from sqlalchemy import Engine, text
@@ -36,6 +36,8 @@ from close_app.context import AppContext, build_context
 from close_app.groups import Identity
 from close_app.main import create_app
 from close_app.settings import Settings
+from close_contracts.config.data_source import DataSource
+from close_contracts.config.envelope import ConfigKind
 from close_contracts.default_sources import BY_ID as SOURCES
 from close_contracts.queryable import MATCH_GROUP_ITEMS, MATCH_GROUPS, MATCH_ITEM_STATE_LOG, MATCH_ITEMS
 from close_contracts.templates import BY_ID as TEMPLATES
@@ -71,6 +73,7 @@ MATCH_RUNNERS = frozenset({"match_preparer", "controller"})  # Stage 15a: matchi
 MATCH_READERS = MATCH_RUNNERS | {"match_approver", "auditor"}  # matching.read
 MATCH_COMMANDERS = frozenset({"match_preparer", "controller"})  # Stage 15b-2: matching.command
 MATCH_APPROVERS = frozenset({"match_approver", "controller"})  # matching.approve
+MATCH_UPLOADERS = MATCH_COMMANDERS | INTEGRATIONS  # Stage 15e-1: matching.upload, the ERP feed's client too
 
 Rule = Callable[[str, str], bool]
 
@@ -175,9 +178,29 @@ MSR = "/api/v1/matching/sets/{match_set_id}"  # Stage 15b: a match set's results
 MC = "/api/v1/matching/commands"  # Stage 15b-2: people's commands on them
 MX = "/api/v1/matching/exceptions"  # Stage 15b-3: items left open too long
 MV = "/api/v1/matching/views"  # Stage 15d: the workspace's saved views
+MU = "/api/v1/matching/uploads"  # Stage 15e-1: files uploaded to data sources
+UPLOAD_SOURCE = DataSource.model_validate(
+    {
+        "source_id": "matrix_uploads",
+        "kind": "upload",
+        "landing_table": "landing.matching_uploads",
+        "file_columns": [
+            {"name": "reference", "header": "Reference", "type": "text", "required": True},
+            {"name": "booked_on", "header": "Booked on", "type": "date", "required": True},
+            {"name": "amount", "header": "Amount", "type": "amount", "required": True},
+        ],
+        "identity_key": ["reference"],
+        "mapping": {
+            "entity_id": {"col": "entity_id"},
+            "currency": {"lit": "USD", "type": "string"},
+            "amount_minor": {"fn": "to_minor_units", "args": [{"col": "amount"}, {"lit": "USD", "type": "string"}]},
+            "transaction_date": {"col": "booked_on"},
+        },
+    }
+)
 LISTED = {
     J: "journal_id", B: "batch_id", P: "period", R: "run_id", JR: "run_id", MR: "run_id", MC: "command_id",
-    MX: "exception_id",
+    MX: "exception_id", MU: "upload_id",
 }  # fmt: skip
 QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need their entity and period
     "/api/v1/close/checklists": "entity_id=US01&period=2026-09",
@@ -194,6 +217,7 @@ QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need 
     "/api/v1/recurring-schedule": "entity_id=US01",  # Stage 9b
     "/api/v1/people": "ids=1001",
     "/api/v1/journal-counts": "entity_id=US01",  # Stage 12a
+    MU: "entity_id=US01",  # Stage 15e-1: the uploads in US01; and an upload's entity
 }
 JOURNAL_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", J, in_us01(READERS), None),
@@ -292,6 +316,11 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("POST", MSR + "/views", in_us01(MATCH_READERS), "view"),
     ("PUT", MV + "/{view_id}", in_us01(MATCH_READERS), "view-change"),
     ("POST", MV + "/{view_id}:remove", in_us01(MATCH_READERS), None),
+    # Stage 15e-1: a file for the world's upload source in US01 (a 201 for an allowed caller); the world's upload
+    ("POST", MU, in_us01(MATCH_UPLOADERS), "upload"),
+    ("GET", MU, in_us01(MATCH_READERS), None),
+    ("GET", MU + "/{upload_id}", in_us01(MATCH_READERS), None),
+    ("GET", MU + "/{upload_id}/rejects.csv", in_us01(MATCH_READERS), None),
     ("GET", "/api/v1/gl/balances", in_us01(READERS), None),
     ("GET", "/api/v1/gl/roll-forward", in_us01(READERS), None),
     ("POST", "/api/v1/erp/trial-balances", in_us01(INTEGRATIONS), "erp-csv"),
@@ -751,6 +780,7 @@ def world(client: TestClient, engine: Engine, lake: ReferenceBackend) -> dict[st
     for scope in ("US01", "GLOBAL"):
         assign(engine, SETUP_AUTHOR, "config_author", scope)
     assign(engine, SETUP_AUTHOR, "match_preparer", "US01")
+    activate(engine, ConfigKind.DATA_SOURCE, UPLOAD_SOURCE.source_id, UPLOAD_SOURCE)  # Stage 15e-1
     for resource in GLOBAL_RESOURCES:  # in dependency order: a definition needs its event type and mapping
         key = {"Idempotency-Key": f"setup-{uuid.uuid4()}"}
         r = client.post(f"/api/v1/{resource}", json=_body(f"body:{resource}"), headers=_headers(SETUP_AUTHOR, **key))
@@ -787,6 +817,22 @@ def world(client: TestClient, engine: Engine, lake: ReferenceBackend) -> dict[st
             {"id": command_id, "ms": MS_ID, "items": '[{"item_id": "i-matrix-a", "item_version": 1}]',
              "ids": ["i-matrix-a"]},
         )  # fmt: skip
+        upload_id = uuid.uuid4()  # Stage 15e-1: an upload of the world's upload source, landed, one row rejected
+        tx.execute(
+            text(
+                "INSERT INTO matching_uploads (upload_id, source_id, source_version, entity_id, file_name, "
+                "file_sha256, file_bytes, rows_accepted, rows_rejected, status, run_id, uploaded_by, settled_at) "
+                "VALUES (:id, :source, 1, 'US01', 'matrix.csv', repeat('a', 64), 60, 1, 1, 'ingested', "
+                "gen_random_uuid(), 'matrix-maker', clock_timestamp())"
+            ),
+            {"id": upload_id, "source": UPLOAD_SOURCE.source_id},
+        )
+        tx.execute(
+            text(
+                "INSERT INTO matching_upload_rejects (upload_id, row_number, reason) VALUES (:id, 3, 'Amount is empty')"
+            ),
+            {"id": upload_id},
+        )
         exception_id = uuid.uuid4()  # Stage 15b-3: an exception the world's run found
         tx.execute(
             text(
@@ -803,6 +849,7 @@ def world(client: TestClient, engine: Engine, lake: ReferenceBackend) -> dict[st
         "review_group_item": group_item["assignment_id"],
         "command_id": str(command_id),
         "exception_id": str(exception_id),
+        "upload_id": str(upload_id),
     }
 
 
@@ -853,6 +900,10 @@ def _call(
     elif body == "erp-csv":  # Stage 8a: a valid extract, so an allowed caller gets a 201
         headers["Content-Type"] = "text/csv"
         response = client.post(url, content=b"account,balance\n1110,1.00\n4010,-1.00\n", headers=headers)
+    elif body == "upload":  # Stage 15e-1: a file the world's upload source reads
+        headers["Content-Type"] = "text/csv"
+        file = b"Reference,Booked on,Amount\nR-1,2026-09-30,12.50\n"
+        response = client.post(f"{url}&data_source_id={UPLOAD_SOURCE.source_id}", content=file, headers=headers)
     elif body == "member":
         response = client.post(url, json={"journal_id": world["journal_id"]}, headers=headers)
     elif body == "write-back":  # the draft journal: past authorization it is refused as not posted (409)

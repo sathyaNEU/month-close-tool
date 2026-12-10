@@ -1,5 +1,31 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, afternoon: 15e-1 built)
+
+- **15e-1 built** ([stage-15e1-summary.md](stage-15e1-summary.md), [ADR-0037](../adr/0037-uploaded-files-as-data-sources.md)): uploaded files as a data source, the first of the two kinds you decided on 2026-12-10.
+  - A data source of kind `upload` declares its file's layout in the builder: each column's header, its name, its type and whether it is required. Its identity, mapping and filter read those columns and the upload's entity.
+  - A match preparer uploads a CSV file or a workbook on the source's page for the working entity. Every row is checked; rejects are kept with why and download as CSV, and a file with no row accepted is refused.
+  - The `upload_ref` job lands the accepted rows in `landing.matching_uploads`, one upload of a source and entity at a time; the match sets reading the source then run. A row uploaded again is a correction.
+  - Migrations 0025 and V014, the threat model's T61 to T63, and gate 15e-1. Its end-to-end and browser tests run on the stack in the gate.
+- **The shared run of every gate from 9c to 15b-1** at a2803d8 failed three of its 47 steps, so each of its 20 gates failed. Its reports are not committed: the next shared run replaces them. Every other step passed, the end-to-end suite (40 minutes), the load test and the restore drill included.
+- **Step 46, the clean install,** was refused by the Apps API: an app takes 20 resources at most, and the matching results (15b-1) had brought the install's to 22. Fixed now:
+  - the tables the read path serves in the engine's schemas (`ledger`, `match`) take no resource of their own: the app already reads those schemas under the writer check's `SELECT`, so what it may read is unchanged (ADR-0021);
+  - the install has 16 resources with 15e-1's job, and the installer and the dev deploy refuse more than 20 before the Apps API does, which a test holds them to.
+- **Step 44, `close-dev`'s engine,** now stops earlier than before: `close-dev` has neither the `match_ref` job (15a) nor `upload_ref` (15e-1). Deploying them (`databricks_dev.py engine`) costs nothing while idle, and I'll do it before the next run; `journal_ref` is still refused by the old ledger until you decide on the sample.
+- **Afterwards:** `close-dev`'s app and the SQL warehouse are stopped, and the clean install's app is gone.
+- **Step 39, the browser suite,** failed 20 tests, all for one reason, fixed now:
+  - Mantine's modals lock the page's scroll with a `<style>` element of their own (react-remove-scroll), which took its nonce from `get-nonce`, and nothing had given `get-nonce` the page's nonce. So the content security policy refused that style whenever a modal opened, and the suite's policy check failed the test.
+  - The fix gives `get-nonce` the page's nonce where Mantine and AG Grid get theirs (`frontend/src/app/nonce.ts`), with a unit test. `get-nonce` 1.0.1 came with Mantine, and is now declared.
+  - Checked under the app's policy on a production build: a modal opened without the fix is refused exactly as in the suite (the same style), and with it nothing is refused.
+  - This was the first run of the Mantine UI (14a onwards) through the browser suite on the stack. My earlier policy check of the screens opened no modal.
+- **Next:**
+  1. one shared run of every gate from 9c to 15e-1 on a fresh stack (`make gates GATES="9c 8c1 8c2 10b 10c 10d 11a 11b 11c 11d 12a 13a 13c 14a 14b 14c 14d 15a 15c 15b1 15b2 15b3 15d 15e1"`), step 44 refused as before;
+  2. 15e-2: tables already in Databricks as data sources; then 15e-3, reconciliations and journals from matching.
+- **Waiting for you:**
+  - AI assistance (in scope, and which provider);
+  - how `close-dev` gets the current sample (a new catalog, you deleting the old ledger, or leaving it);
+  - personal data in uploaded files (T61): tokenize the layout's columns marked personal, or keep them out of layouts.
+
 ## Progress checkpoint (2026-12-10, later again: 15d built)
 
 - **15b-3 pushed** (840ee4a), once the matching job's Spark tests passed.

@@ -19,6 +19,7 @@ JOB_MODULES: Final = MappingProxyType(
         "journal_ref": "close_engine.jobs.journal_reference",  # Stage 8a: the sample journaling stand-in
         "supporting_ref": "close_engine.jobs.supporting_reference",  # Stage 8c-2: the supporting-balances stand-in
         "match_ref": "close_engine.jobs.match_reference",  # Stage 15a: the matching stand-in
+        "upload_ref": "close_engine.jobs.upload_reference",  # Stage 15e-1: an uploaded file's rows into the lake
         "pii_erase": "close_engine.jobs.pii_erase",  # Stage 11d: erase people from the vault
         "datagen": "close_datagen.job",  # test data only: the close-datagen wheel is installed where it runs
     }

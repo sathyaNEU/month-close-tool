@@ -1,9 +1,29 @@
 // The data source builder (Stage 15c): how one landing table becomes matching items, built on screen. It names the
 // table, the columns that identify a row, each canonical field's mapping from the table's columns, the rows kept, the
 // sign and how new rows are found. The landing tables and their columns come from the catalog, as do the canonical
-// fields; the server checks every mapping against both when it saves the draft.
+// fields; the server checks every mapping against both when it saves the draft. Stage 15e-1: a data source may read
+// files people upload instead, whose layout (each column's header, name, type, and whether it is required) the
+// builder lays out; its expressions read those columns and the upload's entity.
 
-import { Badge, Code, Group, MultiSelect, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput } from "@mantine/core";
+import {
+  ActionIcon,
+  Badge,
+  Button,
+  Checkbox,
+  Code,
+  Group,
+  MultiSelect,
+  NumberInput,
+  Paper,
+  SegmentedControl,
+  Select,
+  SimpleGrid,
+  Stack,
+  Table,
+  Text,
+  Textarea,
+  TextInput,
+} from "@mantine/core";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -11,11 +31,13 @@ import { newId } from "../../api/ids";
 import { useConfigChanges, useConfigVersion, useMatchingCatalog } from "../../api/queries";
 import type { CatalogTable, ConfigVersion, MatchingCatalog } from "../../api/types";
 import { Loading, ProblemNotice } from "../../components/common";
-import { t } from "../../i18n/i18n";
+import { t, type MessageKey } from "../../i18n/i18n";
 import { slugProblem } from "../../matching/builder";
 import { ExprInput } from "../../matching/ExprInput";
 import type { Expr } from "../../matching/expr";
-import { asDataSource, type DataSourceSpec } from "../../matching/spec";
+import { asDataSource, type DataSourceSpec, type FileColumnSpec } from "../../matching/spec";
+import { layoutProblems, nameFor, readable, uploadTable, withColumns, withKind } from "../../matching/uploads";
+import { Add, TrashCan } from "../../ui/icons";
 import { Panel } from "../../ui/page";
 import { BuilderFrame, useUnreadable, type Validity } from "./BuilderFrame";
 import { MATCHING } from "./shared";
@@ -118,7 +140,8 @@ function Builder({ start, effective: startEffective, configId, editing }: {
   const set = (change: Partial<DataSourceSpec>) => {
     setSpec((was) => ({ ...was, ...change }));
   };
-  const table = catalog.data.landing_tables.find((tb) => tb.table === spec.landing_table);
+  const upload = spec.kind === "upload";
+  const table = upload ? uploadTable(spec) : catalog.data.landing_tables.find((tb) => tb.table === spec.landing_table);
   return (
     <BuilderFrame
       id="data-source"
@@ -153,13 +176,24 @@ function Builder({ start, effective: startEffective, configId, editing }: {
           setSpec((was) => onTable(was, next, catalog.data));
         }}
         onValidity={onValidity}
+        onKindChange={(kind) => {
+          setSpec((was) => withKind(was, kind));
+        }}
       />
+      {upload && (
+        <FileLayout
+          columns={spec.file_columns ?? []}
+          onChange={(columns) => {
+            setSpec((was) => withColumns(was, columns));
+          }}
+        />
+      )}
       <Mapping spec={spec} set={set} catalog={catalog.data} table={table} onValidity={onValidity} />
     </BuilderFrame>
   );
 }
 
-function Reads({ spec, set, catalog, table, effective, setEffective, fixedId, onTableChange, onValidity }: {
+function Reads({ spec, set, catalog, table, effective, setEffective, fixedId, onTableChange, onValidity, onKindChange }: {
   spec: DataSourceSpec;
   set: (change: Partial<DataSourceSpec>) => void;
   catalog: MatchingCatalog;
@@ -169,11 +203,31 @@ function Reads({ spec, set, catalog, table, effective, setEffective, fixedId, on
   fixedId: boolean;
   onTableChange: (table: CatalogTable | undefined) => void;
   onValidity: Validity;
+  onKindChange: (kind: "table" | "upload") => void;
 }) {
+  const upload = spec.kind === "upload";
   const columns = (table?.columns ?? []).map((c) => c.name);
-  const unknownTable = spec.landing_table !== "" && table === undefined;
+  const keyColumns = upload ? readable(spec.file_columns ?? []).map((c) => c.name) : columns;
+  const unknownTable = !upload && spec.landing_table !== "" && table === undefined;
   return (
     <Panel title={t("matching.source.reads")}>
+      <Stack gap={4} mb="md">
+        <Text size="sm" fw={500} id="data-source-kind-label">
+          {t("matching.sourceBuilder.kind")}
+        </Text>
+        <SegmentedControl
+          aria-labelledby="data-source-kind-label"
+          value={upload ? "upload" : "table"}
+          data={[
+            { value: "table", label: t("matching.sourceBuilder.kindTable") },
+            { value: "upload", label: t("matching.sourceBuilder.kindUpload") },
+          ]}
+          onChange={(value) => {
+            onKindChange(value === "upload" ? "upload" : "table");
+          }}
+          style={{ alignSelf: "flex-start" }}
+        />
+      </Stack>
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
         <TextInput
           id="data-source-id"
@@ -188,20 +242,26 @@ function Reads({ spec, set, catalog, table, effective, setEffective, fixedId, on
             set({ source_id: event.currentTarget.value.trim().toLowerCase() });
           }}
         />
-        <Select
-          id="data-source-table"
-          label={t("matching.source.table")}
-          description={t("matching.sourceBuilder.tableHelp")}
-          data={catalog.landing_tables.map((tb) => tb.table)}
-          value={spec.landing_table === "" ? null : spec.landing_table}
-          searchable
-          required
-          allowDeselect={false}
-          error={unknownTable ? t("matching.sourceBuilder.unknownTable", { table: spec.landing_table }) : undefined}
-          onChange={(name) => {
-            onTableChange(catalog.landing_tables.find((tb) => tb.table === name));
-          }}
-        />
+        {upload ? (
+          <Text size="sm" c="dimmed" mt="lg">
+            {t("matching.sourceBuilder.uploadHelp")}
+          </Text>
+        ) : (
+          <Select
+            id="data-source-table"
+            label={t("matching.source.table")}
+            description={t("matching.sourceBuilder.tableHelp")}
+            data={catalog.landing_tables.map((tb) => tb.table)}
+            value={spec.landing_table === "" ? null : spec.landing_table}
+            searchable
+            required
+            allowDeselect={false}
+            error={unknownTable ? t("matching.sourceBuilder.unknownTable", { table: spec.landing_table }) : undefined}
+            onChange={(name) => {
+              onTableChange(catalog.landing_tables.find((tb) => tb.table === name));
+            }}
+          />
+        )}
         <Textarea
           id="data-source-description"
           label={t("matching.sourceBuilder.description")}
@@ -218,12 +278,12 @@ function Reads({ spec, set, catalog, table, effective, setEffective, fixedId, on
           id="data-source-identity"
           label={t("matching.source.identity")}
           description={t("matching.sourceBuilder.identityHelp")}
-          data={columns}
+          data={keyColumns}
           value={spec.identity_key}
           searchable
           required
           maxValues={8}
-          disabled={table === undefined}
+          disabled={table === undefined || keyColumns.length === 0}
           onChange={(identity_key) => {
             set({ identity_key });
           }}
@@ -250,25 +310,27 @@ function Reads({ spec, set, catalog, table, effective, setEffective, fixedId, on
             if (sign !== null) set({ sign });
           }}
         />
-        <Select
-          id="data-source-incremental"
-          label={t("matching.source.incremental")}
-          data={[
-            { value: "cdf", label: t("matching.source.byChanges") },
-            { value: "column", label: t("matching.sourceBuilder.byColumn") },
-          ]}
-          value={spec.incremental.mode}
-          allowDeselect={false}
-          onChange={(mode) => {
-            set({
-              incremental:
-                mode === "column"
-                  ? { ...spec.incremental, mode: "column", column: spec.incremental.column ?? columns[0] ?? null }
-                  : { ...spec.incremental, mode: "cdf", column: null },
-            });
-          }}
-        />
-        {spec.incremental.mode === "column" && (
+        {!upload && (
+          <Select
+            id="data-source-incremental"
+            label={t("matching.source.incremental")}
+            data={[
+              { value: "cdf", label: t("matching.source.byChanges") },
+              { value: "column", label: t("matching.sourceBuilder.byColumn") },
+            ]}
+            value={spec.incremental.mode}
+            allowDeselect={false}
+            onChange={(mode) => {
+              set({
+                incremental:
+                  mode === "column"
+                    ? { ...spec.incremental, mode: "column", column: spec.incremental.column ?? columns[0] ?? null }
+                    : { ...spec.incremental, mode: "cdf", column: null },
+              });
+            }}
+          />
+        )}
+        {!upload && spec.incremental.mode === "column" && (
           <SimpleGrid cols={2} spacing="sm">
             <Select
               id="data-source-incremental-column"
@@ -402,6 +464,109 @@ function Mapping({ spec, set, catalog, table, onValidity }: {
             )}
           </Table.Tbody>
         </Table>
+      </Stack>
+    </Panel>
+  );
+}
+
+const FILE_TYPES: FileColumnSpec["type"][] = ["text", "amount", "date", "integer"];
+
+/** An upload source's file layout: each column's header in the file, the name expressions use, its type, and whether
+ * every row must give it (Stage 15e-1). */
+function FileLayout({ columns, onChange }: { columns: FileColumnSpec[]; onChange: (columns: FileColumnSpec[]) => void }) {
+  const problems = layoutProblems(columns);
+  const put = (i: number, change: Partial<FileColumnSpec>) => {
+    onChange(columns.map((c, j) => (j === i ? { ...c, ...change } : c)));
+  };
+  return (
+    <Panel title={t("matching.sourceBuilder.layout")}>
+      <Stack gap="sm">
+        <Text size="sm" c="dimmed">
+          {t("matching.sourceBuilder.layoutHelp")}
+        </Text>
+        {columns.map((column, i) => {
+          const problem = problems.get(i);
+          const of = (label: MessageKey) => t("matching.sourceBuilder.ofColumn", { label: t(label), n: i + 1 });
+          return (
+            <Group key={i} align="flex-start" gap="sm" wrap="nowrap">
+              <TextInput
+                id={`file-column-header-${String(i)}`}
+                label={t("matching.sourceBuilder.header")}
+                aria-label={of("matching.sourceBuilder.header")}
+                value={column.header}
+                style={{ flex: 1 }}
+                maxLength={120}
+                required
+                error={problem === "header" || problem === "headerTwice" ? t(`matching.sourceBuilder.problem.${problem}`) : undefined}
+                onChange={(event) => {
+                  const header = event.currentTarget.value;
+                  const named = column.name === "" || column.name === nameFor(column.header);
+                  put(i, named ? { header, name: nameFor(header) } : { header });
+                }}
+              />
+              <TextInput
+                id={`file-column-name-${String(i)}`}
+                label={t("matching.sourceBuilder.columnName")}
+                aria-label={of("matching.sourceBuilder.columnName")}
+                value={column.name}
+                w={220}
+                styles={MONO}
+                maxLength={63}
+                required
+                error={problem === "name" || problem === "nameTwice" ? t(`matching.sourceBuilder.problem.${problem}`) : undefined}
+                onChange={(event) => {
+                  put(i, { name: event.currentTarget.value.trim() });
+                }}
+              />
+              <Select
+                id={`file-column-type-${String(i)}`}
+                label={t("matching.sourceBuilder.columnType")}
+                aria-label={of("matching.sourceBuilder.columnType")}
+                data={FILE_TYPES.map((type) => ({ value: type, label: t(`matching.sourceBuilder.type.${type}`) }))}
+                value={column.type}
+                allowDeselect={false}
+                w={150}
+                onChange={(value) => {
+                  const type = FILE_TYPES.find((ft) => ft === value);
+                  if (type !== undefined) put(i, { type });
+                }}
+              />
+              <Checkbox
+                label={t("matching.sourceBuilder.columnRequired")}
+                aria-label={of("matching.sourceBuilder.columnRequired")}
+                checked={column.required}
+                mt={32}
+                onChange={(event) => {
+                  put(i, { required: event.currentTarget.checked });
+                }}
+              />
+              <ActionIcon
+                variant="subtle"
+                color="red"
+                size="lg"
+                mt={24}
+                aria-label={t("matching.sourceBuilder.removeColumn", { header: column.header === "" ? String(i + 1) : column.header })}
+                onClick={() => {
+                  onChange(columns.filter((_, j) => j !== i));
+                }}
+              >
+                <TrashCan size={16} />
+              </ActionIcon>
+            </Group>
+          );
+        })}
+        <Group>
+          <Button
+            variant="default"
+            leftSection={<Add size={16} />}
+            disabled={columns.length >= 60}
+            onClick={() => {
+              onChange([...columns, { name: "", header: "", type: "text", required: false }]);
+            }}
+          >
+            {t("matching.sourceBuilder.addColumn")}
+          </Button>
+        </Group>
       </Stack>
     </Panel>
   );

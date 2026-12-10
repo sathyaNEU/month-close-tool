@@ -357,7 +357,7 @@ def _run_migration(w: Any, job_id: int, extra: Sequence[str] = ()) -> dict[str, 
 ENGINE_PREFIX: Final = "CLOSE_DEV_ENGINE "
 JOB_RESULT_PREFIX: Final = "CLOSE_JOB_RESULT "  # close_engine.jobs.RESULT_PREFIX
 APP_JOBS: Final = (  # the jobs the app starts
-    "smoke", "post_journals", "journal_ref", "supporting_ref", "pii_erase", "match_ref"
+    "smoke", "post_journals", "journal_ref", "supporting_ref", "pii_erase", "match_ref", "upload_ref"
 )  # fmt: skip
 SEED_ENTITY: Final = "US01"  # the sample entity the dev workspace's engine check journals
 SMOKE_ROWS: Final = 100

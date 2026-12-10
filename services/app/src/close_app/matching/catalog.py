@@ -9,7 +9,7 @@ from functools import cache
 from typing import Any, Final, get_args
 
 from close_contracts.binding import ITEM_FIELD_TYPES, REQUIRED_FIELDS, dsl_type
-from close_contracts.config.data_source import SignConvention
+from close_contracts.config.data_source import UPLOADS, SignConvention
 from close_contracts.config.match_set import (
     CALENDAR,
     STAND_IN_RULE_KINDS,
@@ -45,8 +45,8 @@ def _choices(model: Any, field: str) -> list[str]:
 def catalog() -> dict[str, Any]:
     tables = []
     for table, schema in sorted(REGISTRY.items(), key=lambda kv: kv[0].key):
-        if table.schema != Schema.LANDING:
-            continue
+        if table.schema != Schema.LANDING or table.key == UPLOADS:
+            continue  # an upload source's rows: read through its file layout, never as a table (Stage 15e-1)
         columns = [
             {"name": c.name, "type": str(dsl_type(c.type)), "nullable": c.nullable}
             for c in schema.columns

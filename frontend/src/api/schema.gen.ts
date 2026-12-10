@@ -3267,6 +3267,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/matching/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Matching Uploads
+         * @description Uploads in the caller's entities, the newest first, a page at a time: of one data source, or of every one.
+         */
+        get: operations["list_matching_uploads_api_v1_matching_uploads_get"];
+        put?: never;
+        /**
+         * Upload To Data Source
+         * @description A file of rows for an upload data source in an entity: CSV, or an XLSX workbook's first sheet, 10 MB and
+         *     50,000 rows at most. Each row is checked against the source's file layout; the rejects are kept with why, and a
+         *     file with no row accepted is refused (422). The accepted rows land in the lake by the upload_ref job, and each
+         *     active match set that reads the source in the entity runs when they have.
+         */
+        post: operations["upload_to_data_source_api_v1_matching_uploads_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/uploads/{upload_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Matching Upload */
+        get: operations["get_matching_upload_api_v1_matching_uploads__upload_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/uploads/{upload_id}/rejects.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Matching Upload Rejects
+         * @description The upload's rejected rows as CSV: each one's line in the file, and why it was rejected. A reason quotes the
+         *     file, so one that starts like a spreadsheet formula gets a leading apostrophe (CWE-1236).
+         */
+        get: operations["matching_upload_rejects_api_v1_matching_uploads__upload_id__rejects_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/matching/views/{view_id}": {
         parameters: {
             query?: never;
@@ -7236,6 +7301,56 @@ export interface components {
             currency: string;
             /** Items */
             items: number;
+        };
+        /**
+         * MatchingUpload
+         * @description A file uploaded to an upload data source in an entity (Stage 15e-1): what was accepted and rejected, and its
+         *     ingest: ``received`` (waiting for another upload of the source and entity), ``ingesting``, then ``ingested``,
+         *     ``refused`` or ``failed``.
+         */
+        MatchingUpload: {
+            /** Entity Id */
+            entity_id: string;
+            /** File Bytes */
+            file_bytes: number;
+            /** File Name */
+            file_name: string;
+            /** File Sha256 */
+            file_sha256: string;
+            /** Reason */
+            reason: string | null;
+            /** Row Version */
+            row_version: number;
+            /** Rows Accepted */
+            rows_accepted: number;
+            /** Rows Rejected */
+            rows_rejected: number;
+            /** Run Id */
+            run_id: string | null;
+            /** Settled At */
+            settled_at: string | null;
+            /** Source Id */
+            source_id: string;
+            /** Source Version */
+            source_version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "received" | "ingesting" | "ingested" | "refused" | "failed";
+            /** Upload Id */
+            upload_id: string;
+            /** Uploaded At */
+            uploaded_at: string;
+            /** Uploaded By */
+            uploaded_by: string;
+        };
+        /** MatchingUploadList */
+        MatchingUploadList: {
+            /** Items */
+            items: components["schemas"]["MatchingUpload"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /**
          * MatchingView
@@ -16641,6 +16756,141 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatchingView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_matching_uploads_api_v1_matching_uploads_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                data_source_id?: string | null;
+                entity_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingUploadList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_to_data_source_api_v1_matching_uploads_post: {
+        parameters: {
+            query: {
+                data_source_id: string;
+                entity_id: string;
+                file_name?: string | null;
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingUpload"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_matching_upload_api_v1_matching_uploads__upload_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingUpload"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    matching_upload_rejects_api_v1_matching_uploads__upload_id__rejects_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the rejected rows, each with its line and why */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
                 };
             };
             /** @description Validation Error */

@@ -318,6 +318,50 @@
       "natural_key": [],
       "partitioned_by": []
     },
+    "landing.matching_uploads": {
+      "append_only": true,
+      "columns": [
+        [
+          "source_id",
+          "string",
+          false
+        ],
+        [
+          "entity_id",
+          "string",
+          false
+        ],
+        [
+          "upload_id",
+          "string",
+          false
+        ],
+        [
+          "row_number",
+          "int",
+          false
+        ],
+        [
+          "uploaded_at",
+          "timestamp",
+          false
+        ],
+        [
+          "row_values",
+          "string",
+          false
+        ]
+      ],
+      "natural_key": [
+        "source_id",
+        "entity_id",
+        "upload_id",
+        "row_number"
+      ],
+      "partitioned_by": [
+        "source_id"
+      ]
+    },
     "landing.order_events": {
       "append_only": false,
       "columns": [

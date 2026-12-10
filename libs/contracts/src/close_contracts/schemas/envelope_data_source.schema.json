@@ -90,6 +90,15 @@
           "title": "Description",
           "type": "string"
         },
+        "file_columns": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FileColumn"
+          },
+          "maxItems": 60,
+          "title": "File Columns",
+          "type": "array"
+        },
         "filter": {
           "anyOf": [
             {
@@ -128,6 +137,15 @@
             "lookback_days": 3,
             "mode": "cdf"
           }
+        },
+        "kind": {
+          "default": "table",
+          "enum": [
+            "table",
+            "upload"
+          ],
+          "title": "Kind",
+          "type": "string"
         },
         "landing_table": {
           "pattern": "^landing\\.[a-z][a-z0-9_]{0,62}$",
@@ -183,6 +201,45 @@
       ],
       "title": "DslType",
       "type": "string"
+    },
+    "FileColumn": {
+      "additionalProperties": false,
+      "description": "A column of an upload source's file (Stage 15e-1): the name expressions use, its header in the file, its type,\nand whether every row must give it.",
+      "properties": {
+        "header": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Header",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,62}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "type": {
+          "enum": [
+            "text",
+            "amount",
+            "date",
+            "integer"
+          ],
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "header",
+        "type"
+      ],
+      "title": "FileColumn",
+      "type": "object"
     },
     "Incremental": {
       "additionalProperties": false,

@@ -6,6 +6,11 @@ canonical item field to a DSL expression over the landing columns, an optional f
 scope, the sign convention, and how new rows are found (Delta change data feed, or a declared column
 with a lookback). Your real landing tables plug in by writing their own data source; the expressions
 are typechecked against the landing and canonical schemas when the source is bound (Stage 2b/3).
+
+Stage 15e-1: a data source of kind ``upload`` reads files people upload instead of a landing table. It declares the
+file's layout (each column's name, its header in the file, its type, and whether every row gives it); its identity
+key, mapping and filter name those columns, and ``entity_id``, the entity an upload is for. Its rows land in
+``landing.matching_uploads``, one table for every upload source.
 """
 
 from __future__ import annotations
@@ -21,6 +26,8 @@ from close_contracts.dsl.ast import COLUMN_PATTERN, Expr
 
 LANDING_TABLE: Final = r"^landing\.[a-z][a-z0-9_]{0,62}$"
 FIELD: Final = r"^[a-z][a-z0-9_]{0,62}$"
+UPLOADS: Final = "landing.matching_uploads"  # Stage 15e-1: where every upload source's rows land
+UPLOAD_ENTITY: Final = "entity_id"  # the column an upload source reads its rows' entity from: the upload's
 
 
 class SignConvention(StrEnum):
@@ -42,12 +49,26 @@ class Incremental(BaseModel):
         return self
 
 
+class FileColumn(BaseModel):
+    """A column of an upload source's file (Stage 15e-1): the name expressions use, its header in the file, its type,
+    and whether every row must give it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str = Field(pattern=FIELD)
+    header: str = Field(min_length=1, max_length=120)
+    type: Literal["text", "amount", "date", "integer"]
+    required: bool = False
+
+
 class DataSource(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     source_id: str = Field(pattern=SLUG)
     description: str = Field(default="", max_length=500)
+    kind: Literal["table", "upload"] = "table"  # Stage 15e-1: a landing table, or files people upload
     landing_table: str = Field(pattern=LANDING_TABLE)
+    file_columns: tuple[FileColumn, ...] = Field(default=(), max_length=60)  # an upload source's file layout
     identity_key: tuple[str, ...] = Field(min_length=1, max_length=8)
     mapping: dict[str, Expr] = Field(min_length=1, max_length=64)
     filter: Expr | None = None
@@ -64,4 +85,23 @@ class DataSource(BaseModel):
         fields = [f for f in self.mapping if not re.match(FIELD, f)]
         if fields:
             raise ValueError(f"mapping keys must be canonical field names: {fields}")
+        if self.kind == "table" and (self.file_columns or self.landing_table == UPLOADS):
+            raise ValueError(f"only an upload source has a file layout and reads {UPLOADS}")
+        if self.kind == "upload":
+            self._layout()
         return self
+
+    def _layout(self) -> None:
+        if self.landing_table != UPLOADS:
+            raise ValueError(f"an upload source's rows land in {UPLOADS}")
+        if not self.file_columns:
+            raise ValueError("an upload source declares its file's columns")
+        names = [c.name for c in self.file_columns]
+        headers = [c.header.strip().casefold() for c in self.file_columns]
+        if len(set(names)) != len(names) or UPLOAD_ENTITY in names:
+            raise ValueError(f"the file's column names are distinct, and none is {UPLOAD_ENTITY}")
+        if "" in headers or len(set(headers)) != len(headers):
+            raise ValueError("the file's column headers are distinct, and none is blank")
+        unknown = [c for c in self.identity_key if c not in names]
+        if unknown:
+            raise ValueError(f"the identity key names the file's columns: {unknown}")

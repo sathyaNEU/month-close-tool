@@ -18,6 +18,25 @@ The parts follow the parity analysis's matching table ([docs/plan/blackline-pari
 
 **The order, from 2026-12-10:** a, then c, then b, d and e. The builders come before the results: they are what you asked to see (where match sets and their pass rules are), and they need nothing from 15b. Each part extends the model where it first uses an extension: reason codes and manual-match criteria with 15b's commands, the workspace's columns with 15d, enrichment rules with 15e's data in.
 
+## 15e decisions
+
+> **Written 2026-12-10,** after 15d. 15e is built in three parts, each with its own gate: **15e-1** uploaded files, **15e-2** tables already in Databricks, **15e-3** reconciliations and journals from matching. You decided the first two on 2026-12-10: a data source is an uploaded file or a table in Databricks, and rows aren't pushed one by one through the API.
+
+1. **An uploaded file is a data source's rows (15e-1).**
+   - A data source of kind `upload` declares its file's layout: each column's name as the file's header gives it, its type (text, amount, date or whole number) and whether it is required, up to 60 columns. Its identity key names layout columns, and its mapping and filter are expressions over them, typechecked against the layout as a landing table's are against its columns.
+   - Uploading needs `matching.upload`, a new action held by match preparers and controllers in the entity. `POST /api/v1/matching/uploads?data_source_id=&entity_id=` takes the file as the body (CSV, or an XLSX workbook's first sheet), at most 20 MB and 100,000 rows.
+   - The app checks every row against the layout (its types, the required columns, the identity key once in the file) and records the upload with its accepted rows and its rejects, each with its row number and why. An upload with some rejects is taken, and lists them; one with no row accepted is refused (422).
+   - The rows land in `landing.matching_uploads`, a Delta table Closewise owns, one schema for every upload source: the source, the entity, the upload, the row number, and the row's values. A stand-in job, `upload_ref`, writes them, reading the accepted rows through a view the jobs' read-only role sees only while their upload's ingest runs. The app holds no object-store keys, as before. A retry writes the same rows (a merge on the upload and the row).
+   - The match_ref stand-in reads an upload source's rows for the entity from `landing.matching_uploads`, types each value by the layout, and maps them as it maps a landing table's rows. The latest upload of an identity key is its row: a row uploaded again with other values is a correction, a new version of its item.
+   - Uploads are listed per data source and entity, each with its rows and rejects, which download as CSV. Each upload and its ingest's outcome are audit events.
+2. **A table already in Databricks (15e-2).** A data source of kind `table` may name a table by its three-part name, once an administrator registers it in the matching catalog (`POST /api/v1/matching/tables`, `platform_admin`). Registering reads its columns from the workspace: Unity Catalog's information schema through the read path, or on the stack the local metastore. The installer's guide grants the jobs' principal `SELECT` on each registered table. The match_ref stand-in reads it as it reads a landing table, incrementally by its declared column.
+3. **Reconciliations and journals (15e-3).**
+   - A data source may name the reconciliation accounts it supports. A reconciliation of one of them, in a period, carries the match set's items left open at the period's end as supporting items, and its in-transit items as carried into the period, each linked back to its item.
+   - From the workspace, picked items become a reconciling item on a reconciliation of the period, or a draft journal from a journal template with the items' amounts as its lines, each linked back to the items and audited.
+4. **In the browser suite with axe:** a data source built for uploads, a file uploaded with a reject, its rows matched by the next run; a registered table read by a data source; a reconciliation carrying a match set's open items.
+
+> **15e-1 as built (2026-12-10):** [ADR-0037](../adr/0037-uploaded-files-as-data-sources.md) records decision 1, with four changes: a file is 10 MB and 50,000 rows at most, within the app's 16 MiB request limit; the integration client may upload too; a second upload of a source and entity waits its turn under their lease; and the rejects' CSV neutralizes formulas. Personal data in uploaded files is recorded as an accepted gap, T61 ([stage-15e1-summary.md](stage-15e1-summary.md)).
+
 ## 15d decisions
 
 > **Written 2026-12-10,** after 15b. 15d is one part, with its own gate.

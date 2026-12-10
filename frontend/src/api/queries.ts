@@ -15,6 +15,7 @@ import {
   batchApi,
   governanceApi,
   importJournals,
+  uploadToDataSource,
   type BatchVerb,
   type ConfigVerb,
   type JournalQuery,
@@ -399,6 +400,34 @@ export function useStartMatchingRun(entityId: string) {
   return useMutation({
     mutationFn: (matchSetId: string) => api.startMatchingRun(matchSetId, entityId, newId()),
     onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["matching-runs", entityId] });
+    },
+  });
+}
+
+const LANDING = new Set(["received", "ingesting"]);
+
+/** The files uploaded to a data source in an entity (Stage 15e-1), refreshed while one is landing. */
+export const useMatchingUploads = (entityId: string | undefined, sourceId: string, cursor?: string) =>
+  useQuery({
+    queryKey: ["matching-uploads", entityId ?? "", sourceId, cursor ?? ""] as const,
+    queryFn: ({ signal }) =>
+      api.matchingUploads(
+        { entity_id: entityId ?? "", data_source_id: sourceId, ...(cursor === undefined ? {} : { cursor }) },
+        signal,
+      ),
+    placeholderData: (previous) => previous,
+    enabled: Boolean(entityId),
+    refetchInterval: (query) => (query.state.data?.items.some((u) => LANDING.has(u.status)) ? 3_000 : false),
+  });
+
+/** Upload a file. Its key is made when the file is chosen, so sending the same choice again can't upload it twice. */
+export function useUploadToDataSource(sourceId: string, entityId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ file, key }: { file: File; key: string }) => uploadToDataSource(sourceId, entityId, file, file.name, key),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["matching-uploads", entityId] });
       void client.invalidateQueries({ queryKey: ["matching-runs", entityId] });
     },
   });

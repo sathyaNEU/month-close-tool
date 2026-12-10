@@ -52,6 +52,8 @@ import type {
   MatchingMembers,
   MatchingRun,
   MatchingRunList,
+  MatchingUpload,
+  MatchingUploadList,
   MatchingView,
   MatchingViewList,
   Notification,
@@ -275,6 +277,9 @@ export const api = {
       }),
     ),
   matchingCatalog: (signal?: AbortSignal) => data(request<MatchingCatalog>("/api/v1/matching/catalog", { signal })),
+  // Stage 15e-1: the files uploaded to an upload data source, the newest first.
+  matchingUploads: (query: { entity_id: string; data_source_id: string; cursor?: string }, signal?: AbortSignal) =>
+    data(request<MatchingUploadList>("/api/v1/matching/uploads", { query, signal })),
   matchSets: (signal?: AbortSignal) => data(request<MatchSetLibrary>("/api/v1/matching/sets", { signal })),
   // Stage 15b: a match set's results in an entity.
   matchingItems: (matchSetId: string, query: MatchingItemQuery, signal?: AbortSignal) =>
@@ -626,6 +631,23 @@ export const importJournals = (entityId: string, file: Blob, fileName: string, k
       idempotencyKey: key,
     }),
   );
+
+/** Upload a file to an upload data source in an entity: each row is checked against the source's file layout, the
+ * accepted ones land in the lake, and the match sets that read the source then run. No row accepted: a 422 problem
+ * with the issues by line. */
+export const uploadToDataSource = (sourceId: string, entityId: string, file: Blob, fileName: string, key: string) =>
+  data(
+    request<MatchingUpload>("/api/v1/matching/uploads", {
+      method: "POST",
+      query: { data_source_id: sourceId, entity_id: entityId, file_name: fileName },
+      file: { data: file, contentType: importContentType(fileName) },
+      idempotencyKey: key,
+    }),
+  );
+
+/** An upload's rejected rows as CSV, each with its line in the file and why. */
+export const uploadRejectsUrl = (uploadId: string): string =>
+  `/api/v1/matching/uploads/${encodeURIComponent(uploadId)}/rejects.csv`;
 
 export const attachmentUrl = (journalId: string, attachmentId: string): string =>
   `${J}/${journalId}/attachments/${attachmentId}`;

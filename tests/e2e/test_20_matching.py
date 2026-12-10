@@ -15,6 +15,10 @@
 8. Stage 15d, on a copy of the bank template whose first rule suggests: alice reads the three suggestions' items in one
    call and confirms them in one batch, which the run it starts applies; the same batch again is refused whole. A
    view she shares is read by dave, then changed with its ETag and removed.
+9. Stage 15e-1, on a copy of the bank template whose side b reads files people upload: alice uploads a file with a
+   credit for one of tiny's payouts and a row she got wrong. The good row lands in the lake through the upload_ref
+   job, the wrong one is kept with why, and the match set reading the source runs by itself and matches the credit
+   with its payout. carol, with no entities, can't read the upload.
 6. Stage 15b-2, on a match set of its own: alice unmatches two matches, and each command starts the run that applies
    it (or waits for the one in progress); their items are held, and the waterfall doesn't match them again. She
    matches them across by hand, which leaves a difference: dave, a controller, approves one and declines the other,
@@ -28,6 +32,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -331,3 +336,86 @@ def test_suggestions_confirmed_in_one_batch_and_a_shared_view_on_the_stack() -> 
     assert dave.http.get(f"{views}?entity_id=US01").json()["items"] == []  # no longer shared
     removed = _post(alice, url + ":remove", etag=changed.json()["etag"])
     assert removed.status_code == 200, removed.text
+
+
+UPLOAD_SOURCE: dict[str, Any] = {  # Stage 15e-1: bank credits, uploaded as files
+    "source_id": "credits",
+    "kind": "upload",
+    "landing_table": "landing.matching_uploads",
+    "file_columns": [
+        {"name": "payout", "header": "Payout", "type": "text", "required": True},
+        {"name": "credited_on", "header": "Credited on", "type": "date", "required": True},
+        {"name": "amount", "header": "Amount", "type": "amount", "required": True},
+        {"name": "currency", "header": "Currency", "type": "text", "required": True},
+    ],
+    "identity_key": ["payout"],
+    "mapping": {
+        "entity_id": {"col": "entity_id"},
+        "currency": {"col": "currency"},
+        "amount_minor": {"fn": "to_minor_units", "args": [{"col": "amount"}, {"col": "currency"}]},
+        "transaction_date": {"col": "credited_on"},
+        "value_date": {"col": "credited_on"},
+        "reference": {"col": "payout"},
+    },
+}
+
+
+def _ingested(user: User, upload_id: str) -> dict[str, Any] | None:
+    upload: dict[str, Any] = user.http.get(f"/api/v1/matching/uploads/{upload_id}").json()
+    return upload if upload["status"] not in {"received", "ingesting"} else None
+
+
+def _run_after(user: User, match_set_id: str, before: set[str]) -> dict[str, Any] | None:
+    runs = user.http.get(f"/api/v1/matching/runs?entity_id=US01&match_set_id={match_set_id}").json()["items"]
+    started = [r for r in runs if r["run_id"] not in before and r["status"] != "running"]
+    return started[0] if started else None
+
+
+def test_an_uploaded_file_lands_and_the_match_set_reading_it_runs_on_the_stack() -> None:
+    alice, carol, dave = User("alice"), User("carol"), User("dave")
+    suffix = uuid.uuid4().hex[:8]
+    credits = UPLOAD_SOURCE | {"source_id": f"credits_{suffix}"}
+    payouts = SOURCES["stripe_payouts"].model_dump(mode="json") | {"source_id": f"stripe_payo_{suffix}"}
+    for spec in (credits, payouts):
+        _activate(alice, dave, "data-sources", spec)
+    match_set = BY_ID[TEMPLATE].model_dump(mode="json") | {"match_set_id": f"t3_up_{suffix}", "entity_ids": ["US01"]}
+    match_set["sources"] = [{"role": "a", "source_id": payouts["source_id"], "scope": None},
+                            {"role": "b", "source_id": credits["source_id"], "scope": None}]  # fmt: skip
+    _activate(alice, dave, "match-sets", match_set)
+    _rates_in_the_lake(alice)  # the generator's tiny data, written once
+    ms = match_set["match_set_id"]
+    first = _match(alice, ms)  # the payouts alone: no file uploaded yet
+    assert first["status"] == "succeeded", first
+    items = alice.http.get(f"/api/v1/matching/sets/{ms}/items?entity_id=US01&page_size=500").json()["items"]
+    payout = next(i for i in sorted(items, key=lambda i: i["item_id"]) if i["reference_2"] and i["currency"] == "USD")
+    amount = Decimal(payout["amount_minor"]).scaleb(-2)  # USD's two decimals
+    file = (
+        f"Payout,Credited on,Amount,Currency\n{payout['reference_2']},{payout['value_date']},{amount},USD\nX,,abc,USD\n"
+    )
+
+    url = f"/api/v1/matching/uploads?data_source_id={credits['source_id']}&entity_id=US01&file_name=credits.csv"
+    headers = {"Content-Type": "text/csv", "Idempotency-Key": f"e2e-{uuid.uuid4()}"}
+    sent = alice.http.post(url, content=file.encode(), headers=headers)
+    assert sent.status_code == 201, sent.text
+    upload = sent.json()
+    assert (upload["rows_accepted"], upload["rows_rejected"]) == (1, 1)
+    landed = wait_until(lambda: _ingested(alice, upload["upload_id"]), 600, interval=2, what="the upload's ingest")
+    assert landed["status"] == "ingested", landed
+    rejects = alice.http.get(f"/api/v1/matching/uploads/{upload['upload_id']}/rejects.csv")
+    assert rejects.status_code == 200, rejects.text
+    assert rejects.text.splitlines()[1].startswith("3,")
+    run = wait_until(
+        lambda: _run_after(alice, ms, {first["run_id"]}), 600, interval=2, what="the run the upload starts"
+    )
+    assert run["status"] == "succeeded", run
+
+    items = alice.http.get(f"/api/v1/matching/sets/{ms}/items?entity_id=US01&page_size=500").json()["items"]
+    [credit] = [i for i in items if i["data_source_id"] == credits["source_id"]]
+    assert (credit["status"], credit["amount_minor"], credit["reference"]) == (
+        "matched", payout["amount_minor"], payout["reference_2"]
+    )  # fmt: skip
+    matched = next(i for i in items if i["item_id"] == payout["item_id"])
+    assert (matched["status"], matched["group_id"]) == ("matched", credit["group_id"])
+    listed = dave.http.get(f"/api/v1/matching/uploads?entity_id=US01&data_source_id={credits['source_id']}").json()
+    assert [u["upload_id"] for u in listed["items"]] == [upload["upload_id"]]
+    assert carol.http.get(f"/api/v1/matching/uploads/{upload['upload_id']}").status_code in {403, 404}

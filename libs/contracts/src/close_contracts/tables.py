@@ -55,6 +55,7 @@ class Tables:
     MATCH_GROUP_ITEMS: Final = LogicalTable(Schema.MATCH, "group_items")
     MATCH_ITEM_STATE_LOG: Final = LogicalTable(Schema.MATCH, "item_state_log")
     MATCH_TIMING_CLASSIFICATIONS: Final = LogicalTable(Schema.MATCH, "timing_classifications")
+    LANDING_MATCHING_UPLOADS: Final = LogicalTable(Schema.LANDING, "matching_uploads")  # Stage 15e-1: uploaded rows
 
     @classmethod
     def all(cls) -> tuple[LogicalTable, ...]:

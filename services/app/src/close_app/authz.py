@@ -73,6 +73,7 @@ class Action(StrEnum):
     MATCHING_RUN = "matching.run"  # Stage 15a: run a match set for an entity with the stand-in job
     MATCHING_COMMAND = "matching.command"  # Stage 15b: confirm, reject, match by hand, unmatch, hold and release
     MATCHING_APPROVE = "matching.approve"  # approve or decline another person's command that needs a second person
+    MATCHING_UPLOAD = "matching.upload"  # Stage 15e-1: upload a file to an upload data source in an entity
 
 
 READ_ACTIONS: Final = frozenset(
@@ -101,7 +102,14 @@ POLICY: Final[dict[Role, frozenset[Action]]] = {
     Role.CONFIG_AUTHOR: frozenset({Action.CONFIG_READ, Action.CONFIG_AUTHOR}),
     Role.CONFIG_APPROVER: frozenset({Action.CONFIG_READ, Action.CONFIG_APPROVE, Action.CONFIG_ACTIVATE}),
     Role.MATCH_PREPARER: frozenset(
-        {Action.CONFIG_READ, Action.SMOKE_RUN, Action.MATCHING_READ, Action.MATCHING_RUN, Action.MATCHING_COMMAND}
+        {
+            Action.CONFIG_READ,
+            Action.SMOKE_RUN,
+            Action.MATCHING_READ,
+            Action.MATCHING_RUN,
+            Action.MATCHING_COMMAND,
+            Action.MATCHING_UPLOAD,
+        }
     ),
     Role.MATCH_APPROVER: _READ | {Action.MATCHING_READ, Action.MATCHING_APPROVE},
     Role.JOURNAL_PREPARER: _JOURNALS | {Action.JOURNAL_PREPARE, Action.CLOSE_PREPARE},
@@ -124,11 +132,19 @@ POLICY: Final[dict[Role, frozenset[Action]]] = {
         Action.MATCHING_RUN,
         Action.MATCHING_COMMAND,
         Action.MATCHING_APPROVE,
+        Action.MATCHING_UPLOAD,
     },
     Role.AUDITOR: _JOURNALS
     | {Action.AUDIT_READ, Action.ACCESS_READ, Action.JOURNAL_EXPORT, Action.EVIDENCE_EXPORT, Action.MATCHING_READ},
-    Role.INTEGRATION_CLIENT: frozenset(
-        {Action.CONFIG_READ, Action.SMOKE_RUN, Action.LEDGER_FEED, Action.JOURNAL_CONFIRM, Action.ERP_EXTRACT}
+    Role.INTEGRATION_CLIENT: frozenset(  # Stage 15e-1: and files sent through the API to upload data sources
+        {
+            Action.CONFIG_READ,
+            Action.SMOKE_RUN,
+            Action.LEDGER_FEED,
+            Action.JOURNAL_CONFIRM,
+            Action.ERP_EXTRACT,
+            Action.MATCHING_UPLOAD,
+        }
     ),
     Role.PII_VIEWER: frozenset({Action.CONFIG_READ, Action.PII_READ}),
     Role.PRIVACY_OFFICER: frozenset({Action.CONFIG_READ, Action.PII_READ, Action.PII_ERASE}),

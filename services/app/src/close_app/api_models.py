@@ -1597,3 +1597,31 @@ class MemberRef(_Described):
 
 class MatchingMembers(_Described):
     items: list[MemberRef]
+
+
+class MatchingUpload(_Described):
+    """A file uploaded to an upload data source in an entity (Stage 15e-1): what was accepted and rejected, and its
+    ingest: ``received`` (waiting for another upload of the source and entity), ``ingesting``, then ``ingested``,
+    ``refused`` or ``failed``."""
+
+    upload_id: str
+    source_id: str
+    source_version: int
+    entity_id: str
+    file_name: str
+    file_sha256: str
+    file_bytes: int
+    rows_accepted: int
+    rows_rejected: int
+    status: Literal["received", "ingesting", "ingested", "refused", "failed"]
+    run_id: str | None
+    reason: str | None
+    uploaded_by: str
+    uploaded_at: str
+    settled_at: str | None
+    row_version: int
+
+
+class MatchingUploadList(_Described):
+    items: list[MatchingUpload]
+    next_cursor: str | None

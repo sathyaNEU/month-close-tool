@@ -115,6 +115,23 @@ class _OwnGroup:
 
 
 DS, MS = "/api/v1/data-sources", "/api/v1/match-sets"
+UPLOAD_SOURCE: dict[str, Any] = {  # Stage 15e-1: a data source of files people upload
+    "source_id": "replay_uploads",
+    "kind": "upload",
+    "landing_table": "landing.matching_uploads",
+    "file_columns": [
+        {"name": "reference", "header": "Reference", "type": "text", "required": True},
+        {"name": "booked_on", "header": "Booked on", "type": "date", "required": True},
+        {"name": "amount", "header": "Amount", "type": "amount", "required": True},
+    ],
+    "identity_key": ["reference"],
+    "mapping": {
+        "entity_id": {"col": "entity_id"},
+        "currency": {"lit": "USD", "type": "string"},
+        "amount_minor": {"fn": "to_minor_units", "args": [{"col": "amount"}, {"lit": "USD", "type": "string"}]},
+        "transaction_date": {"col": "booked_on"},
+    },
+}
 V = "/{config_id}/versions/{version}"
 
 
@@ -495,6 +512,19 @@ def _matching_commands(r: Replayer, lake: ReferenceBackend, run_id: str) -> None
     view = r.post(views, "/api/v1/matching/sets/t1_orders_stripe/views", RUNNER, saved)
     removed = f"/api/v1/matching/views/{view['view_id']}:remove"
     assert r.post("/api/v1/matching/views/{view_id}:remove", removed, RUNNER, None, view["etag"])["removed"] is True
+    _upload(r)
+
+
+def _upload(r: Replayer) -> None:
+    """Stage 15e-1: a file uploaded to an upload data source: kept with its rows and rejects, its ingest started."""
+    _flow(r, DS, UPLOAD_SOURCE["source_id"], UPLOAD_SOURCE, "2026-10-01")
+    sent = r.post(
+        "/api/v1/matching/uploads",
+        f"/api/v1/matching/uploads?data_source_id={UPLOAD_SOURCE['source_id']}&entity_id=US01&file_name=replay.csv",
+        RUNNER,
+        csv="Reference,Booked on,Amount\nR-1,2026-10-01,12.50\nR-2,,1.00\n",
+    )
+    assert (sent["rows_accepted"], sent["rows_rejected"], sent["status"]) == (1, 1, "ingesting")
 
 
 def _retire_workflow(r: Replayer, active: dict[str, dict[str, Any]]) -> None:

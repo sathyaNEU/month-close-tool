@@ -558,6 +558,25 @@ _ITEM_FIELDS: Final = (
 ITEM_FIELD_NAMES: Final = tuple(c.name for c in _ITEM_FIELDS)
 """The canonical item fields a data-source mapping can fill (core fields plus generic typed slots)."""
 
+UPLOAD_TABLES: Final = (
+    TableSchema(  # Stage 15e-1: the rows of files people upload to data sources, written by the upload_ref job
+        _t(LANDING, "matching_uploads"),
+        (
+            _c("source_id", "string", comment="the upload data source"),
+            _c("entity_id", "string", comment="the entity the upload is for"),
+            _c("upload_id", "string"),
+            _c("row_number", "int", comment="the line of the row in the file, the header being line 1"),
+            _c("uploaded_at", "timestamp", comment="when the file was uploaded: the latest upload of a key wins"),
+            _c("row_values", "string", comment="the values of the row by column name, as canonical JSON text"),
+        ),
+        partitioned_by=("source_id",),
+        append_only=True,
+        natural_key=("source_id", "entity_id", "upload_id", "row_number"),  # an upload's rows, written once
+    ),
+)
+"""Where uploaded rows land (Stage 15e-1): one table for every upload source, its values typed by the source's file
+layout when a run reads them. Not written by the generator, so not among the landing shapes it writes."""
+
 MATCH_TABLES: Final = (
     TableSchema(
         _t(MATCH, "item_versions"),
@@ -971,6 +990,7 @@ ALL_TABLES: Final = (
     *DATAGEN_TABLES,
     *REF_TABLES,
     *LANDING_TABLES,
+    *UPLOAD_TABLES,
     *MATCH_TABLES,
     *LEDGER_TABLES,
     *PII_TABLES,

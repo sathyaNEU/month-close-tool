@@ -5057,6 +5057,86 @@ def _gate_15d() -> Gate:
 GATES["15d"] = _gate_15d()
 
 
+def _adr_15e1(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0037-uploaded-files-as-data-sources.md"
+    recorded = adr.exists() and "Status: proposed with Stage 15e-1" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0037 {'records' if recorded else 'does not record'} 15e-1's decisions"
+
+
+_15E1_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "An upload data source's contract: its file layout names and types its columns, their headers distinct and "
+        "none blank; its identity key names them; its mapping and filter type against the layout and the upload's "
+        "entity; only an upload source reads landing.matching_uploads, which the builders don't offer as a table",
+        lambda _: _tests("unit", "test_upload_source_contract::", at_least=15),
+    ),
+    (
+        "A run types an upload source's rows by its layout; in each entity the latest upload of a row's identity "
+        "wins, and a row uploaded again with another value is its item's next version",
+        lambda _: _tests("reference", "test_match_uploads::", at_least=2),
+    ),
+    (
+        "Migration V014 makes landing.matching_uploads, append-only, as its contract says; the upload_ref job writes "
+        "an upload's rows once (a retry writes none), refuses an upload whose rows its ingest doesn't show and writes "
+        "none fenced; the match_ref job matches an uploaded row with its payout, and a correction breaks the match",
+        lambda _: _tests(
+            "spark",
+            "test_every_registered_table_matches_its_contract",
+            "test_upload_reference::",
+            at_least=3,
+        ),
+    ),
+    (
+        "The API: a file (CSV, or a workbook's first sheet) checked against its source's layout, a header's case and "
+        "spaces aside; its rows rejected with why, kept and offered as CSV a spreadsheet won't run; a file with no "
+        "row accepted refused; matching.upload to upload; one ingest of a source and entity at a time, settled from "
+        "the job's count, and the match sets reading the source run; every POST replays, the authorization matrix "
+        "holds, every list is paged, migration 0025 goes down and up again",
+        lambda _: _combine(
+            _tests("app", "test_matching_uploads::", at_least=3),
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("app", "test_every_list_is_paged_or_bounded_by_its_parent"),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "On the stack: a file uploaded to an upload source lands through the upload_ref job, its bad row kept with "
+        "why, and the match set reading the source runs by itself and matches the uploaded row with its payout",
+        lambda _: _tests("e2e", "test_an_uploaded_file_lands_and_the_match_set_reading_it_runs_on_the_stack"),
+    ),
+    (
+        "In the browser with axe: an upload data source laid out in the builder, approved by a second person; a file "
+        "uploaded on its page, its good row landed and its bad one offered as CSV; a file missing a column refused",
+        lambda _: _browser_tests(
+            "an upload data source laid out in the builder, and a file uploaded with a rejected row"
+        ),
+    ),
+    (
+        "The UI's unit tests: an upload source's columns as the editors read them, a column named from its header, "
+        "switching between a landing table and uploads, and a layout's problems as the server finds them",
+        lambda r: _combine(_vitest(r, at_least=108), _vitest_file(r, "src/matching/uploads.test.ts")),
+    ),
+    ("ADR-0037 records 15e-1's decisions", _adr_15e1),
+]
+
+
+def _gate_15e1() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (15d): {name}", check)
+        for name, check in GATES["15d"].criteria
+    ]
+    return Gate(
+        number="15e1",
+        title="Stage 15e-1: uploaded files as a data source",
+        steps=_12a_steps("15e1"),
+        criteria=[*_15E1_CRITERIA, *regression],
+    )
+
+
+GATES["15e1"] = _gate_15e1()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

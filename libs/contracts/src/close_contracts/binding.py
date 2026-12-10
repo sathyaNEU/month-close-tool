@@ -1,8 +1,9 @@
 """Binding a data source: typecheck its filter and mapping against the landing and canonical schemas.
 
-A data source is only usable once every mapped expression types against the landing table's columns and
-produces the canonical field's type, the required fields are all mapped, and the identity key names real
-columns. Binding returns the IR the normalizer runs (Stage 3), or raises with every problem at once.
+A data source is only usable once every mapped expression types against the landing table's columns (an upload
+source's: its file layout, Stage 15e-1) and produces the canonical field's type, the required fields are all mapped,
+and the identity key names real columns. Binding returns the IR the normalizer runs (Stage 3), or raises with every
+problem at once.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from close_contracts.config.data_source import DataSource
+from close_contracts.config.data_source import UPLOAD_ENTITY, DataSource
 from close_contracts.dsl.ast import DslType
 from close_contracts.dsl.ir import Ir
 from close_contracts.dsl.typecheck import DslTypeError, Issue, typecheck
@@ -61,11 +62,27 @@ class BoundSource:
     filter: Ir | None
 
 
-def bind(source: DataSource) -> BoundSource:
+UPLOAD_TYPES: Final = {
+    "text": DslType.STRING,
+    "amount": DslType.DECIMAL,
+    "date": DslType.DATE,
+    "integer": DslType.BIGINT,
+}
+
+
+def source_columns(source: DataSource) -> dict[str, DslType] | None:
+    """The columns a data source's expressions read: its landing table's; or an upload source's file layout and the
+    entity of the upload (Stage 15e-1). None when the landing table isn't registered."""
+    if source.kind == "upload":
+        return {UPLOAD_ENTITY: DslType.STRING, **{c.name: UPLOAD_TYPES[c.type] for c in source.file_columns}}
     table = next((t for t in REGISTRY if t.key == source.landing_table), None)
-    if table is None:
+    return None if table is None else dsl_schema(REGISTRY[table])
+
+
+def bind(source: DataSource) -> BoundSource:
+    columns = source_columns(source)
+    if columns is None:
         raise DslTypeError([Issue("unknown_table", "/landing_table", f"{source.landing_table} is not registered")])
-    columns = dsl_schema(REGISTRY[table])
     issues: list[Issue] = []
     missing_key = [c for c in source.identity_key if c not in columns]
     if missing_key:

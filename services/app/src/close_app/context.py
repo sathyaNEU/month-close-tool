@@ -24,6 +24,7 @@ from close_app.journals import tasks as journal_tasks
 from close_app.leavers import DatabricksDirectory, Directory
 from close_app.ledger import journaling as ledger_journaling
 from close_app.matching import runs as matching_runs
+from close_app.matching import uploads as matching_uploads
 from close_app.settings import Settings
 from close_contracts.config.envelope import SLUG
 from close_contracts.personal import TOKEN_RE
@@ -51,7 +52,7 @@ from close_platform.query.writers import DataFrameHistory, HistoryReader
 from close_platform.runs import Attempt, Run
 from close_platform.scheduler import PeriodicTask, Scheduler
 
-SCHEMA_HEAD = "0024"  # must equal the Alembic head; asserted by tests/test_migrations.py
+SCHEMA_HEAD = "0025"  # must equal the Alembic head; asserted by tests/test_migrations.py
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 CREDENTIAL_REFRESH_S: Final = 60  # each instance checks its Lakebase token this often; it renews 10 min before expiry
 
@@ -74,6 +75,7 @@ _ENTITY_RE: Final = re.compile(r"^[A-Z0-9]{2,16}$")
 _HASH_RE: Final = re.compile(r"^[0-9a-f]{64}$")
 _SLUG_RE: Final = re.compile(SLUG)
 _PERIOD_RE: Final = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+_UUID_RE: Final = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
 def job_params(settings: Settings) -> Callable[[Run, Attempt], Mapping[str, str]]:
@@ -104,6 +106,11 @@ def job_params(settings: Settings) -> Callable[[Run, Attempt], Mapping[str, str]
             ):
                 raise ValueError("invalid matching parameters")
             return common | names
+        if run.job_key == "upload_ref":  # Stage 15e-1: an upload's id only, checked again here
+            upload_id = str(run.params["upload_id"])
+            if not _UUID_RE.fullmatch(upload_id):
+                raise ValueError("invalid upload id")
+            return common | {"upload_id": upload_id}
         if run.job_key == "supporting_ref":  # Stage 8c-2
             entity_id, through = str(run.params["entity_id"]), str(run.params["through"])
             if not _ENTITY_RE.fullmatch(entity_id) or not _PERIOD_RE.fullmatch(through):
@@ -159,6 +166,7 @@ def configured_jobs(settings: Settings) -> dict[str, int]:
         "journal_ref": settings.job_id_journal_ref,
         "supporting_ref": settings.job_id_supporting_ref,
         "match_ref": settings.job_id_match_ref,
+        "upload_ref": settings.job_id_upload_ref,
         "pii_erase": settings.job_id_pii_erase,
     }
     return {key: job_id for key, job_id in found.items() if job_id is not None}
@@ -232,6 +240,11 @@ class AppContext:
                     "matching-reconcile",
                     timedelta(seconds=self.settings.poll_interval_s),
                     lambda: matching_runs.reconcile(self.engine, self.coordinator),
+                ),
+                PeriodicTask(  # Stage 15e-1: uploads' ingests, and the runs of the match sets that read their rows
+                    "upload-reconcile",
+                    timedelta(seconds=self.settings.poll_interval_s),
+                    lambda: matching_uploads.reconcile(self.engine, self.coordinator),
                 ),
                 PeriodicTask(
                     "erasure-reconcile",

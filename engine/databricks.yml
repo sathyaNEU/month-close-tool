@@ -320,6 +320,70 @@ resources:
               - --lakebase-database
               - "{{job.parameters.lakebase_database}}"
 
+    upload_ref:
+      name: close-upload-ref
+      description: >-
+        Lands an uploaded file's accepted rows (Stage 15e-1): reads them from the control plane while the upload's
+        ingest runs, and writes them to landing.matching_uploads with an insert-only merge. Sample stand-in for an
+        ingest at scale.
+      max_concurrent_runs: 4
+      timeout_seconds: 1800
+      queue:
+        enabled: true
+      parameters:
+        - name: run_id
+          default: ""
+        - name: attempt
+          default: "1"
+        - name: lease_resource
+          default: "upload:default"
+        - name: fencing_token
+          default: "1"
+        - name: requested_at
+          default: "2000-01-01T00:00:00+00:00"
+        - name: request_id
+          default: "none"
+        - name: root_uri
+          default: ${var.lake_root}
+        - name: upload_id
+          default: ""
+        - name: lakebase_endpoint
+          default: ""
+        - name: lakebase_host
+          default: ""
+        - name: lakebase_database
+          default: ""
+      tasks:
+        - task_key: main
+          max_retries: 0   # retries belong to the control plane (new attempt, new fencing token)
+          python_wheel_task:
+            package_name: close_engine
+            entry_point: close-job
+            parameters:
+              - upload_ref
+              - --run-id
+              - "{{job.parameters.run_id}}"
+              - --attempt
+              - "{{job.parameters.attempt}}"
+              - --lease-resource
+              - "{{job.parameters.lease_resource}}"
+              - --fencing-token
+              - "{{job.parameters.fencing_token}}"
+              - --requested-at
+              - "{{job.parameters.requested_at}}"
+              - --request-id
+              - "{{job.parameters.request_id}}"
+              - --root-uri
+              - "{{job.parameters.root_uri}}"
+              - --upload-id
+              - "{{job.parameters.upload_id}}"
+              - --lakebase-endpoint
+              - "{{job.parameters.lakebase_endpoint}}"
+              - --lakebase-host
+              - "{{job.parameters.lakebase_host}}"
+              - --lakebase-database
+              - "{{job.parameters.lakebase_database}}"
+
     pii_erase:
       name: close-pii-erase
       description: >-

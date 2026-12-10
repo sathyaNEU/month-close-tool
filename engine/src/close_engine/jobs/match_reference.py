@@ -58,6 +58,7 @@ from close_engine.jobs import RESULT_PREFIX
 from close_engine.jobs.journal_reference import calendars_from
 from close_engine.ledger_reader import Lakebase, add_lakebase_args, fetch, lakebase_from_args
 from close_engine.reference.match_run import LIVE, Plan, RefusedError, SourceRows, State, plan_run
+from close_engine.reference.uploads import keyed, upload_rows
 from close_engine.runctx import RunContext, add_contract_args, context_from_args
 from close_engine.session import get_session
 
@@ -339,7 +340,12 @@ def _prepare(
     rows = []
     for s in sources:
         version = pins[landing[s.source_id].key]
-        rows.append(SourceRows(s, _rows(job.spark, job.resolver, landing[s.source_id], version), version))
+        if s.kind == "upload":  # Stage 15e-1: its rows for the entity in landing.matching_uploads, typed by its layout
+            mine = (F.col("source_id") == s.source_id) & (F.col("entity_id") == entity_id)
+            uploaded = _rows(job.spark, job.resolver, landing[s.source_id], version, mine)
+            rows.append(SourceRows(keyed(s), upload_rows(s, uploaded), version))
+        else:
+            rows.append(SourceRows(s, _rows(job.spark, job.resolver, landing[s.source_id], version), version))
     at = job.ctx.requested_at.astimezone(UTC)  # the run's clock: jobs never read the wall clock
     state = job.state(match_set_id, [s.source_id for s in sources], pins)
     plan = plan_run(

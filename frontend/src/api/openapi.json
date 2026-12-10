@@ -8780,6 +8780,153 @@
         "title": "MatchingTotal",
         "type": "object"
       },
+      "MatchingUpload": {
+        "additionalProperties": false,
+        "description": "A file uploaded to an upload data source in an entity (Stage 15e-1): what was accepted and rejected, and its\ningest: ``received`` (waiting for another upload of the source and entity), ``ingesting``, then ``ingested``,\n``refused`` or ``failed``.",
+        "properties": {
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "file_bytes": {
+            "title": "File Bytes",
+            "type": "integer"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "file_sha256": {
+            "title": "File Sha256",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "rows_accepted": {
+            "title": "Rows Accepted",
+            "type": "integer"
+          },
+          "rows_rejected": {
+            "title": "Rows Rejected",
+            "type": "integer"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "settled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled At"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_version": {
+            "title": "Source Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "received",
+              "ingesting",
+              "ingested",
+              "refused",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "upload_id": {
+            "title": "Upload Id",
+            "type": "string"
+          },
+          "uploaded_at": {
+            "title": "Uploaded At",
+            "type": "string"
+          },
+          "uploaded_by": {
+            "title": "Uploaded By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_id",
+          "source_id",
+          "source_version",
+          "entity_id",
+          "file_name",
+          "file_sha256",
+          "file_bytes",
+          "rows_accepted",
+          "rows_rejected",
+          "status",
+          "run_id",
+          "reason",
+          "uploaded_by",
+          "uploaded_at",
+          "settled_at",
+          "row_version"
+        ],
+        "title": "MatchingUpload",
+        "type": "object"
+      },
+      "MatchingUploadList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MatchingUpload"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "MatchingUploadList",
+        "type": "object"
+      },
       "MatchingView": {
         "additionalProperties": false,
         "description": "A saved view of the matching workspace (Stage 15d): each side's filters, sort and columns, whose it is, and\nwhether everyone who reads the match set's results in the entity sees it. ``etag`` goes in ``If-Match`` to change\nor remove it.",
@@ -29845,6 +29992,280 @@
           }
         },
         "summary": "Save Matching View",
+        "x-close-access": "matching.read"
+      }
+    },
+    "/api/v1/matching/uploads": {
+      "get": {
+        "description": "Uploads in the caller's entities, the newest first, a page at a time: of one data source, or of every one.",
+        "operationId": "list_matching_uploads_api_v1_matching_uploads_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Z0-9]{2,16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "data_source_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z][a-z0-9_]{2,63}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data Source Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingUploadList",
+                  "title": "Response List Matching Uploads Api V1 Matching Uploads Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Matching Uploads",
+        "x-close-access": "matching.read"
+      },
+      "post": {
+        "description": "A file of rows for an upload data source in an entity: CSV, or an XLSX workbook's first sheet, 10 MB and\n50,000 rows at most. Each row is checked against the source's file layout; the rejects are kept with why, and a\nfile with no row accepted is refused (422). The accepted rows land in the lake by the upload_ref job, and each\nactive match set that reads the source in the entity runs when they have.",
+        "operationId": "upload_to_data_source_api_v1_matching_uploads_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "data_source_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{2,63}$",
+              "title": "Data Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{2,16}$",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "File Name"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "title": "Body",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingUpload",
+                  "title": "Response Upload To Data Source Api V1 Matching Uploads Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload To Data Source",
+        "x-close-access": "matching.upload"
+      }
+    },
+    "/api/v1/matching/uploads/{upload_id}": {
+      "get": {
+        "operationId": "get_matching_upload_api_v1_matching_uploads__upload_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "upload_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Upload Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingUpload",
+                  "title": "Response Get Matching Upload Api V1 Matching Uploads  Upload Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Matching Upload",
+        "x-close-access": "matching.read"
+      }
+    },
+    "/api/v1/matching/uploads/{upload_id}/rejects.csv": {
+      "get": {
+        "description": "The upload's rejected rows as CSV: each one's line in the file, and why it was rejected. A reason quotes the\nfile, so one that starts like a spreadsheet formula gets a leading apostrophe (CWE-1236).",
+        "operationId": "matching_upload_rejects_api_v1_matching_uploads__upload_id__rejects_csv_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "upload_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Upload Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "the rejected rows, each with its line and why"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Matching Upload Rejects",
         "x-close-access": "matching.read"
       }
     },
