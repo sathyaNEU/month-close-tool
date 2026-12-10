@@ -16,8 +16,11 @@ from tools.databricks_install import (
     APP_POOL,
     OTHER_CONNECTIONS,
     TUNABLES,
+    Names,
     Sizing,
+    _update_app,
     app_compute,
+    compute_changes,
     ensure_lakebase_range,
     lakebase_connections,
     parse_sizing,
@@ -159,6 +162,74 @@ def test_the_apps_size_and_instances_are_the_sizings_or_left_as_the_app_has_them
         "compute_min_instances": 2,
         "compute_max_instances": 2,
     }
+
+
+def test_only_a_change_of_size_or_instances_is_sent_and_both_bounds_go_together() -> None:
+    app = SimpleNamespace(compute_size=ComputeSize.MEDIUM, compute_min_instances=None, compute_max_instances=None)
+    assert compute_changes(app, app_compute(app, Sizing(), ComputeSize)) == {}  # the default changes nothing
+    assert compute_changes(app, app_compute(app, Sizing(app_size="LARGE"), ComputeSize)) == {
+        "compute_size": ComputeSize.LARGE
+    }
+    scaled = SimpleNamespace(compute_size=ComputeSize.MEDIUM, compute_min_instances=2, compute_max_instances=3)
+    assert compute_changes(
+        scaled, {"compute_size": ComputeSize.MEDIUM, "compute_min_instances": 2, "compute_max_instances": 2}
+    ) == {
+        "compute_min_instances": 2,
+        "compute_max_instances": 2,
+    }
+
+
+class _Apps:
+    def __init__(self) -> None:
+        self.patched: list[Any] = []
+        self.updates: list[tuple[str, str, Any]] = []
+
+    def update(self, name: str, app: Any) -> Any:
+        self.patched.append(app)
+        return app
+
+    def create_update_and_wait(self, app_name: str, update_mask: str, *, app: Any) -> Any:
+        self.updates.append((app_name, update_mask, app))
+        return app
+
+
+@pytest.mark.parametrize(
+    ("sizing", "update"),
+    [
+        (Sizing(), None),  # a fresh install at the default size: nothing to resize
+        (
+            Sizing(app_size="LARGE", app_instances=2),
+            ("compute_max_instances,compute_min_instances,compute_size", ComputeSize.LARGE, 2),
+        ),
+    ],
+)
+def test_the_apps_update_carries_no_size_and_a_resize_goes_through_the_update_operation(
+    sizing: Sizing, update: tuple[str, ComputeSize, int] | None
+) -> None:
+    """The workspace refused the size in the app's update (December 2026: "Compute size updates are not supported in
+    this update API"), and Gate 10d's clean install failed on it: the size and instances go through the app's update
+    operation, and only when they change."""
+    from tools import databricks_dev as dev
+
+    apps = _Apps()
+    w = SimpleNamespace(apps=apps)
+    app = SimpleNamespace(
+        description="d", resources=[], compute_size=ComputeSize.MEDIUM, compute_min_instances=None,
+        compute_max_instances=None,
+    )  # fmt: skip
+    _update_app(w, Names("test"), app=app, ids=dict.fromkeys(dev.APP_JOBS, 7), warehouse_id="wh", sizing=sizing)
+    (patched,) = apps.patched
+    assert (patched.compute_size, patched.compute_min_instances, patched.compute_max_instances) == (None, None, None)
+    assert patched.forward_user_access_token is True
+    if update is None:
+        assert apps.updates == []
+    else:
+        ((name, mask, resized),) = apps.updates
+        assert (name, mask) == (Names("test").app, update[0])
+        assert (resized.compute_size, resized.compute_min_instances, resized.compute_max_instances) == (
+            update[1], update[2], update[2],
+        )  # fmt: skip
+        assert resized.resources is None  # the operation changes only what its mask names
 
 
 @pytest.mark.parametrize(

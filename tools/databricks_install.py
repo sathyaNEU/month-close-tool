@@ -642,16 +642,29 @@ def _update_app(w: Any, names: Names, *, app: Any, ids: dict[str, int], warehous
         ),
         *dev.read_path_resources(names.scope, names.catalog, warehouse_id),
     ]
-    compute = app_compute(app, sizing, ComputeSize)
-    w.apps.update(
-        names.app,
-        App(name=names.app, description=app.description, resources=resources, **compute, **dev.user_authorization()),
+    w.apps.update(  # no size or instances: this update refuses them (a change of the Apps API, December 2026)
+        names.app, App(name=names.app, description=app.description, resources=resources, **dev.user_authorization())
     )
+    changes = compute_changes(app, app_compute(app, sizing, ComputeSize))
+    if changes:  # the app's update operation sets them, and only when they change
+        described = ", ".join(f"{key} {getattr(value, 'value', value)}" for key, value in sorted(changes.items()))
+        print(f"resizing the app {names.app}: {described}...", flush=True)
+        w.apps.create_update_and_wait(names.app, ",".join(sorted(changes)), app=App(name=names.app, **changes))
+
+
+def compute_changes(app: Any, wanted: dict[str, Any]) -> dict[str, Any]:
+    """Of the size and instance count ``wanted``, those the app doesn't have yet; both instance bounds when either
+    changes, as the update operation takes them together."""
+    changed = {key: value for key, value in wanted.items() if getattr(app, key, None) != value}
+    bounds = ("compute_min_instances", "compute_max_instances")
+    if any(key in changed for key in bounds):
+        changed |= {key: wanted[key] for key in bounds if key in wanted}
+    return changed
 
 
 def app_compute(app: Any, sizing: Sizing, sizes: Any) -> dict[str, Any]:
-    """The app's size and instance count for its update: the sizing's, or what the app has when the sizing leaves
-    them to the workspace (an update without them could set them back)."""
+    """The app's size and instance count: the sizing's, or what the app has when the sizing leaves them to the
+    workspace, so an apply without sizing changes neither."""
     size = sizes(sizing.app_size) if sizing.app_size else app.compute_size
     if sizing.app_instances is not None:
         low = high = sizing.app_instances

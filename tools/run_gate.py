@@ -33,6 +33,8 @@ from pathlib import Path
 from typing import Any, Final
 
 REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:  # run as a script (`python tools/run_gate.py`): the `tools` package is importable too
+    sys.path.insert(0, str(REPO))
 RUN = ["uv", "run", "--frozen"]
 
 

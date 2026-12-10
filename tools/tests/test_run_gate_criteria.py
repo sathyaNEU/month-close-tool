@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -52,3 +55,27 @@ def test_every_gates_steps_write_their_junit_reports_where_its_criteria_read_the
     for number, gate in GATES.items():
         stages = {m for _, argv, _ in gate.steps for a in argv for m in re.findall(r"/stage-([0-9a-z]+)/junit-", a)}
         assert stages <= {number}, (number, sorted(stages))
+
+
+def test_its_imports_of_the_tools_package_work_when_it_runs_as_a_script(tmp_path: Path) -> None:
+    """``make gate-N`` runs ``tools/run_gate.py`` as a script, where ``tools`` is a package only if the script puts the
+    repository on the path: the shared run of gates 9c to 13c crashed judging 11b's threat-model criterion so, its
+    reports for 11b and later unwritten."""
+    script = Path(__file__).parents[1] / "run_gate.py"
+    tree = ast.parse(script.read_text(encoding="utf-8"))
+    imported = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+    modules = sorted(name for name in imported if name.startswith("tools."))
+    assert "tools.threat_model" in modules
+    code = (
+        "import importlib, runpy\n"
+        f"runpy.run_path({str(script)!r}, run_name='run_as_a_script')\n"
+        f"for name in {modules!r}:\n"
+        "    importlib.import_module(name)\n"
+        "print('imported')\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}  # only what the script itself puts on the path
+    done = subprocess.run(  # nosec B603 (this interpreter, a fixed program)
+        [sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300, check=False
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.strip().endswith("imported")
