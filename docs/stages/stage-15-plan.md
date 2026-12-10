@@ -30,6 +30,42 @@ The parts follow the parity analysis's matching table ([docs/plan/blackline-pari
 5. **The server stays the judge.** A draft is saved as it is; the configuration API's validation (binding a data source, `match_set_issues` for a match set) answers with each problem's path, and the builder shows it beside its field.
 6. **In the browser suite with axe:** a data source and a match set built on screen by an author, approved and activated by an approver, and run by a match preparer, its run's totals shown.
 
+## 15b decisions
+
+> **Written 2026-12-10,** after 15c. 15b is built in three parts, each with its own gate: **15b-1** reads the results, **15b-2** adds the people's commands, **15b-3** adds reason codes, comments and exceptions.
+
+1. **Results through the read path,** for one match set in one entity, with `matching.read`. The read path queries one table at a time, so `match.items` gains its current version's fields: the entity, currency, amount, dates, references and text a person reads. Every run writes them with the item (a `ddl_apply` migration adds the columns), and the read path reads results as it reads the ledger, on both of its backends.
+   - `GET /api/v1/matching/sets/{id}/items?entity_id=`: the items, filtered by side, status, currency, dates, amounts and text, sorted, a page at a time by cursor, with the count and the total by currency of everything the filter finds.
+   - `GET /api/v1/matching/sets/{id}/groups?entity_id=&status=`: the groups (the suggestions waiting, the live matches, the broken and superseded), each with its rule, type, difference and member count.
+   - `GET /api/v1/matching/groups/{group_id}?match_set_id=`: a group's members as each version was matched, and `GET .../items/{item_id}/history`: an item's versions and its state log.
+   - On the match set's page: its suggestions, its matches and its open items, as lists that page; the workspace (15d) puts both sides side by side later.
+2. **Commands, as the roadmap designed them (D6):** recorded in Postgres with their audit events, and applied to the lake by the match set's single writer, the next run.
+   - **Confirm or reject a suggestion:** a confirmed group stays matched for good (`confirmed`); a rejected one is superseded, and its items are held for a person.
+   - **Match by hand:** items of the match set's sides, open or held, each named with the version the person saw. The group is `manual`, with its difference recorded.
+   - **Unmatch a live group:** automatic, confirmed or manual. Its items reopen, held for a person, so the next run doesn't make the same match again.
+   - **Hold and release:** an open item set aside from automatic matching, with a reason; released, the next run may match it.
+   - Each command names the items as the person saw them (their versions). The run re-checks that each item is still in the state the command expects and its version is unchanged; if not, the command is refused with the reason, and nothing of it is applied.
+3. **A run applies the commands first,** in the order they were made, then runs the waterfall over what is left open and not held, as 15a does.
+   - A command started when no run of its match set and entity is in progress starts one; otherwise it waits for the next.
+   - The job's result names each command's outcome: applied, or refused with its reason. The app records it when it settles the run, and the command's audit event follows.
+   - A held item keeps its hold across runs until a person matches it, or releases it, or its source corrects it (a correction reopens it, as in 15a).
+4. **Separation of duties.**
+   - Commands need `matching.command`: match preparers and controllers of the entity.
+   - A manual match whose difference is not zero, and unmatching a confirmed or manual group, wait for a second person with `matching.approve` (match approvers and controllers), never the one who asked. Only then does a run apply it.
+   - Both limits are the match set's own (`manual_match` in its specification): the largest difference a manual match may have, whether it must be in one currency, and whether every manual match needs a second person.
+5. **Reason codes, comments and exceptions (15b-3).**
+   - A match set's reason codes are configuration: each with its label and the commands it applies to (manual match, unmatch, reject, hold). A command that needs a reason takes one of them.
+   - Comments on items and groups are Postgres rows, audited, and shown beside them.
+   - An exception is an item left open past the match set's threshold (days since it was first seen). Exceptions are kept in Postgres from each run's results, with an owner, a status (open, investigating, resolved) and a resolution. They are listed by owner, and assigned and resolved with an audit event.
+6. **In the browser suite with axe:** a suggestion confirmed and another rejected, a manual match approved by a second person, a group unmatched, each applied by the next run and read back.
+
+## Gate 15b (outline)
+
+- The stand-in: commands applied first, refused when the state or a version changed, holds kept across runs, the waterfall never remaking an unmatched match. Every command's outcome in the result line; a rerun writes nothing.
+- The app: the read path's queries held to the reference evaluator; the commands' API with idempotency, separation of duties, audit events and the authorization matrix; a run started by a command.
+- On the stack: a command applied end to end and read back.
+- Regression: every earlier gate's steps.
+
 ## What 15a starts from
 
 - **The reference matcher** (`close_engine.reference`) normalizes landing rows through a match set's bound data sources and runs its rules as a waterfall: automatic matches, suggestions, flags. `run()` returns each group (rule, match type, status, ambiguity, items) and each item's status. It is pure Python.

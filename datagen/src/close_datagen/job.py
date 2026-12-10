@@ -16,6 +16,7 @@ import json
 import sys
 import time
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Final
 
@@ -24,7 +25,7 @@ from close_contracts.personal import PersonalDataError, Tokenizer
 from close_contracts.resolver import TableResolver, resolver_for
 from close_contracts.table_schemas import REGISTRY, TableSchema
 from close_datagen import __version__
-from close_datagen.controls import accumulate, actual, running
+from close_datagen.controls import Totals, accumulate, actual, running
 from close_datagen.generate import break_counts, generate
 from close_datagen.landing import VAULT
 from close_datagen.profiles import PROFILES
@@ -40,6 +41,7 @@ from close_engine.session import get_session
 EXIT_MIGRATIONS: Final = 3
 EXIT_TOTALS: Final = 4
 EXIT_KEY: Final = 5
+READ_BACK_WORKERS: Final = 4  # landing tables read back side by side
 
 
 def schema(key: str) -> TableSchema:
@@ -48,6 +50,26 @@ def schema(key: str) -> TableSchema:
 
 def digests(spark: object, resolver: TableResolver, keys: list[str]) -> dict[str, str]:
     return {key: dataframe_digest(read_table(spark, resolver, schema(key).table)) for key in keys}  # type: ignore[arg-type]
+
+
+def read_back(spark: object, resolver: TableResolver, landing: list[str]) -> tuple[Totals, dict[str, str]]:
+    """Each landing table's control totals and digest, as Spark reads them back from the lake, a few tables at a time.
+
+    Each read is small, and most of its time is the lake's fixed cost: the table's log, a scan and a shuffle, the same
+    for a small run as for a medium one. Side by side, the reads share that cost out instead of paying it in turn,
+    which keeps the small run through the stack within its three minutes. Only reads run side by side: the run's own
+    records are still written one after another, the run record last.
+    """
+
+    def one(key: str) -> tuple[Totals, str]:
+        return actual(spark, resolver, [key]), digests(spark, resolver, [key])[key]  # type: ignore[arg-type]
+
+    with ThreadPoolExecutor(max_workers=READ_BACK_WORKERS, thread_name_prefix="read-back") as pool:
+        done = dict(zip(landing, pool.map(one, landing), strict=True))
+    totals: Totals = {}
+    for key in landing:
+        totals.update(done[key][0])
+    return totals, {key: done[key][1] for key in landing}
 
 
 def store(spark: object, resolver: TableResolver, key: str, rows: list[dict[str, object]], meta: str) -> None:
@@ -100,8 +122,7 @@ def run(ctx: RunContext, profile_name: str, seed: int, key: bytes) -> dict[str, 
     written = sorted(k for k in built.written if k.startswith(("landing.", "ref.")))
     landing = [k for k in written if k.startswith("landing.")]
     wanted = {k: (v[0], v[1]) for k, v in totals.items()}
-    got = actual(spark, resolver, landing)
-    table_digests = digests(spark, resolver, landing)
+    got, table_digests = read_back(spark, resolver, landing)
     config_hash = content_sha256({"profile": profile_name, "seed": seed, "generator": __version__})
     run_row = {
         "run_id": ctx.run_id,
