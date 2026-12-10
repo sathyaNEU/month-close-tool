@@ -15,8 +15,8 @@ import { Empty, RecordTable } from "../../ui/page";
 import { ConfigStatusTag } from "../admin/ConfigurationsPage";
 import { MATCHING, RunStatus } from "./shared";
 
-/** What waits for people in a match set in the entity: the latest run's suggestions, the open exceptions, and the
- * commands waiting for a second person. */
+/** What waits for people in a match set in the entity: the items the latest run suggested matches for (a pair is
+ * two), the open exceptions, and the commands waiting for a second person. */
 function Waiting({ card, entity }: { card: MatchSetCard; entity: string | undefined }) {
   if (entity === undefined) return null;
   const run = card.last_runs.find((r) => r.entity_id === entity);

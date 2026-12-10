@@ -1800,7 +1800,7 @@ export const en = {
   "matching.builder.sideColumns": "Side {role}",
   "matching.builder.defaultColumns": "The default columns",
   "matching.sets.waiting": "Waiting in {entity}",
-  "matching.sets.waitingSuggestions": "Suggestions: {count}",
+  "matching.sets.waitingSuggestions": "Suggested items: {count}",
   "matching.sets.waitingExceptions": "Open exceptions: {count}",
   "matching.sets.waitingApprovals": "Waiting for a second person: {count}",
   "matching.sets.nothingWaits": "Nothing waits",

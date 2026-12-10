@@ -29,7 +29,8 @@ test("a match preparer reads a match set's rules in words and runs it", async ({
   await expect(page.getByRole("heading", { level: 1, name: "Match sets" })).toBeVisible();
   await expectAccessible(page);
 
-  await page.getByRole("link", { name: SET }).click();
+  // The sample's own link: the stack's other suites leave copies of the template under its name.
+  await page.getByRole("link", { name: SET }).and(page.locator(`[href="/matching/sets/${TEMPLATE}"]`)).click();
   await expect(page.getByRole("heading", { level: 1, name: SET })).toBeVisible();
   await expect(page.getByRole("heading", { level: 3, name: "1. Payout credited on time" })).toBeVisible();
   await expect(page.getByText("Both sides are in the same currency").first()).toBeVisible();
@@ -125,7 +126,7 @@ test("a data source and a match set built on screen, approved and activated by a
   await page.getByRole("textbox", { name: "The specification as JSON" }).fill(JSON.stringify({ ...bank, source_id: source }, null, 2));
   await page.getByRole("button", { name: "Use this JSON in the forms" }).click();
   await expect(page.getByRole("table", { name: "Mapping" }).getByRole("textbox", { name: "amount_minor from" })).not.toHaveValue("");
-  await page.getByRole("textbox", { name: "Description" }).fill(`Browser test ${source}`);
+  await page.getByRole("textbox", { name: "Description", exact: true }).fill(`Browser test ${source}`); // not "description from"
   await expectAccessible(page);
   await page.getByRole("button", { name: "Save as a draft" }).click();
   await expect(page.getByRole("heading", { level: 1, name: `Data sources: ${source}` })).toBeVisible();
@@ -484,7 +485,8 @@ test("the workspace: suggestions worked in bulk, a match by hand across both gri
   await page.goto("/");
   await workIn(page, "US01");
   await navigate(page, "Transaction Matching", "Match sets");
-  await expect(page.getByRole("row").filter({ hasText: id })).toContainText("Suggestions: 3"); // what waits for people
+  // What waits for people: the run's suggested items, two to each of the three pairs.
+  await expect(page.getByRole("row").filter({ hasText: id })).toContainText("Suggested items: 6");
   await expectAccessible(page);
 
   // Two suggestions confirmed together, then the third rejected: each batch is applied by the run it starts.

@@ -1,5 +1,21 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, late night: 16b-2 built)
+
+- **16b-2 built** ([stage-16b2-summary.md](stage-16b2-summary.md), [ADR-0041](../adr/0041-journal-rules.md)): running journal rules, the second of 16b's three parts.
+  - A journal preparer queues a run of a rule for a period, and a settled matching run queues one for the rules that read its match set. The scheduler runs them through the read path.
+  - Each source gets one journal, as the rule's owner, linked to it. It is posted directly where the matrix allows it, and otherwise goes for review. A date in a closed period books in the next open one as a prior-period adjustment.
+  - Each run records what it read, made and skipped, and why; it is audited and in the evidence pack. Migration 0029, three routes, T75 to T77, gate 16b-2.
+- **Gate step 39 in the shared run** failed three matching browser tests, each depending on what the end-to-end suite leaves on the stack before it:
+  - the sample match set's link had four copies under its name, so the test now clicks the sample's own link;
+  - "Description" also matched the mapping's "description from" field, so the test now matches the name exactly;
+  - the library said "Suggestions: 6" for three suggested pairs, because it counts items, two to a pair. It now says "Suggested items", and the test expects 6.
+- **Next:**
+  1. the shared run finishes; commit its reports, fixing anything that fails but step 44;
+  2. gates 15e-2 to 16b-2 on a fresh stack (`make gates GATES="15e2 15e3 16a 16b1 16b2"`);
+  3. 16b-3: the rule builder, runs on screen with Run now, a journal showing its rule, the stack and browser tests, gate 16b.
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, late night: 16b-1 built)
 
 - **16b-1 built** ([stage-16b1-summary.md](stage-16b1-summary.md), [ADR-0041](../adr/0041-journal-rules.md)): journal rules as configuration, the first of 16b's three parts ([stage-16-plan.md](stage-16-plan.md), 16b detailed).
