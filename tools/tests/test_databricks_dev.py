@@ -5,11 +5,9 @@ from __future__ import annotations
 
 import json
 import tomllib
-from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
 import yaml
 
 from tools.build_dist import databricks_pyproject
@@ -19,7 +17,6 @@ from tools.databricks_dev import (
     JOB_RESULT_PREFIX,
     RESULT_PREFIX,
     WAREHOUSE_RESOURCE,
-    delete_entity_ledger,
     engine_jobs,
     identity_checks,
     job_dependencies,
@@ -27,7 +24,6 @@ from tools.databricks_dev import (
     migrate_parameters,
     read_path_resources,
     render_app_yaml,
-    reset_sample_ledger,
     run_parameters,
     serverless_job,
     setup_result,
@@ -239,85 +235,3 @@ def test_verify_checks_the_token_is_forwarded_and_the_identity_endpoint_gives_gr
     for answer, who in (({"groups": []}, "dev@example.com"), (me, "someone@example.com"), ({**me, "groups": []}, "")):
         found = identity_checks(_Workspace(answer, who), _app(scopes))
         assert found["the identity endpoint gives a person's groups as the app reads them"] is False
-
-
-def test_a_new_sample_empties_the_entitys_ledger_in_the_lake_table_by_table() -> None:
-    """Stage 13c's gate: after the sample data is generated again, the check journals it afresh, so the ledger the
-    last sample was journaled into goes: the entity's rows of each table the journaling job writes, and no others.
-    The tables are append-only, so each is opened for the delete, closed again and read back."""
-    asked: list[tuple[str, dict[str, str]]] = []
-
-    def rows(statement: str, params: dict[str, str]) -> list[dict[str, object]]:
-        asked.append((statement, params))
-        if statement.startswith("SHOW TBLPROPERTIES"):
-            return [{"key": "delta.appendOnly", "value": "true"}]
-        return (
-            [{"num_affected_rows": 927 if "subledger" in statement else 67}] if statement.startswith("DELETE") else []
-        )
-
-    assert delete_entity_ledger(rows, "close_dev", "US01") == {
-        "ledger.subledger_lines": 927,
-        "ledger.gl_rollup_lines": 67,
-    }
-    statements = []
-    for table in ("`close_dev`.`ledger`.`subledger_lines`", "`close_dev`.`ledger`.`gl_rollup_lines`"):
-        statements += [
-            (f"ALTER TABLE {table} SET TBLPROPERTIES ('delta.appendOnly' = 'false')", {}),
-            (f"DELETE FROM {table} WHERE entity_id = :e", {"e": "US01"}),
-            (f"ALTER TABLE {table} SET TBLPROPERTIES ('delta.appendOnly' = 'true')", {}),
-            (f"SHOW TBLPROPERTIES {table} ('delta.appendOnly')", {}),
-        ]
-    assert asked == statements
-
-
-def test_a_failed_delete_still_closes_the_table_and_a_table_left_open_stops_the_reset() -> None:
-    asked: list[str] = []
-
-    def failing(statement: str, params: dict[str, str]) -> list[dict[str, object]]:
-        asked.append(statement.split(" ", 1)[0])
-        if statement.startswith("DELETE"):
-            raise RuntimeError("the warehouse went away")
-        return []
-
-    with pytest.raises(RuntimeError, match="went away"):
-        delete_entity_ledger(failing, "close_dev", "US01")
-    assert asked == ["ALTER", "DELETE", "ALTER"]  # opened, the delete failed, closed again
-
-    def left_open(statement: str, params: dict[str, str]) -> list[dict[str, object]]:
-        return [{"key": "delta.appendOnly", "value": "false"}] if statement.startswith("SHOW") else []
-
-    with pytest.raises(SystemExit, match="is no longer append-only"):
-        delete_entity_ledger(left_open, "close_dev", "US01")
-
-
-class _MigrationJob:
-    """The migration job as the reset runs it: its own parameters, then the reset's, and its one result line."""
-
-    def __init__(self, reset: dict[str, str]) -> None:
-        self.reset = reset
-        self.ran: list[list[str]] = []
-
-    def list(self, name: str) -> list[SimpleNamespace]:
-        return [SimpleNamespace(job_id=9, settings=SimpleNamespace(name=name))]
-
-    def get(self, job_id: int) -> SimpleNamespace:
-        task = SimpleNamespace(spark_python_task=SimpleNamespace(parameters=["--endpoint", "e"]))
-        return SimpleNamespace(settings=SimpleNamespace(tasks=[task]))
-
-    def run_now_and_wait(self, job_id: int, python_params: Sequence[str]) -> SimpleNamespace:
-        self.ran.append([*python_params])
-        state = SimpleNamespace(result_state=SimpleNamespace(value="SUCCESS"))
-        return SimpleNamespace(tasks=[SimpleNamespace(run_id=1)], state=state)
-
-    def get_run_output(self, run_id: int) -> SimpleNamespace:
-        line = RESULT_PREFIX + json.dumps({"ok": True, "checks": {}, "journaling_check_reset": self.reset})
-        return SimpleNamespace(logs=line + "\n", error=None, error_trace=None)
-
-
-def test_the_lake_keeps_a_ledger_whose_pin_the_migration_job_wont_forget() -> None:
-    """An app's own pin (or a run in progress) refuses the reset, and then the lake isn't touched: the workspace has
-    no warehouse to ask here, so reaching it would fail otherwise."""
-    jobs = _MigrationJob({"refused": "The ledger's pin isn't the deploy check's: an app's own journaling run ..."})
-    with pytest.raises(SystemExit, match="US01's ledger is kept: The ledger's pin isn't the deploy check's"):
-        reset_sample_ledger(SimpleNamespace(jobs=jobs), "close-dev", "close_dev")
-    assert jobs.ran == [["--endpoint", "e", "--reset-journaling-check", "US01"]]

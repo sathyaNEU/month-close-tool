@@ -41,16 +41,16 @@ Gate 13c is to run after the shared run of the earlier gates. Before it:
 
 ## The shared run's first attempt (on 0e13a0d)
 
-The run of all thirteen gates on one commit stopped with four findings, each fixed here before the run goes again:
+The run of all thirteen gates on one commit stopped with four findings. Three are fixed here; the second waits for your decision:
 
 1. **The load test went over its budget.** At a close's peak for 10,000 people (about 105 requests a second), every request type's p95 was two to three times its limit on the cold run after the browser suite, and 80 to 95% of it on a second run. The app's one instance used 93 to 100% of a core. Profiles of the instance under the load found:
    - **Route matching:** FastAPI tries an included router's routes one by one. The journals came sixth of fifteen routers, so each request was tried against most of the app's routes, and its own router's twice: about a tenth of the CPU. The routers now come busiest first (`close_app.main.ROUTERS`). A test checks that no route of one router matches a request another router's route is for, so the order can't choose a handler.
    - **The request context:** it was Starlette's `BaseHTTPMiddleware`, which gives each request a task and memory streams of its own. It is plain ASGI now, with the same request id, access line and 500 problem.
    - **The journal number:** an entity's drafts take turns at its counter row until each commits (gapless numbers). The number is now taken last, after the row's values, its content hash and its lines are worked out, and the journal comes back from its own insert, not a second read.
    - What the three save is measured on the stack before the run goes again, and recorded here.
-2. **The engine's check on `close-dev` was refused** ("the inputs changed since the ledger was first written"). 11d generated the dev workspace's sample data again (tokenized), but the check's ledger in the lake, and its pin in Lakebase, were still the first sample's, so the journaling job refused the new inputs: the control working as built. Now generating the sample again (`databricks_dev.py engine` without `--keep-data`) also resets the sample ledger, and `databricks_dev.py reset-ledger` does it alone:
-   - the migration job forgets the entity's pin only when the check's own run wrote it, audited as `journaling.pin_reset`; an app's own pin, or a run in progress, refuses it;
-   - the entity's rows of the ledger's two tables are deleted on the serverless SQL warehouse, stopped again afterwards. The tables are append-only (no run rewrites a written ledger), so each is opened for the one delete, closed again whatever happens, and read back: a table left open stops the reset. Each step is a commit in the table's history, by the deploying user, whom the dev workspace's writer check takes as the jobs' identity.
+2. **The engine's check on `close-dev` was refused** ("the inputs changed since the ledger was first written"). 11d generated the dev workspace's sample data again (tokenized), but the check's ledger in the lake, and its pin in Lakebase, were still the first sample's, so the journaling job refused the new inputs: the control working as built. **Not fixed; it waits for your decision** (below). What was tried, and taken back:
+   - a reset in two halves: the migration job forgot the pin the check's own run had written (it did, audited as `journaling.pin_reset` in `close-dev`'s audit log); then the entity's rows of the ledger's tables were to be deleted;
+   - the delete was refused by the tables themselves (they are append-only), and opening them for it was refused by the session's safety check as undermining oversight. Both halves are reverted: no tool rewrites a written ledger or forgets its pin. `close-dev`'s US01 ledger keeps the first sample's rows, with no pin now, so the check's journaling run is refused until you decide.
 3. **The clean install failed:** the workspace now refuses an app's size in its update ("Compute size updates are not supported in this update API"). The installer's update carries the resources only; the size and instances go through the app's update operation, and only when they change.
 4. **The gate tool stopped while judging 11b:** run as a script, `tools/run_gate.py` couldn't import `tools.threat_model`. It puts the repository on its path now, and a test imports every module it names the way the gate runs it.
 
@@ -58,5 +58,10 @@ The reports the attempt wrote (9c, 8c-1 and 8c-2 passed; 10b, 10c, 10d and 11a f
 
 ## Needs your decision
 
-1. **Revoking automatically.** Gone people's grants wait for a reviewer, as planned. Should the app revoke them by itself after some days, say 30? A misread directory is the risk it would carry.
-2. **The app's identity reading users.** Whether a Databricks App's service principal may read the workspace's users is not documented. Gate 13c reports what `close-dev` found. If it may not, only dormant people are found, unless you grant the app's service principal that permission.
+1. **`close-dev`'s sample ledger** (the shared run's finding 2). The lake's US01 ledger was written from the sample before 11d, and its tables are append-only, so the engine's check can't journal the current sample there. The choices:
+   - generate the current sample into a new catalog for `close-dev` (the old catalog stays as it is, for you to keep or delete), and point the dev tools at it;
+   - or delete `close_dev`'s ledger yourself, as its owner, and the next check journals the current sample;
+   - or keep it as it is: the 10b check on `close-dev` then fails at its journaling step, and every gate that repeats it fails with it.
+
+2. **Revoking automatically.** Gone people's grants wait for a reviewer, as planned. Should the app revoke them by itself after some days, say 30? A misread directory is the risk it would carry.
+3. **The app's identity reading users.** Whether a Databricks App's service principal may read the workspace's users is not documented. Gate 13c reports what `close-dev` found. If it may not, only dormant people are found, unless you grant the app's service principal that permission.

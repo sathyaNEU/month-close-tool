@@ -4,7 +4,6 @@
     uv run python tools/databricks_dev.py status [--app close-dev]
     uv run python tools/databricks_dev.py verify [--app close-dev] [--keep-running]   (the 10a gate's workspace check)
     uv run python tools/databricks_dev.py start|stop [--app close-dev]
-    uv run python tools/databricks_dev.py reset-ledger [--app close-dev] [--catalog close_dev]   (as ``engine`` does)
 
 A running app bills by the hour even when idle, so development happens locally and the app runs only for checks:
 ``verify`` starts a stopped app for its check and stops it again, and ``stop`` stops it after a deploy.
@@ -538,8 +537,6 @@ def engine(app_name: str, project: str, catalog: str, *, jobs_only: bool = False
         if outcome["state"] != "SUCCESS":
             raise SystemExit(f"{key} ended {outcome['state']}: {outcome.get('error')}")
         print(f"{key}:", json.dumps(outcome["result"], sort_keys=True)[:600], flush=True)
-    if not keep_data:  # a new sample: the ledger written from the last one, and its pin, go with it
-        print("the sample ledger afresh:", json.dumps(reset_sample_ledger(w, app_name, catalog)), flush=True)
     resources = [r for r in app.resources or [] if r.job is None] + [
         AppResource(
             name=job_resource(key),
@@ -581,64 +578,6 @@ def _redeploy(w: Any, app_name: str, folder: str) -> int:
     code = status(app_name, deployment=deployment)
     print(f"{app_name} is running and bills by the hour while it does: `databricks_dev.py stop` when you are done")
     return code
-
-
-def ledger_tables() -> tuple[Any, ...]:
-    """The lake's tables the journaling job writes an entity's ledger to (``close_engine.jobs.journal_reference``)."""
-    from close_contracts.tables import Tables
-
-    return (Tables.LEDGER_SUBLEDGER_LINES, Tables.LEDGER_GL_ROLLUP_LINES)
-
-
-APPEND_ONLY: Final = "delta.appendOnly"
-
-
-def delete_entity_ledger(rows: Any, catalog: str, entity_id: str) -> dict[str, int]:
-    """Delete ``entity_id``'s rows from the ledger's tables in ``catalog``, with ``rows`` a statement runner (a SQL
-    warehouse's ``Warehouse.rows``). Returns how many rows each table lost.
-
-    The ledger's tables are append-only (the engine's control: no run rewrites a written ledger). Each is opened for
-    this one delete and closed again whatever happens, then read back: a table left open stops the reset. Each step is
-    a commit in the table's history, by whoever runs this."""
-    from close_contracts.resolver import resolver_for
-
-    resolver = resolver_for(f"uc://{catalog}")
-    deleted: dict[str, int] = {}
-    for table in ledger_tables():  # a resolver's identifier is the only text here; the entity is a parameter
-        name = resolver.table(table)
-        rows(f"ALTER TABLE {name} SET TBLPROPERTIES ('{APPEND_ONLY}' = 'false')", {})
-        try:
-            found = rows(f"DELETE FROM {name} WHERE entity_id = :e", {"e": entity_id})  # noqa: S608
-        finally:
-            rows(f"ALTER TABLE {name} SET TBLPROPERTIES ('{APPEND_ONLY}' = 'true')", {})
-        closed = rows(f"SHOW TBLPROPERTIES {name} ('{APPEND_ONLY}')", {})
-        if not closed or str(closed[0].get("value")).lower() != "true":
-            raise SystemExit(f"{name} is no longer append-only: set {APPEND_ONLY} = true on it now")
-        deleted[table.key] = int(found[0]["num_affected_rows"]) if found else 0
-    return deleted
-
-
-def reset_sample_ledger(w: Any, app_name: str, catalog: str) -> dict[str, Any]:
-    """The sample entity's ledger afresh, after the sample data was generated again (Stage 13c's gate: 11d's tokenized
-    sample no longer matched the deploy check's pin, so its journaling job refused it). First the pin, by the migration
-    job, which forgets only a pin the check's own run wrote; then the entity's rows of the ledger in the catalog, on
-    the serverless SQL warehouse, stopped again if it was stopped."""
-    from close_platform.query.warehouse import Warehouse
-
-    found = [j.job_id for j in w.jobs.list(name=f"{app_name}-migrate") if j.settings and j.job_id is not None]
-    if not found:
-        raise SystemExit(f"no {app_name}-migrate job: deploy first")
-    pin = _run_migration(w, int(found[0]), ["--reset-journaling-check", SEED_ENTITY])["journaling_check_reset"]
-    if "refused" in pin:
-        raise SystemExit(f"{SEED_ENTITY}'s ledger is kept: {pin['refused']}")
-    warehouse = _serverless_warehouse(w)
-    was_running = warehouse.state is not None and warehouse.state.value == "RUNNING"
-    try:
-        lake = delete_entity_ledger(Warehouse(w, warehouse.id, concurrency=1, timeout_s=50).rows, catalog, SEED_ENTITY)
-    finally:
-        if not was_running:
-            w.warehouses.stop(warehouse.id)
-    return {"pin": pin, "lake": lake}
 
 
 def verify_engine(app_name: str, catalog: str) -> int:
@@ -1040,14 +979,9 @@ def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(prog="databricks_dev.py")
     parser.add_argument(
         "command",
-        choices=[
-            "deploy", "status", "verify", "start", "stop", "engine", "verify-engine", "redeploy", "read-path",
-            "reset-ledger",
-        ],
-    )  # fmt: skip
-    parser.add_argument(
-        "--catalog", default="close_dev", help="engine, verify-engine, read-path, reset-ledger: the catalog"
+        choices=["deploy", "status", "verify", "start", "stop", "engine", "verify-engine", "redeploy", "read-path"],
     )
+    parser.add_argument("--catalog", default="close_dev", help="engine, verify-engine, read-path: the catalog")
     parser.add_argument("--jobs-only", action="store_true", help="engine: update the engine's code and jobs only")
     parser.add_argument(
         "--keep-data",
@@ -1064,11 +998,6 @@ def main(argv: Sequence[str]) -> int:
         return engine(args.app, args.project, args.catalog, jobs_only=args.jobs_only, keep_data=args.keep_data)
     if args.command == "verify-engine":
         return verify_engine(args.app, args.catalog)
-    if args.command == "reset-ledger":  # the sample ledger afresh, as `engine` does after a new sample
-        from databricks.sdk import WorkspaceClient
-
-        print("the sample ledger afresh:", json.dumps(reset_sample_ledger(WorkspaceClient(), args.app, args.catalog)))
-        return 0
     if args.command == "read-path":
         return read_path(args.app, args.project, args.catalog, keep_running=args.keep_running)
     if args.command == "redeploy":  # the folder already uploaded, deployed again (after an interrupted `engine`)
