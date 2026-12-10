@@ -8,13 +8,16 @@ import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 import yaml
 
 from tools.build_dist import databricks_pyproject
 from tools.databricks_dev import (
     APP_JOBS,
     CURSOR_RESOURCE,
+    HISTORY_SCHEMAS,
     JOB_RESULT_PREFIX,
+    MAX_APP_RESOURCES,
     RESULT_PREFIX,
     WAREHOUSE_RESOURCE,
     engine_jobs,
@@ -29,6 +32,7 @@ from tools.databricks_dev import (
     setup_result,
     table_resource,
     user_authorization,
+    within_the_apps_limit,
 )
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "services" / "app" / "app.databricks.yaml"
@@ -181,11 +185,23 @@ def test_the_app_may_use_its_warehouse_read_its_key_and_select_the_tables_it_ser
     secret = by_name[CURSOR_RESOURCE].secret
     assert (secret.scope, secret.key, secret.permission.value) == ("close-dev", "cursor-secret", "READ")
     tables = [r.uc_securable for r in resources if r.uc_securable is not None]
-    assert sorted(t.securable_full_name for t in tables) == sorted(f"close_dev.{t.key}" for t in READ_TABLES)
+    outside = [t for t in READ_TABLES if t.key.split(".", 1)[0] not in HISTORY_SCHEMAS]
+    assert sorted(t.securable_full_name for t in tables) == sorted(f"close_dev.{t.key}" for t in outside)
     assert {(t.securable_type.value, t.permission.value) for t in tables} == {("TABLE", "SELECT")}  # never MODIFY
     assert "close_dev.ref.fx_rates" in {t.securable_full_name for t in tables}
+    assert "close_dev.match.items" not in {t.securable_full_name for t in tables}  # under SELECT on its schema
     assert table_resource(READ_TABLES[0]).startswith("table-")
     assert len(by_name) == len(resources)  # every resource name is its own
+
+
+def test_an_app_keeps_within_the_apps_api_limit_of_resources() -> None:
+    """Its database, a resource for each job it starts, and its read path's: 20 at most, as the Apps API takes."""
+    count = 1 + len(APP_JOBS) + len(read_path_resources("close-dev", "close_dev", "abc123"))
+    assert count <= MAX_APP_RESOURCES == 20
+    kept = [SimpleNamespace(name=f"r{i}") for i in range(MAX_APP_RESOURCES)]
+    assert within_the_apps_limit(kept) == kept
+    with pytest.raises(SystemExit, match="21 app resources, more than the 20 an app takes"):
+        within_the_apps_limit([*kept, SimpleNamespace(name="one-more")])
 
 
 class _Api:

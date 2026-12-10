@@ -630,18 +630,20 @@ def _update_app(w: Any, names: Names, *, app: Any, ids: dict[str, int], warehous
     """The app's resources (its database, the jobs it starts and the read path's) and its size."""
     from databricks.sdk.service.apps import App, AppResource, AppResourceJob, AppResourceJobJobPermission, ComputeSize
 
-    resources = [
-        *(r for r in app.resources or [] if r.postgres is not None),
-        *(
-            AppResource(
-                name=dev.job_resource(key),
-                description=f"the {key} job",
-                job=AppResourceJob(id=str(ids[key]), permission=AppResourceJobJobPermission.CAN_MANAGE_RUN),
-            )
-            for key in dev.APP_JOBS
-        ),
-        *dev.read_path_resources(names.scope, names.catalog, warehouse_id),
-    ]
+    resources = dev.within_the_apps_limit(
+        [
+            *(r for r in app.resources or [] if r.postgres is not None),
+            *(
+                AppResource(
+                    name=dev.job_resource(key),
+                    description=f"the {key} job",
+                    job=AppResourceJob(id=str(ids[key]), permission=AppResourceJobJobPermission.CAN_MANAGE_RUN),
+                )
+                for key in dev.APP_JOBS
+            ),
+            *dev.read_path_resources(names.scope, names.catalog, warehouse_id),
+        ]
+    )
     w.apps.update(  # no size or instances: this update refuses them (a change of the Apps API, December 2026)
         names.app, App(name=names.app, description=app.description, resources=resources, **dev.user_authorization())
     )

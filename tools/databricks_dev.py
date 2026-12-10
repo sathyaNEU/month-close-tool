@@ -539,14 +539,17 @@ def engine(app_name: str, project: str, catalog: str, *, jobs_only: bool = False
         if outcome["state"] != "SUCCESS":
             raise SystemExit(f"{key} ended {outcome['state']}: {outcome.get('error')}")
         print(f"{key}:", json.dumps(outcome["result"], sort_keys=True)[:600], flush=True)
-    resources = [r for r in app.resources or [] if r.job is None] + [
-        AppResource(
-            name=job_resource(key),
-            description=f"the {key} job",
-            job=AppResourceJob(id=str(ids[key]), permission=AppResourceJobJobPermission.CAN_MANAGE_RUN),
-        )
-        for key in APP_JOBS
-    ]
+    resources = within_the_apps_limit(
+        [r for r in app.resources or [] if r.job is None]
+        + [
+            AppResource(
+                name=job_resource(key),
+                description=f"the {key} job",
+                job=AppResourceJob(id=str(ids[key]), permission=AppResourceJobJobPermission.CAN_MANAGE_RUN),
+            )
+            for key in APP_JOBS
+        ]
+    )
     w.apps.update(
         app_name, App(name=app_name, description=app.description, resources=resources, **user_authorization())
     )
@@ -687,9 +690,15 @@ def table_resource(table: Any) -> str:
     return "table-" + key.replace(".", "-").replace("_", "-")
 
 
+MAX_APP_RESOURCES: Final = 20  # the Apps API refuses an app with more
+
+
 def read_path_resources(app_name: str, catalog: str, warehouse_id: str) -> list[Any]:
     """What the app reads with (Stage 10c): the warehouse (CAN_USE), the cursor key (READ), and SELECT on each table it
-    serves, and nothing else in the catalog."""
+    serves outside the engine's schemas, and nothing else in the catalog. The tables it serves in the engine's schemas
+    it reads under ``grant_history``'s SELECT on those schemas, which the writer check needs anyway: so they take no
+    resource of their own, and the app keeps within the Apps API's 20 (the matching results passed it, Stage 15b-1).
+    """
     from databricks.sdk.service.apps import (
         AppResource,
         AppResourceSecret,
@@ -727,8 +736,17 @@ def read_path_resources(app_name: str, catalog: str, warehouse_id: str) -> list[
                 ),
             )
             for table in READ_TABLES
+            if table.key.split(".", 1)[0] not in HISTORY_SCHEMAS
         ),
     ]
+
+
+def within_the_apps_limit(resources: Sequence[Any]) -> list[Any]:
+    """The app's resources, or a clear refusal before the Apps API gives its own when there are more than it takes."""
+    if len(resources) > MAX_APP_RESOURCES:
+        names = ", ".join(str(r.name) for r in resources)
+        raise SystemExit(f"{len(resources)} app resources, more than the {MAX_APP_RESOURCES} an app takes: {names}")
+    return list(resources)
 
 
 def _serverless_warehouse(w: Any) -> Any:
@@ -826,7 +844,7 @@ def read_path(app_name: str, project: str, catalog: str, *, keep_running: bool =
                     jobs=APP_JOBS, read_path=True, jobs_identity=me.user_name)  # fmt: skip
     _upload(w, staged, folder)
     kept = [r for r in app.resources or [] if r.sql_warehouse is None and r.secret is None and r.uc_securable is None]
-    resources = [*kept, *read_path_resources(app_name, catalog, warehouse.id)]
+    resources = within_the_apps_limit([*kept, *read_path_resources(app_name, catalog, warehouse.id)])
     w.apps.update(
         app_name, App(name=app_name, description=app.description, resources=resources, **user_authorization())
     )
