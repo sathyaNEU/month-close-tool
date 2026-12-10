@@ -1,41 +1,35 @@
-# Stage 14 plan: transaction matching, on the reference matcher
+# Stage 14 plan: Closewise, the design system and the shell
 
-Matching is half of what the platform is for, and so far none of it reaches a person. Stage 3 built the reference matcher and its templates: no false automatic match and full recall on the sample, up to `medium`'s 849,043 items. Stage 2 froze the matching tables, and `ddl_apply` makes them. Match sets and data sources are maker-checker configuration (Stage 5's config APIs). What's missing is everything after the configuration: running a match set, its results, the people's commands on them, the exceptions, and the screens.
+On 2026-12-10 you set the platform's direction: it replaces BlackLine, so it needs every BlackLine feature, through the UI and through an API, and the UI gets a complete redesign under a new brand. You chose the brand, **Closewise**; the libraries, **Mantine** and **AG Grid Community** (approved); and the order: this stage first, then each module rebuilt to parity in the new design, Transaction Matching first ([stage-15-plan.md](stage-15-plan.md)). The parity analysis that orders the modules after it is [docs/plan/blackline-parity.md](../plan/blackline-parity.md).
 
-Stage 5 waited for the Spark rule compiler, which stays unwritten in these sessions (rule 9). 8a's answer for journaling is the pattern here: the reference engine as a job, on sample volumes, until the compiler exists (`journal_ref`, ADR-0019). The Spark job replaces the stand-in later and writes the same tables with the same ids.
+## What this stage starts from
+
+- **The UI** (Stage 9) is React and TypeScript on IBM's Carbon: 43 components, 36 of them built from Carbon's. Its data layer (TanStack Query, the generated OpenAPI types, the ETag, If-Match and Idempotency-Key contract) and its i18n stay; only what draws the screens changes.
+- **Its shape follows how the platform was built,** stage by stage: Journals, Batches, Recurring journals, Approvals, a Close section, Delegations and Administration. Match sets, pass rules, data sources and automated journal definitions are edited as JSON under Administration.
+- **The browser suite** (40 tests in Chromium, the smoke flows in Firefox and WebKit, axe on every page) finds things by role and accessible name, so most of it survives a change of library.
 
 ## Three parts
 
-- **14a, matching runs:** a stand-in job, `match_ref`, runs one match set for one entity; a controller or match preparer starts it, and the app settles it and keeps its totals. Built now.
-- **14b, results and commands:** the groups, the open items and the suggestions, read through the read path; manual matching, unmatching and accepting a suggestion, with separation of duties; exceptions with an owner and a resolution.
-- **14c, the match workbench:** the screens over 14a and 14b, in the browser suite with axe, and a gate.
-
-## What 14a starts from
-
-- **The reference matcher** (`close_engine.reference`) normalizes landing rows through a match set's bound data sources and runs its rules as a waterfall: automatic matches, suggestions, flags. `run()` returns each group (rule, match type, status, ambiguity, items) and each item's status. It is pure Python.
-- **The matching tables** (`close_contracts.table_schemas.MATCH_TABLES`, Appendix B of the roadmap): `match.items` and `match.groups` hold the current state and take merges; `item_versions`, `group_items`, `item_state_log`, `adjustment_requests` and `timing_classifications` are append-only. Ids are content hashes: an item's of its match set, data source and source key; a group's of its run or command, rule and items.
-- **The journaling stand-in** shows the machinery: a configuration snapshot in Postgres that the job reads as `close_ledger_reader` while its run is in progress, a run started through the coordinator under a lease with fencing, a reconcile task that settles it from the job's result line, and refusals that are results, not failures.
-- **The roles** `match_preparer` and `match_approver` exist, with nothing to do beyond reading configuration.
+- **14a, the design system and the shell.** The theme and brand; the shell with navigation by module; the shared building blocks; Home as a dashboard; then Journals, the approvals inbox, batches, imports and recurring journals moved onto them.
+- **14b, the close's screens.** Periods, the close checklist (Task Management), flux (Variance Analysis), account reconciliations, the ledger and tie-outs, runs.
+- **14c, administration, and Carbon removed.** Access, groups, access reviews, delegations, the audit log, personal data, configurations; Carbon and its styles taken out; the gate.
 
 ## 14a decisions
 
-1. **A stand-in job for one match set and one entity.** `match_ref` reads the landing rows of the match set's data sources for the entity, runs the reference matcher, and writes the outcome to the matching tables. It is on the stack's jobs, the emulator's job list and the Databricks bundle, as `journal_ref` is.
-2. **The run's configuration is a snapshot** (ADR-0019's mechanism): the match set's active version, the active versions of the data sources it binds, and the entity. Starting the run writes it; the job reads it through `job_config_snapshots`, only while its run is in progress.
-3. **Started by `matching.run`,** a new action held by `controller` and `match_preparer` in the entity: `POST /api/v1/matching/runs` with the match set and the entity. It runs under the match set's lease, `match:<match set>:<entity>`, with fencing before each commit: one writer per match set and entity at a time, the roadmap's single writer.
-4. **Only what is still open is matched.** An item already matched stays matched; a run matches new items and items still open. So a rerun of the same inputs writes nothing, and the ids (which hash the run for a group) never duplicate an earlier match.
-5. **Write order:** item versions, then items, then groups and their members, then the state log; each an insert-only merge on the deterministic ids within the match set's partition, except the two current-state tables, which merge by id. A crash part way is completed by the retry.
-6. **The app keeps the run's totals** from the job's result line when it settles the run: items read, matched automatically, suggested, left open, by rule; the time it took; the digest of what it decided. They show without reading the lake.
-7. **Refusals are results:** a match set or data source changed since the snapshot, an entity the match set doesn't cover, rows a data source rejects. The run ends `refused` with the reason, and writes nothing.
-8. **Audited and on the evidence:** starting and settling a run are audit events, and the runs join the period's evidence pack beside the journaling runs.
+1. **The brand.** Closewise: a wordmark and a mark drawn in SVG, a palette of one deep brand colour, a support colour and an accent, with the status colours (matched, open, late, exception, approved, rejected) defined once. Light first; a dark scheme from the same tokens. The system font stack until you choose a typeface (below).
+2. **Mantine for the components, AG Grid for the grids.** Mantine's theme carries the tokens. Every grid of records (journals, items, reconciliations, groups, audit events) is AG Grid with one Closewise theme: sorting, filtering, column choice, pinned columns, row selection with live sums where amounts are selected, and CSV export. Grids load on the pages that use them, not with the shell.
+3. **The shell, by module, as a close team works:** a top bar (the mark, a global search, the entity and period in context, notifications, the person's menu) and a left navigation grouped by module: Home, Reconciliations, Matching, Journals, Tasks, Variance Analysis, Reports, and Administration, each showing only what the person's roles allow. Modules not built yet don't show.
+4. **One way to build a page:** a page header with breadcrumbs, title, status and actions; list pages as filters over a grid; detail pages as a header, a summary and tabs; builders (match sets, rules, AJDs, templates) as forms with sections, in place of JSON. Empty, loading and error states are the same everywhere.
+5. **Accessibility stays a gate:** WCAG 2.1 AA, axe on every page, keyboard use of every grid and dialog.
+6. **The same data layer and contract:** no change to the API for the redesign itself; the browser suite moves screen by screen.
 
 ## Gate 14a (outline)
 
-- The job: golden runs of the templates on `tiny`, held to the reference matcher's digests; a rerun writes nothing; a crash between commits is completed by the retry; a refused snapshot writes nothing; fencing refuses a stale token.
-- The app: starting, settling and reading runs; the action in the authorization matrix and the route inventory; idempotency; audit events.
-- On the stack: a match set run end to end, through the coordinator and the jobs emulator, its totals read back.
+- Static checks, unit and component tests, the bundle budget (raised for AG Grid, which loads only with grid pages).
+- The browser suite on the moved screens, with axe, in Chromium; its smoke flows in Firefox and WebKit.
 - Regression: every earlier gate's steps.
 
 ## Needs your decision
 
-1. **The stand-in.** As for journaling in 8a, matching runs the reference matcher as a job on sample volumes until the Spark rule compiler exists. Its results are the reference matcher's, which Stage 3 scored; its speed is a pure-Python job's. Is that acceptable for matching too?
-2. **D19,** the book of record for matched items' write-offs and adjustments, keeps its default (the ERP) unless you say otherwise; 14b's write-off requests go to `match.adjustment_requests` for the journaling side to book.
+1. **A typeface.** The system font stack works everywhere. A web font (Inter, from its own package, open-source) would make the brand more distinct; it is a new package, so it waits for your approval.
+2. **Icons.** The redesign keeps Carbon's icon set (approved, Apache 2.0) for now. Tabler Icons (MIT) would suit Mantine's look better; a new package, so it waits for your approval.

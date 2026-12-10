@@ -16,6 +16,7 @@ These apply to every session, local or in the cloud.
 3. **No new third-party package without the owner's approval.** List a package you want under "Needs your decision" in the stage summary, and build what doesn't need it until it is approved.
    - Approved so far: `openpyxl` (and `et-xmlfile` with it), and `psycopg[binary]` in the engine.
    - Approved on 2026-12-09: the UI's packages listed in [docs/stages/stage-9-plan.md](docs/stages/stage-9-plan.md), with what they bring, and Node.js LTS to build and test them.
+   - Approved on 2026-12-10, for the redesigned UI (Closewise, [docs/stages/stage-14-plan.md](docs/stages/stage-14-plan.md)): Mantine and AG Grid Community, with what they bring.
    - Not approved: `defusedxml`.
 4. **Commit and push at good checkpoints.** On 2026-12-07 the owner delegated this: "you own the project end to end, whenever is a good time to commit you can".
    - Commit and push to the session's branch, without asking, whenever the work is at a good point: a part built with its tests passing, before a long run, or before handing back.
