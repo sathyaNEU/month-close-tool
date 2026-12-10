@@ -63,6 +63,7 @@ export function recOf(fields: Partial<ReconciliationDetail> = {}): Reconciliatio
     checklist_gaps: [],
     statements: {},
     statement_sha256: {},
+    group_accounts: [],
     history: [],
     ...fields,
   };

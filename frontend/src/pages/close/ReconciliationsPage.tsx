@@ -23,7 +23,7 @@ import { formatDateTime, formatPeriod } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import { DataGrid, type GridColumn } from "../../ui/DataGrid";
 import { Empty, Notice, type Crumb } from "../../ui/page";
-import { RISK_COLOR, RISKS, STATUS_COLOR, STATUSES, differenceState, waitingOn } from "./recs";
+import { RISKS, RISK_COLOR, STATUSES, STATUS_COLOR, accountsOf, differenceState, waitingOn } from "./recs";
 
 const PAGE = 50;
 const CRUMBS: Crumb[] = [{ label: t("nav.module.reconciliations") }];
@@ -354,8 +354,9 @@ function Rows({ entity, period, rows, exponent }: {
       pinned: "left",
       cellRenderer: ({ data }: { data?: ReconciliationRow }) =>
         data && (
-          <Text span ff="monospace" fw={600} size="sm">
+          <Text span ff="monospace" fw={600} size="sm" title={accountsOf(data).join(", ")}>
             {data.account}
+            {data.group_accounts.length > 0 && ` +${String(data.group_accounts.length)}`}
           </Text>
         ),
     },

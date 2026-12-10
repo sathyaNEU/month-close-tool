@@ -62,6 +62,7 @@ STALE_AFTER_DAYS: Final = 30  # the matched rule's default: an older open item i
 MAX_TERM_MONTHS: Final = 360  # Stage 17b: a prepaid line's term
 MAX_SCHEDULE_LINES: Final = 1000  # a reconciliation's live schedule lines
 MAX_QUESTIONS: Final = 20  # Stage 17c-2: a profile's checklist
+MAX_GROUP: Final = 49  # Stage 17d-1: the accounts a profile reconciles with its own
 Answer = Literal["yes", "no", "na"]
 SignOff = Literal["prepare", "review", "approve"]
 SIGN_OFFS: Final[tuple[SignOff, ...]] = ("prepare", "review", "approve")
@@ -119,6 +120,7 @@ class ReconProfile(_Strict):
     stale_after_days: int | None = Field(default=None, ge=1, le=3650)  # with matched only; None means 30
     instructions: str = Field(default="", max_length=4000)
     checklist: tuple[ChecklistQuestion, ...] = Field(default=(), max_length=MAX_QUESTIONS)  # Stage 17c-2
+    group: tuple[str, ...] = Field(default=(), max_length=MAX_GROUP)  # Stage 17d-1: more accounts reconciled as one
 
     @model_validator(mode="after")
     def _shape(self) -> Self:
@@ -141,6 +143,10 @@ class ReconProfile(_Strict):
             raise ValueError("only a reconciliation supported by a match set is certified by its matching")
         if self.stale_after_days is not None and self.auto_certify != "matched":
             raise ValueError("stale_after_days is the matched rule's, and only with it")
+        if any(not re.fullmatch(ACCOUNT_CODE, a) for a in self.group):
+            raise ValueError(f"a group names account codes: {list(self.group)}")
+        if len(set(self.group)) != len(self.group) or self.account in self.group:
+            raise ValueError("a group's accounts are distinct, and not the profile's own account")
         questions = [q.question_id for q in self.checklist]
         if len(set(questions)) != len(questions):
             raise ValueError("a checklist's question ids must be unique")
@@ -151,6 +157,10 @@ class ReconProfile(_Strict):
             if not re.fullmatch(CURRENCY, currency) or not 0 <= amount <= MAX_MINOR:
                 raise ValueError(f"a tolerance is a currency code and an amount from 0: {currency} {amount}")
         return self
+
+    def accounts(self) -> tuple[str, ...]:
+        """Every account the profile reconciles as one: its own, then its group's (Stage 17d-1)."""
+        return (self.account, *self.group)
 
     def applies_to(self, entity_id: str) -> bool:
         return not self.entities or entity_id in self.entities
@@ -180,7 +190,8 @@ class ReconProfiles(_Strict):
             raise ValueError("profile ids must be unique")
         by_account: dict[str, list[ReconProfile]] = {}
         for p in self.profiles:
-            by_account.setdefault(p.account, []).append(p)
+            for account in p.accounts():  # Stage 17d-1: a group's accounts too
+                by_account.setdefault(account, []).append(p)
         for account, profiles in by_account.items():
             for i, a in enumerate(profiles):
                 for b in profiles[i + 1 :]:

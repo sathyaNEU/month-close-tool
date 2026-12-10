@@ -48,7 +48,7 @@ import { ChecklistPanel, StatementDialog } from "./ReconciliationChecklist";
 import { DoneForm, PlanForm, PlanSummary } from "./ReconciliationPlans";
 import { AddLine, BankPanel, SchedulePanel } from "./ReconciliationSchedule";
 import { finishable, plannable, planOf } from "./plans";
-import { AGE_BUCKETS, ITEM_KINDS, RISK_COLOR, STATUS_COLOR, differenceState } from "./recs";
+import { AGE_BUCKETS, ITEM_KINDS, RISK_COLOR, STATUS_COLOR, accountsOf, differenceState } from "./recs";
 
 type Asking = "send-back" | "reopen" | null;
 
@@ -92,7 +92,7 @@ export function ReconciliationPage() {
     { verb: "review", action: "review" },
     { verb: "approve", action: "approve" },
   ];
-  const title = `${r.account} ${r.name}`;
+  const title = `${r.account} ${r.name}${r.group_accounts.length > 0 ? ` ${t("recs.groupOf", { count: r.group_accounts.length })}` : ""}`;
   return (
     <>
       <PageHeader
@@ -444,6 +444,9 @@ function Profile({ rec, exponent }: { rec: ReconciliationDetail; exponent: numbe
     { label: t("recs.reviewer"), value: <PersonName id={rec.reviewer} /> },
   ];
   if (rec.approver !== null) facts.push({ label: t("recs.approver"), value: <PersonName id={rec.approver} /> });
+  if (rec.group_accounts.length > 0) {
+    facts.push({ label: t("recs.accounts"), value: accountsOf(rec).join(", ") }); // Stage 17d-1: an account group
+  }
   facts.push(
     { label: t("recs.templateLabel"), value: t(`recs.template.${rec.template}`) },
     { label: t("recs.supportingSource"), value: t(`recs.source.${rec.supporting_source}`) },

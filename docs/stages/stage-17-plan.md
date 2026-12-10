@@ -147,6 +147,22 @@ What's missing is mostly around that core:
 3. **Quantity reconciliations:** a profile measures units (pairs in stock, say) instead of money. Both sides are entered or read from a registered table, and its tolerance is in units.
 4. **The profiles builder,** in the new design: the profile set's profiles in a grid, each edited in a form beside the JSON, under maker-checker as now.
 
+*Ordered 2026-12-10, before building it, as four parts with a gate each. Each later part is detailed before it is built:*
+
+- **17d-1, account groups** (detailed here).
+- **17d-2, the profiles builder:** the profile set's profiles in a grid, each edited in a form beside the JSON, every field 17a to 17d-1 added included, under maker-checker as now.
+- **17d-3, daily reconciliations:** for bank and match-set profiles, one reconciliation day per business day of the entity's calendar, each with that day's balances, certified by the matched rule or explained by the preparer. The month's reconciliation waits for its days. This needs a day-end GL balance from the read path.
+- **17d-4, quantity reconciliations:** a profile that measures units, its book side read from a registered table and its supporting side entered, its tolerance in units.
+
+**17d-1, account groups.**
+
+- **The contract:** a profile's `group`, up to 49 more accounts reconciled with its account as one, distinct and not the profile's own account. No account is reconciled twice in an entity, the group's included.
+- **Migration 0038:** a reconciliation's `group`, copied when it is generated (those generated before have none).
+- **The GL balance** is the sum of the account's and the group's balances, closing, activity and lines, each read as now.
+- **Checks:** every account of a group is in the chart, as the account is.
+- **On screen:** a grouped reconciliation names its accounts on its page, and the period's list shows the count.
+- **Tests:** the contract (limits, an account in two profiles' groups refused); the app (a group's GL balance summed, prepared within the allowance; an account the chart lacks refused); Vitest; gate 17d1.
+
 ## Gates (outline)
 
 Each part has its own gate, `make gate-17a` and so on, with every earlier gate's steps as regression:

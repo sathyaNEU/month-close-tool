@@ -7254,6 +7254,8 @@ export interface components {
             gl_minor: bigint | null;
             /** Gl Read At */
             gl_read_at: string | null;
+            /** Group Accounts */
+            group_accounts: string[];
             /** Instructions */
             instructions: string;
             /** Item Count */
@@ -8401,6 +8403,8 @@ export interface components {
             gl_minor: bigint | null;
             /** Gl Read At */
             gl_read_at: string | null;
+            /** Group Accounts */
+            group_accounts: string[];
             /** Instructions */
             instructions: string;
             /** Item Count */
@@ -9592,6 +9596,8 @@ export interface components {
             gl_minor: bigint | null;
             /** Gl Read At */
             gl_read_at: string | null;
+            /** Group Accounts */
+            group_accounts: string[];
             /** Instructions */
             instructions: string;
             /** Item Count */
@@ -9974,6 +9980,8 @@ export interface components {
             gl_minor: bigint | null;
             /** Gl Read At */
             gl_read_at: string | null;
+            /** Group Accounts */
+            group_accounts: string[];
             /** Instructions */
             instructions: string;
             /** Item Count */
@@ -10124,6 +10132,8 @@ export interface components {
             gl_minor: bigint | null;
             /** Gl Read At */
             gl_read_at: string | null;
+            /** Group Accounts */
+            group_accounts: string[];
             /** History */
             history: components["schemas"]["ReconEvent"][];
             /** Instructions */
@@ -10274,6 +10284,8 @@ export interface components {
             gl_minor: bigint | null;
             /** Gl Read At */
             gl_read_at: string | null;
+            /** Group Accounts */
+            group_accounts: string[];
             /** Instructions */
             instructions: string;
             /** Item Count */

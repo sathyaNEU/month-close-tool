@@ -35,6 +35,8 @@ close tasks (:mod:`close_app.close.checklists`).
 - **Schedules** (Stage 17b): a prepaid or accrual reconciliation's supporting balance is its schedule's, computed again
   whenever its preparer adds, removes or settles a line, and on each refresh; it can't be typed in. Generating carries
   the previous certified reconciliation's live lines: prepaid lines not fully amortized, and accruals still open.
+- **Account groups** (Stage 17d-1): a profile may reconcile more accounts with its own as one; the reconciliation's
+  GL balance is the sum of theirs.
 - **Checklists and statements** (Stage 17c-2): a reconciliation copies its profile's checklist and its profile set's
   statements when it is generated. Its preparer answers the checklist while it is open; preparing is refused until
   every question is answered and every no says why, and the preparation's history keeps the answers. Each sign-off
@@ -92,6 +94,7 @@ FIELDS: Final = (
     "supporting_note", "supporting_run_id", "prepared_by", "prepared_at", "reviewed_by", "reviewed_at", "approved_by",
     "approved_at", "certified_at", "auto_evidence", "generated_by", "generated_at", "row_version", "matching_support",
     "matching_read", "tolerance_bps", "stale_after_days", "template", "checklist", "checklist_answers", "statements",
+    "group_accounts",
 )  # fmt: skip
 ITEM_FIELDS: Final = (
     "item_id", "kind", "description", "reference", "amount_minor", "arose_on", "expected_clear_on", "journal_id",
@@ -121,9 +124,10 @@ _GENERATED: Final = text(
 _INSERT: Final = text(
     "INSERT INTO reconciliations (entity_id, period, profile_id, profiles_id, profiles_version, name, account, risk, "
     "frequency, preparer, reviewer, approver, supporting_source, currency, tolerance_minor, auto_rule, instructions, "
-    "status, generated_by, matching_support, tolerance_bps, stale_after_days, template, checklist, statements) VALUES "
-    "(:e, :p, :r, :pid, :pv, :name, :account, :risk, :freq, :prep, :rev, :appr, :src, :cur, :tol, :auto, :ins, 'open', "
-    ":by, CAST(:ms AS jsonb), :bps, :stale, :tpl, CAST(:checklist AS jsonb), CAST(:statements AS jsonb)) "
+    "status, generated_by, matching_support, tolerance_bps, stale_after_days, template, checklist, statements, "
+    "group_accounts) VALUES (:e, :p, :r, :pid, :pv, :name, :account, :risk, :freq, :prep, :rev, :appr, :src, :cur, "
+    ":tol, :auto, :ins, 'open', :by, CAST(:ms AS jsonb), :bps, :stale, :tpl, CAST(:checklist AS jsonb), "
+    "CAST(:statements AS jsonb), :group) "
     "ON CONFLICT (entity_id, period, profile_id) DO NOTHING RETURNING profile_id"
 )
 _PREVIOUS: Final = text(  # the latest earlier certified reconciliation of the profile
@@ -658,6 +662,7 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
                 "tpl": profile.template,  # Stage 17b
                 "checklist": json.dumps([q.model_dump() for q in profile.checklist]),  # Stage 17c-2
                 "statements": json.dumps(profiles.statements.named()),
+                "group": list(profile.group),  # Stage 17d-1
                 "auto": profile.auto_certify,
                 "ins": profile.instructions,
                 "by": p.user_id,
@@ -740,6 +745,11 @@ class GlRead:
     def balance(self, account: str) -> tuple[int, int, int]:
         return self.accounts.get(account, (0, 0, 0))
 
+    def balance_of(self, accounts: list[str]) -> tuple[int, int, int]:
+        """The sum of several accounts' balances, a group's (Stage 17d-1): closing, activity and lines."""
+        found = [self.balance(a) for a in accounts]
+        return sum(f[0] for f in found), sum(f[1] for f in found), sum(f[2] for f in found)
+
 
 def read_gl(ctx: AppContext, p: Principal, entity_id: str, period: str, profile_id: str | None = None) -> GlRead:
     """The period's GL balances, and the match sets its reconciliations (or ``profile_id``'s) are supported by, each
@@ -821,7 +831,7 @@ def _record(
 ) -> tuple[RowMapping, str]:
     if row["gl_read_at"] is not None and read.started <= row["gl_read_at"]:
         return row, "kept"  # a read that started later is recorded already
-    gl, activity, lines = read.balance(row["account"])
+    gl, activity, lines = read.balance_of([row["account"], *(row["group_accounts"] or [])])
     tx.execute(_READ, _key(row) | {"gl": gl, "act": activity, "lines": lines, "at": read.started})
     detail: dict[str, Any] = {
         "gl_minor": gl,

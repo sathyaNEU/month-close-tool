@@ -23,6 +23,7 @@
             "US01"
           ],
           "frequency": "monthly",
+          "group": [],
           "instructions": "Tie the GL to the bank statement's closing balance; list outstanding items.",
           "matching": null,
           "name": "Operating cash to the bank statement",
@@ -45,6 +46,7 @@
             "US01"
           ],
           "frequency": "monthly",
+          "group": [],
           "instructions": "Captures not yet settled by the providers; settled but unmatched items are timing items.",
           "matching": null,
           "name": "PSP clearing to the providers' open balances",
@@ -67,6 +69,7 @@
             "US01"
           ],
           "frequency": "monthly",
+          "group": [],
           "instructions": "Issued, less redeemed, expired and breakage, equals the liability (template 8).",
           "matching": null,
           "name": "Stored value liability roll-forward",
@@ -91,6 +94,7 @@
             "US01"
           ],
           "frequency": "monthly",
+          "group": [],
           "instructions": "The payables the subledger holds open at the period's end (template 12).",
           "matching": null,
           "name": "Seller payables to the payout subledger",
@@ -115,6 +119,7 @@
             "US01"
           ],
           "frequency": "monthly",
+          "group": [],
           "instructions": "List each month's labels shipped and not yet invoiced; settle an accrual when its invoice arrives.",
           "matching": null,
           "name": "Carrier accrual to the labels not yet invoiced",
@@ -139,6 +144,7 @@
             "US01"
           ],
           "frequency": "monthly",
+          "group": [],
           "instructions": "",
           "matching": null,
           "name": "Suspense cleared",
@@ -161,6 +167,7 @@
             "US01"
           ],
           "frequency": "quarterly",
+          "group": [],
           "instructions": "",
           "matching": null,
           "name": "Chargeback reserve",

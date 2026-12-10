@@ -162,6 +162,9 @@ def _recon_issues(
             issues.append(
                 Issue("unknown_account", f"{where}/account", f"account {profile.account} is not in the chart")
             )
+        for i, account in enumerate(profile.group):  # Stage 17d-1: a group's accounts too
+            if chart is not None and chart.account(account) is None:
+                issues.append(Issue("unknown_account", f"{where}/group/{i}", f"account {account} is not in the chart"))
         if profile.matching is not None:
             match_set_id, at = profile.matching.match_set_id, f"{where}/matching/match_set_id"
             outside = sorted(

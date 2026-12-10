@@ -329,3 +329,27 @@ def test_a_statement_is_known_by_its_sha256() -> None:
     assert statement_sha256("I prepared it.") == hashlib.sha256(b"I prepared it.").hexdigest()
     assert statement_sha256("Été") == hashlib.sha256("Été".encode()).hexdigest()
     assert statement_sha256("I prepared it.") != statement_sha256("I prepared it")
+
+
+def test_a_group_reconciles_more_accounts_as_one() -> None:
+    """Stage 17d-1: up to 49 more accounts, distinct and not the profile's own; no account twice in an entity."""
+    grouped = profile(group=["1130", "1140"])
+    assert grouped.accounts() == ("1120", "1130", "1140")
+    assert profile().accounts() == ("1120",)
+    assert len(profile(group=[f"9{i:03d}" for i in range(49)]).group) == 49
+    for group, message in (
+        (["1130", "1130"], "distinct"),
+        (["1120"], "not the profile's own"),
+        (["bad code"], "account codes"),
+        ([f"9{i:03d}" for i in range(50)], "at most 49"),
+    ):
+        with pytest.raises(ValidationError, match=message):
+            profile(group=group)
+    other = profile(profile_id="other", account="2010", group=["1130"])
+    with pytest.raises(ValidationError, match="account 1130 is reconciled twice"):
+        ReconProfiles(profiles_id="groups", name="G", profiles=(grouped, other))
+    elsewhere = profile(profile_id="other", account="2010", group=["1130"], entities=["EU01"])
+    both = ReconProfiles(
+        profiles_id="groups", name="G", profiles=(profile(group=["1130"], entities=["US01"]), elsewhere)
+    )
+    assert len(both.profiles) == 2  # one entity each

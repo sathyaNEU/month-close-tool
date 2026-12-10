@@ -6321,6 +6321,52 @@ def _gate_17c2() -> Gate:
 GATES["17c2"] = _gate_17c2()
 
 
+def _adr_17d1(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0047-reconciliation-groups-daily-quantities-builder.md"
+    content = adr.read_text(encoding="utf-8") if adr.exists() else ""
+    status = next((line for line in content.splitlines() if line.startswith("Status: proposed with Stage ")), "")
+    recorded = "17d" in status and "### Account groups (17d-1)" in content
+    return recorded, f"ADR-0047 {'records' if recorded else 'does not record'} 17d-1's decisions"
+
+
+_17D1_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A profile's group is up to 49 more accounts, distinct and not its own; no account is reconciled twice in an "
+        "entity, a group's included",
+        lambda _: _tests("unit", "test_reconciliation::test_a_group_reconciles_more_accounts_as_one"),
+    ),
+    (
+        "A group's GL balance is the sum of its accounts', closing and lines, and it prepares within its allowance "
+        "as any other; every account of a group is in the chart; migration 0038 goes down and up again",
+        lambda _: _combine(
+            _tests("app", "test_reconciliation_groups::", at_least=2),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "A reconciliation's accounts, its own and then its group's, on screen",
+        lambda r: _combine(_vitest(r, at_least=175), _vitest_file(r, "src/pages/close/recs.test.ts")),
+    ),
+    ("ADR-0047 records 17d-1's decisions", _adr_17d1),
+]
+
+
+def _gate_17d1() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (17c-2): {name}", check)
+        for name, check in GATES["17c2"].criteria
+    ]
+    return Gate(
+        number="17d1",
+        title="Stage 17d-1: account groups",
+        steps=_12a_steps("17d1"),
+        criteria=[*_17D1_CRITERIA, *regression],
+    )
+
+
+GATES["17d1"] = _gate_17d1()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

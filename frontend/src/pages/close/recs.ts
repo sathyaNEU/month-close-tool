@@ -33,6 +33,11 @@ export function differenceState(
   return rec.within_tolerance ? "within" : "outside";
 }
 
+/** Every account a reconciliation reconciles as one: its own, then its group's (Stage 17d-1). */
+export function accountsOf(rec: Pick<Reconciliation, "account" | "group_accounts">): string[] {
+  return [rec.account, ...rec.group_accounts];
+}
+
 /** The item kinds an entry form offers, with whether each needs the day it is expected to clear. */
 export const ITEM_KINDS: { kind: ReconItem["kind"]; needsClearDate: boolean }[] = [
   { kind: "timing", needsClearDate: true },

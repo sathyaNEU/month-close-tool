@@ -354,6 +354,8 @@ export const en = {
   "recs.plans.col.state": "State",
   "recs.plans.col.action": "What will be done",
   "recs.templateLabel": "Template",
+  "recs.accounts": "Accounts",
+  "recs.groupOf": "(and {count} more accounts)",
   "recs.template.standard": "Standard",
   "recs.template.bank": "Bank",
   "recs.template.prepaid": "Prepaid, amortizing",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { differenceState, ITEM_KINDS, waitingOn } from "./recs";
+import { ITEM_KINDS, accountsOf, differenceState, waitingOn } from "./recs";
 
 describe("a reconciliation's state", () => {
   const people = { preparer: "1001", reviewer: "1004", approver: "1005" };
@@ -21,5 +21,12 @@ describe("a reconciliation's state", () => {
 
   it("asks a timing item, and only a timing item, for the day it clears", () => {
     expect(ITEM_KINDS.filter((k) => k.needsClearDate).map((k) => k.kind)).toEqual(["timing"]);
+  });
+});
+
+describe("an account group (Stage 17d-1)", () => {
+  it("lists its own account, then its group's", () => {
+    expect(accountsOf({ account: "1110", group_accounts: ["1120", "1130"] })).toEqual(["1110", "1120", "1130"]);
+    expect(accountsOf({ account: "1010", group_accounts: [] })).toEqual(["1010"]);
   });
 });

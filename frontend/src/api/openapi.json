@@ -5287,6 +5287,13 @@
             ],
             "title": "Gl Read At"
           },
+          "group_accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Group Accounts",
+            "type": "array"
+          },
           "instructions": {
             "title": "Instructions",
             "type": "string"
@@ -5582,6 +5589,7 @@
           "checklist_gaps",
           "statements",
           "statement_sha256",
+          "group_accounts",
           "item_id"
         ],
         "title": "ItemAdded",
@@ -9051,6 +9059,13 @@
             ],
             "title": "Gl Read At"
           },
+          "group_accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Group Accounts",
+            "type": "array"
+          },
           "instructions": {
             "title": "Instructions",
             "type": "string"
@@ -9346,6 +9361,7 @@
           "checklist_gaps",
           "statements",
           "statement_sha256",
+          "group_accounts",
           "line_id"
         ],
         "title": "LineAdded",
@@ -12823,6 +12839,13 @@
             ],
             "title": "Gl Read At"
           },
+          "group_accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Group Accounts",
+            "type": "array"
+          },
           "instructions": {
             "title": "Instructions",
             "type": "string"
@@ -13118,6 +13141,7 @@
           "checklist_gaps",
           "statements",
           "statement_sha256",
+          "group_accounts",
           "plan_id"
         ],
         "title": "PlanSet",
@@ -14851,6 +14875,13 @@
             ],
             "title": "Gl Read At"
           },
+          "group_accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Group Accounts",
+            "type": "array"
+          },
           "instructions": {
             "title": "Instructions",
             "type": "string"
@@ -15141,7 +15172,8 @@
           "checklist_answers",
           "checklist_gaps",
           "statements",
-          "statement_sha256"
+          "statement_sha256",
+          "group_accounts"
         ],
         "title": "Reconciliation",
         "type": "object"
@@ -15382,6 +15414,13 @@
               }
             ],
             "title": "Gl Read At"
+          },
+          "group_accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Group Accounts",
+            "type": "array"
           },
           "history": {
             "items": {
@@ -15719,6 +15758,7 @@
           "checklist_gaps",
           "statements",
           "statement_sha256",
+          "group_accounts",
           "previous",
           "period_end",
           "items",
@@ -15966,6 +16006,13 @@
               }
             ],
             "title": "Gl Read At"
+          },
+          "group_accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Group Accounts",
+            "type": "array"
           },
           "instructions": {
             "title": "Instructions",
@@ -16277,6 +16324,7 @@
           "checklist_gaps",
           "statements",
           "statement_sha256",
+          "group_accounts",
           "oldest_item_days",
           "open_plans",
           "overdue_plans"

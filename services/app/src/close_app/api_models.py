@@ -678,6 +678,7 @@ class Reconciliation(_Described):
     checklist_gaps: list[str]  # the questions not answered yet, or answered no without a comment
     statements: dict[str, str]  # what each sign-off affirms: prepare, review, approve
     statement_sha256: dict[str, str]  # each statement's SHA-256, which its sign-off sends as affirmed
+    group_accounts: list[str]  # Stage 17d-1: more accounts reconciled with its own as one
 
 
 class ReconMatchingItem(_Described):

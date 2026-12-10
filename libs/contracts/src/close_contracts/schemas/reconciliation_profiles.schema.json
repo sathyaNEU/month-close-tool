@@ -120,6 +120,15 @@
           "title": "Frequency",
           "type": "string"
         },
+        "group": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 49,
+          "title": "Group",
+          "type": "array"
+        },
         "instructions": {
           "default": "",
           "maxLength": 4000,
