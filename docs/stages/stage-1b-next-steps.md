@@ -1,5 +1,30 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, later: the new direction, Closewise; the parity analysis; 14a built)
+
+- **Your new direction** (2026-12-10): the platform replaces BlackLine, so it needs every BlackLine feature, on screen and through an API, and the UI gets a complete redesign under a new brand. You chose **Closewise**, **Mantine and AG Grid Community** (approved, CLAUDE.md rule 3), and the order: the design system and shell first (Stage 14), then each module to parity (Stage 15 on).
+- **The parity analysis** ([docs/plan/blackline-parity.md](../plan/blackline-parity.md)), from BlackLine's public API specifications and product pages; the research notes stay private in `research_notes/`.
+  - It answers where match sets, pass rules, data sources and automated journal definitions are: in the model and the configuration API, edited as JSON, not yet run or built on screen.
+  - Stages 15 to 22 close the gaps, one module each. The roadmap's stage table names them.
+  - The Stage 15 plan has five parts: runs, results and commands, the builders, the workspace, data in and results out.
+- **14a built** ([stage-14a-summary.md](stage-14a-summary.md), [ADR-0030](../adr/0030-closewise-design-system.md)):
+  - the brand and theme, with contrast held to WCAG AA by the theme and a unit test;
+  - the shell, with navigation by module;
+  - Home as a dashboard;
+  - every Journal Entry screen on Mantine and AG Grid.
+
+  Checked on the design server against a mock API (axe on every moved page, light and dark); gate 14a is defined and runs on a fresh stack after the shared run.
+- **Next:**
+  1. the shared run (9c to 13c) finishes; commit its reports;
+  2. gate 14a on a fresh stack, which also runs the browser suite on the redesigned screens;
+  3. 14b, the close's screens; then 14c, administration, and Carbon removed;
+  4. Stage 15, Transaction Matching.
+- **Waiting for you:**
+  - the parity analysis's four questions: getting data into matching (file uploads and rows pushed through the API), the first ERP connector, AI assistance, and the rest of BlackLine's suite;
+  - 14a's typeface and icon set;
+  - how `close-dev` gets the current sample (below);
+  - and the earlier items.
+
 ## Progress checkpoint (2026-12-10, the shared run's first attempt fixed; a feature walkthrough; the run goes again)
 
 - **The shared run of all thirteen gates** (`make gates GATES="9c 8c1 8c2 10b 10c 10d 11a 11b 11c 11d 12a 13a 13c"`) ran on 0e13a0d. 9c, 8c-1 and 8c-2 passed; it stopped on four findings ([stage-13c-summary.md](stage-13c-summary.md), "The shared run's first attempt"):

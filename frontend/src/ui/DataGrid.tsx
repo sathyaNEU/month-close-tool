@@ -3,11 +3,16 @@
 
 import { useComputedColorScheme } from "@mantine/core";
 import {
-  AllCommunityModule,
+  CellStyleModule,
+  ClientSideRowModelModule,
   colorSchemeDark,
   colorSchemeLight,
+  DateFilterModule,
   ModuleRegistry,
+  NumberFilterModule,
+  TextFilterModule,
   themeQuartz,
+  ValidationModule,
   type ColDef,
   type GetRowIdParams,
   type RowClickedEvent,
@@ -15,7 +20,17 @@ import {
 import { AgGridReact } from "ag-grid-react";
 import { useEffect, useMemo, useRef } from "react";
 
-ModuleRegistry.registerModules([AllCommunityModule]);
+// Only the grid's features the screens use, not all of AG Grid Community: the rows held in the browser, sorting and
+// resizing (in the core), the column filters, and cell classes (right-aligned amounts). In development, AG Grid's
+// validation names any feature a screen asks for whose module isn't registered here.
+ModuleRegistry.registerModules([
+  ClientSideRowModelModule,
+  CellStyleModule,
+  TextFilterModule,
+  NumberFilterModule,
+  DateFilterModule,
+  ...(import.meta.env.DEV ? [ValidationModule] : []),
+]);
 
 const base = themeQuartz.withParams({
   fontFamily: "inherit",

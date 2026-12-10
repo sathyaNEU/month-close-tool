@@ -4263,6 +4263,126 @@ def _gate_13c() -> Gate:
 GATES["13c"] = _gate_13c()
 
 
+# ---------------------------------------------------------------------------------------------- Stage 14a
+# The screens 14a moved onto Mantine and AG Grid (ADR-0030), with the shared pieces they are built from.
+_MOVED_14A: Final = (
+    "src/app/Shell.tsx",
+    "src/app/theme.tsx",
+    "src/components/common.tsx",
+    "src/components/Pager.tsx",
+    "src/pages/Home.tsx",
+    "src/pages/approvals/Approvals.tsx",
+    "src/pages/batches/BatchesPage.tsx",
+    "src/pages/batches/BatchDetail.tsx",
+    "src/pages/journals/ImportPage.tsx",
+    "src/pages/journals/JournalDetail.tsx",
+    "src/pages/journals/JournalEditor.tsx",
+    "src/pages/journals/JournalList.tsx",
+    "src/pages/journals/JournalTable.tsx",
+    "src/pages/journals/RecurringPage.tsx",
+)
+
+
+def _moved_14a(_: dict[str, StepResult]) -> tuple[bool, str]:
+    """14a's screens use no Carbon component (its icons stay, approved, until an icon set is chosen); theme.tsx keeps
+    Carbon's theme for the pages 14b and 14c move."""
+    still = [
+        name
+        for name in _MOVED_14A
+        if name != "src/app/theme.tsx" and '"@carbon/react"' in (REPO / "frontend" / name).read_text(encoding="utf-8")
+    ]
+    return not still, (
+        f"{len(_MOVED_14A) - 1} screens and shared pieces on Mantine and AG Grid"
+        if not still
+        else f"still on Carbon's components: {', '.join(still)}"
+    )
+
+
+def _brand_14a(r: dict[str, StepResult]) -> tuple[bool, str]:
+    brand = REPO / "frontend/src/app/brand.ts"
+    tests = REPO / "frontend/src/app/brand.test.ts"
+    text = brand.read_text(encoding="utf-8") if brand.exists() else ""
+    defined = 'PRODUCT = "Closewise"' in text and "STATUS_COLOURS" in text and "cssVariables" in text
+    tested = tests.exists() and "reads white text on every filled colour" in tests.read_text(encoding="utf-8")
+    return _combine(
+        (
+            defined and tested,
+            f"brand.ts {'defines' if defined else 'lacks'} the brand, the status colours and the "
+            f"contrast variables; brand.test.ts {'holds' if tested else 'does not hold'} every colour to AA",
+        ),
+        _vitest(r, at_least=56),
+    )
+
+
+def _adr_14a(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0030-closewise-design-system.md"
+    recorded = adr.exists() and "Status: proposed with Stage 14a" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0030 {'records' if recorded else 'does not record'} 14a's decisions"
+
+
+_14A_BROWSER: Final = (
+    "@smoke a preparer sees their navigation and home page, with no accessibility findings",
+    "someone without access to journals sees only the home page",
+    "the theme follows the user's choice, and is kept",
+    "@smoke a preparer writes a journal in the editor, saves it and submits it",
+    "the editor says what to fix, and the server's refusal shows on the page",
+    "the list filters by status and by the preparer",
+    "@smoke an approver approves a journal from the inbox",
+    "rejecting needs a reason, and the preparer reads it in the history",
+    "a journal someone else changed says so, and offers a reload",
+    "@smoke amounts are shown to the last digit",
+    "a preparer batches two drafts and an approver approves them together",
+    "a rejected batch sends every journal back as a draft",
+    "a preparer imports a file of journals, all of them together @smoke",
+    "a file with problems creates nothing and says where each one is @smoke",
+    "@smoke a preparer sees the recurring journals with their schedules",
+    "a hovered row's links keep their contrast",
+)
+
+_14A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "Closewise's brand is defined once (the palette, the status colours, light and dark from the same tokens), "
+        "and every colour the theme puts text in reads at WCAG AA, held by unit tests",
+        _brand_14a,
+    ),
+    (
+        "14a's screens (the shell, Home, and Journal Entry: journals, the editor, approvals, batches, imports, "
+        "recurring journals) and the shared pieces are on Mantine and AG Grid, with no Carbon component left in them",
+        _moved_14a,
+    ),
+    (
+        "The browser suite on the moved screens, with axe on each: the navigation by module, the theme, the journal's "
+        "life from the editor to approval, the grid's filters, batches, imports, recurring journals, and a hovered "
+        "row's contrast read from the screen; the smoke flows in Firefox and WebKit",
+        lambda r: _combine(
+            _browser_tests(*_14A_BROWSER),
+            _browsers(r, {"chromium": 40, "firefox": 12, "webkit": 12}),
+        ),
+    ),
+    (
+        "The bundle budget: the shell's JavaScript within 250 KiB gzipped; the grid loads with the pages that use it",
+        _budget,
+    ),
+    ("ADR-0030 records 14a's decisions", _adr_14a),
+]
+
+
+def _gate_14a() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (13c): {name}", check)
+        for name, check in GATES["13c"].criteria
+    ]
+    return Gate(
+        number="14a",
+        title="Stage 14a: Closewise's design system, the shell, and Journal Entry in the new design",
+        steps=_12a_steps("14a"),
+        criteria=[*_14A_CRITERIA, *regression],
+    )
+
+
+GATES["14a"] = _gate_14a()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 
