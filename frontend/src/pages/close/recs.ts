@@ -6,16 +6,15 @@ export const STATUSES: ReconStatus[] = ["open", "prepared", "reviewed", "certifi
 export const RISKS: ReconRisk[] = ["high", "medium", "low"];
 export const AGE_BUCKETS: ReconItem["age_bucket"][] = ["0-30", "31-60", "61-90", "over-90"];
 
-type TagColor = "gray" | "blue" | "teal" | "green" | "red" | "magenta" | "cool-gray";
-
-export const STATUS_COLOR: Record<ReconStatus, TagColor> = {
+// The theme's colours (Stage 14, brand.ts): certified reads as done, prepared and reviewed as waiting on someone.
+export const STATUS_COLOR: Record<ReconStatus, string> = {
   open: "gray",
   prepared: "blue",
-  reviewed: "teal",
-  certified: "green",
+  reviewed: "cyan",
+  certified: "teal",
 };
 
-export const RISK_COLOR: Record<ReconRisk, TagColor> = { high: "red", medium: "magenta", low: "cool-gray" };
+export const RISK_COLOR: Record<ReconRisk, string> = { high: "red", medium: "orange", low: "gray" };
 
 /** Who the reconciliation waits on now: its preparer, reviewer or approver; nobody once it is certified. */
 export function waitingOn(rec: Pick<Reconciliation, "status" | "preparer" | "reviewer" | "approver">): string | null {

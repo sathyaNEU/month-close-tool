@@ -118,6 +118,7 @@ export const en = {
   "checklist.column.prepared": "To review",
   "checklist.column.done": "Done",
   "checklist.due": "Due {date}",
+  "checklist.dueDate": "Due date",
   "checklist.overdue": "Overdue",
   "checklist.automatic": "Automatic check",
   "checklist.manual": "Manual",

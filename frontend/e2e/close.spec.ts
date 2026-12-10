@@ -3,16 +3,14 @@
 // journals in September; a stack without them skips what needs them.
 import type { Page } from "@playwright/test";
 
-import { apiAs, expect, expectAccessible, paintedColour, signIn, test, workIn } from "./kit";
+import { apiAs, expect, expectAccessible, offered, paintedColour, signIn, test, workIn } from "./kit";
 
 const SEPTEMBER = "2026-09"; // the latest period the stack's calendar can date a checklist for
 const JULY = "2026-07";
 
+/** Whether the top bar offers a period, so a stack without it skips what needs it. */
 async function hasPeriod(page: Page, period: string): Promise<boolean> {
-  const options = await page.getByRole("combobox", { name: "Period" }).first().locator("option").evaluateAll((els) =>
-    els.map((el) => (el as HTMLOptionElement).value),
-  );
-  return options.includes(period);
+  return (await offered(page.getByRole("combobox", { name: "Period" }).first())).includes(period);
 }
 
 test("@smoke the controller sees an entity's periods and the moves each allows", async ({ page }) => {
@@ -96,7 +94,7 @@ test("a preparer marks a close task prepared on the board", async ({ page, reque
   await dialog.getByLabel("Note (optional)").fill("Labels cut off at midnight, checked against the carrier file.");
   await expectAccessible(page);
   await dialog.getByRole("button", { name: "Mark prepared" }).click();
-  await expect(dialog.locator(".facts__row").filter({ hasText: "Status" })).toContainText("To review");
+  await expect(dialog.locator(".cw-facts__row").filter({ hasText: "Status" })).toContainText("To review");
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("region", { name: /To review/ }).getByRole("button", { name: /^Cut off shipping labels/ })).toBeVisible();
 });
@@ -135,7 +133,7 @@ test("the ledger shows September's balances and drills down to an account's post
   await account.click();
   await expect(page).toHaveURL(/\/ledger\/lines\?account=5020/);
   await expect(page.getByRole("heading", { level: 1, name: /Lines of 5020/ })).toBeVisible();
-  await expect(page.getByRole("table").getByRole("link").first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("grid").getByRole("link").first()).toBeVisible({ timeout: 60_000 });
   await expectAccessible(page);
   await page.getByRole("link", { name: "Ledger" }).first().click();
   await page.getByRole("tab", { name: "Roll-forward" }).click();

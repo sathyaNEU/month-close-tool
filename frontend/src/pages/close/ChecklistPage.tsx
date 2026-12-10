@@ -1,21 +1,41 @@
-// The close checklist (Stage 9b): a period's tasks as a board, from preparing to review to done. A task opens its
-// instructions, evidence and history, with the actions open to the signed-in person, by role and status.
+// The close checklist (Stage 9b; Closewise's design since Stage 14): a period's tasks as a board, from preparing to
+// review to done. A task opens its instructions, evidence and history, with the actions open to the signed-in person,
+// by role and status.
 
-import { Button, InlineNotification, Modal, ProgressBar, Tag, TextArea } from "@carbon/react";
+import { Calendar, UserAvatar } from "@carbon/icons-react";
+import {
+  Alert,
+  Badge,
+  Blockquote,
+  Button,
+  Group,
+  Modal,
+  Paper,
+  Progress,
+  SimpleGrid,
+  Stack,
+  Text,
+  Textarea,
+  Timeline,
+  Title,
+  UnstyledButton,
+} from "@mantine/core";
 import { useState } from "react";
 
+import type { TaskVerb } from "../../api/endpoints";
 import { stringifyJson } from "../../api/json";
 import { isApiError } from "../../api/problem";
 import { useChecklist, useChecklistChanges, usePeriods, useTask } from "../../api/queries";
 import type { CloseTask, Person, TaskEvent } from "../../api/types";
-import type { TaskVerb } from "../../api/endpoints";
 import { useWorkingContext, useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, PersonName, ProblemNotice } from "../../components/common";
 import { PeoplePicker } from "../../components/PeoplePicker";
 import { formatDate, formatDateTime, formatPeriod } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
+import { Empty, Facts, type Crumb, type Fact } from "../../ui/page";
 
 const COLUMNS: CloseTask["status"][] = ["open", "prepared", "done"];
+const CRUMBS: Crumb[] = [{ label: t("nav.module.tasks") }, { label: t("checklist.title") }];
 
 function today(): string {
   const now = new Date();
@@ -28,8 +48,12 @@ export function ChecklistPage() {
   const { entity, period } = useWorkingContext(periods.data?.items ?? []);
   const checklist = useChecklist(entity, period);
   const [openTask, setOpenTask] = useState<string | undefined>(undefined);
-  if (entity === undefined) return <PageHeader title={t("checklist.title")} subtitle={t("context.pickEntity")} />;
-  if (period === undefined) return <PageHeader title={t("checklist.title")} subtitle={t("context.pickPeriod")} />;
+  if (entity === undefined) {
+    return <PageHeader title={t("checklist.title")} subtitle={t("context.pickEntity")} crumbs={CRUMBS} />;
+  }
+  if (period === undefined) {
+    return <PageHeader title={t("checklist.title")} subtitle={t("context.pickPeriod")} crumbs={CRUMBS} />;
+  }
   const name = formatPeriod(period);
   if (checklist.isPending) return <Loading />;
   if (checklist.isError) {
@@ -40,47 +64,77 @@ export function ChecklistPage() {
   }
   const tasks = checklist.data.tasks;
   const names = new Map(tasks.map((task) => [task.task_id, task.name]));
+  const summary = t("checklist.intro", { entity, period: name, done: checklist.data.done, total: tasks.length });
   return (
     <>
-      <PageHeader
-        title={t("checklist.title")}
-        subtitle={t("checklist.intro", { entity, period: name, done: checklist.data.done, total: tasks.length })}
-      />
-      <ProgressBar
-        label={t("checklist.intro", { entity, period: name, done: checklist.data.done, total: tasks.length })}
-        hideLabel
-        value={checklist.data.done}
-        max={Math.max(tasks.length, 1)}
-        status={checklist.data.complete ? "finished" : "active"}
-      />
-      {checklist.data.complete && (
-        <InlineNotification kind="success" lowContrast hideCloseButton title={t("checklist.complete")} />
-      )}
-      <div className="board">
-        {COLUMNS.map((status) => {
-          const column = tasks.filter((task) => task.status === status);
-          return (
-            <section key={status} className="board__column" aria-labelledby={`column-${status}`}>
-              <h2 id={`column-${status}`} className="board__title">
-                {t(`checklist.column.${status}`)} <span className="muted">({column.length})</span>
-              </h2>
-              <ul className="board__cards">
-                {column.map((task) => (
-                  <li key={task.task_id}>
-                    <TaskCard
-                      task={task}
-                      waitsFor={task.depends_on.map((id) => names.get(id) ?? id)}
-                      onOpen={() => {
-                        setOpenTask(task.task_id);
-                      }}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })}
-      </div>
+      <PageHeader title={t("checklist.title")} subtitle={summary} crumbs={CRUMBS} />
+      <Stack gap="lg">
+        <Paper withBorder radius="md" p="md" shadow="xs">
+          <Stack gap={8}>
+            <Group justify="space-between">
+              <Text size="sm" fw={600}>
+                {t("home.closeProgress")}
+              </Text>
+              <Text size="sm" c="dimmed">
+                {checklist.data.done} / {tasks.length}
+              </Text>
+            </Group>
+            <Progress
+              value={(100 * checklist.data.done) / Math.max(tasks.length, 1)}
+              size="lg"
+              radius="xl"
+              aria-label={summary}
+            />
+          </Stack>
+        </Paper>
+        {checklist.data.complete && (
+          <Alert color="teal" variant="light">
+            {t("checklist.complete")}
+          </Alert>
+        )}
+        <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
+          {COLUMNS.map((status) => {
+            const column = tasks.filter((task) => task.status === status);
+            return (
+              <Paper
+                key={status}
+                component="section"
+                aria-labelledby={`column-${status}`}
+                withBorder
+                radius="md"
+                p="md"
+                bg="var(--cw-column)"
+              >
+                <Group justify="space-between" mb="sm">
+                  <Title order={2} fz={15} fw={650} id={`column-${status}`}>
+                    {t(`checklist.column.${status}`)}{" "}
+                    <Text span c="dimmed" fz={15} fw={500}>
+                      ({column.length})
+                    </Text>
+                  </Title>
+                </Group>
+                {column.length === 0 ? (
+                  <Empty>—</Empty>
+                ) : (
+                  <Stack gap="sm" component="ul" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                    {column.map((task) => (
+                      <li key={task.task_id}>
+                        <TaskCard
+                          task={task}
+                          waitsFor={task.depends_on.map((id) => names.get(id) ?? id)}
+                          onOpen={() => {
+                            setOpenTask(task.task_id);
+                          }}
+                        />
+                      </li>
+                    ))}
+                  </Stack>
+                )}
+              </Paper>
+            );
+          })}
+        </SimpleGrid>
+      </Stack>
       {openTask !== undefined && (
         <TaskPanel
           entity={entity}
@@ -105,10 +159,11 @@ function NotGenerated({ entity, period, manages }: { entity: string; period: str
       <PageHeader
         title={t("checklist.title")}
         subtitle={t("checklist.none", { entity, period: formatPeriod(period) })}
+        crumbs={CRUMBS}
         actions={
           manages && (
             <Button
-              disabled={generate.isPending}
+              loading={generate.isPending}
               onClick={() => {
                 generate.mutate();
               }}
@@ -126,28 +181,45 @@ function NotGenerated({ entity, period, manages }: { entity: string; period: str
 function TaskCard({ task, waitsFor, onOpen }: { task: CloseTask; waitsFor: string[]; onOpen: () => void }) {
   const overdue = task.status !== "done" && task.due_on < today();
   return (
-    <button type="button" className="task-card" onClick={onOpen}>
-      <span className="task-card__name">{task.name}</span>
-      <span className="task-card__tags">
-        <Tag size="sm" type={task.kind === "automatic" ? "teal" : "gray"}>
-          {task.kind === "automatic" ? t("checklist.automatic") : t("checklist.manual")}
-        </Tag>
-        {overdue && (
-          <Tag size="sm" type="red">
-            {t("checklist.overdue")}
-          </Tag>
-        )}
-      </span>
-      <span className="task-card__meta">{t("checklist.due", { date: formatDate(task.due_on) })}</span>
-      <span className="task-card__meta">
-        {t("checklist.preparer")}: {task.preparer === null ? t("checklist.unassigned") : <PersonName id={task.preparer} />}
-      </span>
-      {waitsFor.length > 0 && (
-        <span className="task-card__meta">
-          {t("checklist.dependsOn")}: {waitsFor.join(", ")}
-        </span>
-      )}
-    </button>
+    <UnstyledButton onClick={onOpen} className="cw-task-card" w="100%">
+      <Paper withBorder radius="md" p="sm" shadow="xs">
+        <Stack gap={6}>
+          <Text size="sm" fw={600} lh={1.35}>
+            {task.name}
+          </Text>
+          <Group gap={6}>
+            <Badge size="sm" radius="sm" tt="none" variant="light" color={task.kind === "automatic" ? "cyan" : "gray"}>
+              {task.kind === "automatic" ? t("checklist.automatic") : t("checklist.manual")}
+            </Badge>
+            {overdue && (
+              <Badge size="sm" radius="sm" tt="none" variant="light" color="red">
+                {t("checklist.overdue")}
+              </Badge>
+            )}
+          </Group>
+          <Group gap={14}>
+            <Group gap={4} wrap="nowrap">
+              <Calendar size={14} aria-hidden />
+              <Text size="xs" c="dimmed">
+                {t("checklist.due", { date: formatDate(task.due_on) })}
+              </Text>
+            </Group>
+            <Group gap={4} wrap="nowrap">
+              <UserAvatar size={14} aria-hidden />
+              <Text size="xs" c="dimmed">
+                {t("checklist.preparer")}:{" "}
+                {task.preparer === null ? t("checklist.unassigned") : <PersonName id={task.preparer} />}
+              </Text>
+            </Group>
+          </Group>
+          {waitsFor.length > 0 && (
+            <Text size="xs" c="dimmed">
+              {t("checklist.dependsOn")}: {waitsFor.join(", ")}
+            </Text>
+          )}
+        </Stack>
+      </Paper>
+    </UnstyledButton>
   );
 }
 
@@ -189,58 +261,63 @@ function TaskPanel({ entity, period, taskId, waitsFor, onClose }: {
     const body = field === undefined || value === undefined || value === "" ? undefined : { [field]: value };
     move.mutate(body === undefined ? { taskId, verb } : { taskId, verb, body });
   };
+  const facts: Fact[] =
+    data === undefined
+      ? []
+      : [
+          { label: t("journals.col.status"), value: t(`checklist.column.${data.status}`) },
+          {
+            label: t("checklist.preparer"),
+            value: data.preparer === null ? t("checklist.unassigned") : <PersonName id={data.preparer} />,
+          },
+          {
+            label: t("checklist.reviewer"),
+            value: data.reviewer === null ? t("checklist.unassigned") : <PersonName id={data.reviewer} />,
+          },
+          { label: t("checklist.dueDate"), value: formatDate(data.due_on) },
+        ];
   return (
-    <Modal open passiveModal size="md" modalHeading={data?.name ?? t("app.loading")} onRequestClose={onClose}>
+    <Modal
+      opened
+      onClose={onClose}
+      title={data?.name ?? t("app.loading")}
+      closeButtonProps={{ "aria-label": t("app.close") }}
+      size="lg"
+    >
       {task.isPending ? (
         <Loading />
       ) : task.isError ? (
         <ProblemNotice error={task.error} />
       ) : (
-        <div className="task-panel">
-          <dl className="facts">
-            <div className="facts__row">
-              <dt>{t("journals.col.status")}</dt>
-              <dd>{t(`checklist.column.${task.data.status}`)}</dd>
-            </div>
-            <div className="facts__row">
-              <dt>{t("checklist.preparer")}</dt>
-              <dd>{task.data.preparer === null ? t("checklist.unassigned") : <PersonName id={task.data.preparer} />}</dd>
-            </div>
-            <div className="facts__row">
-              <dt>{t("checklist.reviewer")}</dt>
-              <dd>{task.data.reviewer === null ? t("checklist.unassigned") : <PersonName id={task.data.reviewer} />}</dd>
-            </div>
-            <div className="facts__row">
-              <dt>{t("journal.date")}</dt>
-              <dd>{t("checklist.due", { date: formatDate(task.data.due_on) })}</dd>
-            </div>
-          </dl>
+        <Stack gap="md">
+          <Facts items={facts} />
           {task.data.status === "open" && waitsFor.length > 0 && (
-            <InlineNotification
-              kind="info"
-              lowContrast
-              hideCloseButton
-              title={`${t("checklist.dependsOn")}: ${waitsFor.join(", ")}`}
-            />
+            <Alert color="blue" variant="light">
+              {`${t("checklist.dependsOn")}: ${waitsFor.join(", ")}`}
+            </Alert>
           )}
           {task.data.instructions !== "" && (
-            <section>
-              <h3 className="section-title">{t("checklist.instructions")}</h3>
-              <p className="prewrap">{task.data.instructions}</p>
-            </section>
+            <Stack gap={4}>
+              <Title order={3} fz={14} fw={650}>
+                {t("checklist.instructions")}
+              </Title>
+              <Text size="sm" className="prewrap">
+                {task.data.instructions}
+              </Text>
+            </Stack>
           )}
           {task.data.evidence !== null && (
-            <section>
-              <h3 className="section-title">{t("checklist.evidence")}</h3>
-              <dl className="facts">
-                {Object.entries(task.data.evidence).map(([key, value]) => (
-                  <div className="facts__row" key={key}>
-                    <dt>{key}</dt>
-                    <dd>{typeof value === "object" ? stringifyJson(value) : String(value)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
+            <Stack gap={4}>
+              <Title order={3} fz={14} fw={650}>
+                {t("checklist.evidence")}
+              </Title>
+              <Facts
+                items={Object.entries(task.data.evidence).map(([key, value]) => ({
+                  label: key,
+                  value: typeof value === "object" ? stringifyJson(value) : String(value),
+                }))}
+              />
+            </Stack>
           )}
           {task.data.status !== "done" && workspace.can("period.manage", entity) && (
             <Reassign
@@ -251,35 +328,52 @@ function TaskPanel({ entity, period, taskId, waitsFor, onClose }: {
               }}
             />
           )}
-          <section>
-            <h3 className="section-title">{t("checklist.history")}</h3>
-            <ol className="timeline">
+          <Stack gap={6}>
+            <Title order={3} fz={14} fw={650}>
+              {t("checklist.history")}
+            </Title>
+            <Timeline active={task.data.history.length} bulletSize={12} lineWidth={2} color="teal">
               {task.data.history.map((event, i) => (
-                <li key={`${event.at}-${String(i)}`}>
-                  <span className="timeline__what">{eventText(event)}</span> <PersonName id={event.actor} />
-                  <span className="muted"> · {formatDateTime(event.at)}</span>
-                  {event.note !== null && <blockquote className="timeline__reason">{event.note}</blockquote>}
-                </li>
+                <Timeline.Item
+                  key={`${event.at}-${String(i)}`}
+                  title={
+                    <Text span size="sm" fw={600}>
+                      {eventText(event)}
+                    </Text>
+                  }
+                >
+                  <Text size="sm" c="dimmed">
+                    <PersonName id={event.actor} /> · {formatDateTime(event.at)}
+                  </Text>
+                  {event.note !== null && (
+                    <Blockquote color="gray" p="xs" mt={6} fz="sm" radius="sm">
+                      {event.note}
+                    </Blockquote>
+                  )}
+                </Timeline.Item>
               ))}
-            </ol>
-          </section>
+            </Timeline>
+          </Stack>
           {asking !== null && (
-            <TextArea
+            <Textarea
               id="task-text"
-              labelText={asking.field === "reason" ? t("checklist.reason") : t("checklist.note")}
+              label={asking.field === "reason" ? t("checklist.reason") : t("checklist.note")}
               value={text}
               maxLength={asking.field === "reason" ? 2000 : 4000}
-              onChange={(e) => {
-                setText(e.target.value);
+              autosize
+              minRows={3}
+              data-autofocus
+              onChange={(event) => {
+                setText(event.currentTarget.value);
               }}
             />
           )}
-          {move.error !== null && <ProblemNotice error={move.error} lowContrast />}
-          <div className="form-actions">
+          {move.error !== null && <ProblemNotice error={move.error} />}
+          <Group gap="sm">
             {asking !== null ? (
               <>
                 <Button
-                  kind={asking.verb === "send-back" || asking.verb === "reopen" ? "danger" : "primary"}
+                  color={asking.verb === "send-back" || asking.verb === "reopen" ? "red" : undefined}
                   disabled={move.isPending || (asking.field === "reason" && text.trim() === "")}
                   onClick={() => {
                     act(asking.verb, asking.field, text.trim());
@@ -290,7 +384,7 @@ function TaskPanel({ entity, period, taskId, waitsFor, onClose }: {
                   {t(`checklist.action.${asking.verb}`)}
                 </Button>
                 <Button
-                  kind="ghost"
+                  variant="default"
                   onClick={() => {
                     setAsking(null);
                   }}
@@ -302,7 +396,8 @@ function TaskPanel({ entity, period, taskId, waitsFor, onClose }: {
               verbs.map(({ verb, field, danger }) => (
                 <Button
                   key={verb}
-                  kind={danger === true ? "danger--tertiary" : "primary"}
+                  variant={danger === true ? "outline" : "filled"}
+                  color={danger === true ? "red" : undefined}
                   disabled={move.isPending}
                   onClick={() => {
                     if (field === undefined) act(verb);
@@ -313,8 +408,8 @@ function TaskPanel({ entity, period, taskId, waitsFor, onClose }: {
                 </Button>
               ))
             )}
-          </div>
-        </div>
+          </Group>
+        </Stack>
       )}
     </Modal>
   );
@@ -330,23 +425,29 @@ function Reassign({ automatic, busy, onReassign }: {
   const [preparer, setPreparer] = useState<Person | null>(null);
   const [reviewer, setReviewer] = useState<Person | null>(null);
   return (
-    <section className="reassign">
-      <h3 className="section-title">{t("checklist.reassign")}</h3>
-      {!automatic && <PeoplePicker id="reassign-preparer" label={t("checklist.newPreparer")} onChange={setPreparer} />}
-      <PeoplePicker id="reassign-reviewer" label={t("checklist.newReviewer")} onChange={setReviewer} />
-      <Button
-        kind="tertiary"
-        size="sm"
-        disabled={busy || (preparer === null && reviewer === null)}
-        onClick={() => {
-          onReassign({
-            ...(preparer === null ? {} : { preparer: preparer.user_id }),
-            ...(reviewer === null ? {} : { reviewer: reviewer.user_id }),
-          });
-        }}
-      >
-        {t("checklist.action.reassign")}
-      </Button>
-    </section>
+    <Paper withBorder radius="md" p="md" component="section" aria-labelledby="reassign-title">
+      <Stack gap="sm">
+        <Title order={3} fz={14} fw={650} id="reassign-title">
+          {t("checklist.reassign")}
+        </Title>
+        {!automatic && <PeoplePicker id="reassign-preparer" label={t("checklist.newPreparer")} onChange={setPreparer} />}
+        <PeoplePicker id="reassign-reviewer" label={t("checklist.newReviewer")} onChange={setReviewer} />
+        <Group>
+          <Button
+            variant="light"
+            size="xs"
+            disabled={busy || (preparer === null && reviewer === null)}
+            onClick={() => {
+              onReassign({
+                ...(preparer === null ? {} : { preparer: preparer.user_id }),
+                ...(reviewer === null ? {} : { reviewer: reviewer.user_id }),
+              });
+            }}
+          >
+            {t("checklist.action.reassign")}
+          </Button>
+        </Group>
+      </Stack>
+    </Paper>
   );
 }

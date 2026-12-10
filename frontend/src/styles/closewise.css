@@ -4,6 +4,7 @@
 .cw-shell {
   --cw-surface: var(--mantine-color-body);
   --cw-canvas: light-dark(#f5f7f9, #0f1418);
+  --cw-column: light-dark(#eef1f5, #151b20);
   --cw-line: light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
 }
 
@@ -169,4 +170,32 @@
 /* The editor's lines: inputs fill their cells. */
 .cw-lines td {
   vertical-align: top;
+}
+
+/* The checklist board's cards: a button each, its border the brand colour on hover, a ring on keyboard focus. */
+.cw-task-card {
+  display: block;
+  border-radius: var(--mantine-radius-md);
+}
+.cw-task-card:hover > .mantine-Paper-root {
+  border-color: var(--mantine-primary-color-filled);
+}
+.cw-task-card:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+/* Grid cells: content centred on the row's height, right-aligned cells kept right (amounts). */
+.ag-cell {
+  display: flex;
+  align-items: center;
+}
+.ag-cell.ag-right-aligned-cell {
+  justify-content: flex-end;
+}
+
+/* A status badge in a table keeps its whole label: the column grows to it rather than cutting it short. */
+.cw-table td .mantine-Badge-root {
+  max-width: none;
+  min-width: max-content;
 }

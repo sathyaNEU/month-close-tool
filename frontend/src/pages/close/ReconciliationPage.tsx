@@ -1,24 +1,23 @@
-// One account reconciliation (Stage 8c): its balances and the unexplained difference, its reconciling items and their
-// ages, its sign-offs and history, and the moves open to the signed-in person, as the server lists them.
+// One account reconciliation (Stage 8c; Closewise's design since Stage 14): its balances and the unexplained
+// difference, its reconciling items and their ages, its sign-offs and history, and the moves open to the signed-in
+// person, as the server lists them.
 
 import {
-  Breadcrumb,
-  BreadcrumbItem,
+  Anchor,
+  Badge,
+  Blockquote,
   Button,
-  InlineNotification,
+  Grid,
+  Group,
+  Modal,
+  Paper,
   Select,
-  SelectItem,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableHeader,
-  TableRow,
-  Tag,
-  TextArea,
+  SimpleGrid,
+  Stack,
+  Text,
+  Textarea,
   TextInput,
-} from "@carbon/react";
+} from "@mantine/core";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 
@@ -29,6 +28,7 @@ import { Loading, Money, PageHeader, PersonName, ProblemNotice } from "../../com
 import { PeoplePicker } from "../../components/PeoplePicker";
 import { formatDate, formatDateTime, formatMoney, formatPeriod, parseAmount } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
+import { Empty, Facts, Notice, Panel, RecordTable, type Fact, type TableColumn } from "../../ui/page";
 import { AGE_BUCKETS, ITEM_KINDS, RISK_COLOR, STATUS_COLOR, differenceState } from "./recs";
 
 type Asking = "send-back" | "reopen" | null;
@@ -61,179 +61,208 @@ export function ReconciliationPage() {
     { verb: "review", action: "review" },
     { verb: "approve", action: "approve" },
   ];
+  const title = `${r.account} ${r.name}`;
   return (
     <>
       <PageHeader
-        title={`${r.account} ${r.name}`}
+        title={title}
         subtitle={t("recs.detailIntro", { entity: r.entity_id, period: formatPeriod(r.period) })}
-      >
-        <Breadcrumb noTrailingSlash>
-          <BreadcrumbItem>
-            <Link to="/reconciliations">{t("recs.title")}</Link>
-          </BreadcrumbItem>
-        </Breadcrumb>
-      </PageHeader>
-      <p className="tag-row">
-        <Tag size="sm" type={STATUS_COLOR[r.status]}>
+        crumbs={[
+          { label: t("nav.module.reconciliations"), to: "/reconciliations" },
+          { label: `${r.account} · ${formatPeriod(r.period)}` },
+        ]}
+        actions={
+          <>
+            {allowed.has("reopen") && (
+              <Button
+                variant="outline"
+                color="red"
+                disabled={busy}
+                onClick={() => {
+                  setAsking("reopen");
+                }}
+              >
+                {t("recs.action.reopen")}
+              </Button>
+            )}
+            {allowed.has("send_back") && (
+              <Button
+                variant="outline"
+                color="red"
+                disabled={busy}
+                onClick={() => {
+                  setAsking("send-back");
+                }}
+              >
+                {t("recs.action.send-back")}
+              </Button>
+            )}
+            {plain
+              .filter(({ action }) => allowed.has(action))
+              .map(({ verb }) => (
+                <Button
+                  key={verb}
+                  variant={verb === "refresh" ? "default" : "filled"}
+                  disabled={busy}
+                  onClick={() => {
+                    move(verb);
+                  }}
+                >
+                  {t(`recs.action.${verb}`)}
+                </Button>
+              ))}
+          </>
+        }
+      />
+      <Group gap={6} className="tag-row" mb="md">
+        <Badge color={STATUS_COLOR[r.status]} variant="light" radius="sm" tt="none" size="lg">
           {t(`recs.status.${r.status}`)}
-        </Tag>
-        <Tag size="sm" type={RISK_COLOR[r.risk]}>
+        </Badge>
+        <Badge color={RISK_COLOR[r.risk]} variant="light" radius="sm" tt="none" size="lg">
           {t(`recs.risk.${r.risk}`)}
-        </Tag>
+        </Badge>
         {r.current === false && (
-          <Tag size="sm" type="warm-gray">
+          <Badge color="yellow" variant="light" radius="sm" tt="none" size="lg">
             {t("recs.stale")}
-          </Tag>
+          </Badge>
         )}
         {r.auto_rule !== null && (
-          <Tag size="sm" type="teal">
+          <Badge color="cyan" variant="light" radius="sm" tt="none" size="lg">
             {t(`recs.rule.${r.auto_rule}`)}
-          </Tag>
+          </Badge>
         )}
-      </p>
-      <Balances rec={r} exponent={exponent} />
-      <div aria-live="polite">
-        {said !== null && (
-          <InlineNotification
-            kind="success"
-            lowContrast
-            title={said}
-            onClose={() => {
-              setSaid(null);
-            }}
-          />
-        )}
-        {changes.move.error !== null && <ProblemNotice error={changes.move.error} lowContrast />}
-      </div>
-      {asking !== null ? (
-        <div className="modal-form">
-          <TextArea
+      </Group>
+      {said !== null && (
+        <Notice
+          onClose={() => {
+            setSaid(null);
+          }}
+        >
+          {said}
+        </Notice>
+      )}
+      {changes.move.error !== null && <ProblemNotice error={changes.move.error} />}
+      <Stack gap="lg">
+        <Balances rec={r} exponent={exponent} />
+        <Grid gap="lg">
+          <Grid.Col span={{ base: 12, lg: 8 }}>
+            <Stack gap="lg">
+              {allowed.has("edit") && r.supporting_source === "entered" && (
+                <Support
+                  rec={r}
+                  exponent={exponent}
+                  busy={busy}
+                  onSupport={(body) => {
+                    move("support", body);
+                  }}
+                />
+              )}
+              <Items
+                rec={r}
+                exponent={exponent}
+                editable={allowed.has("edit")}
+                busy={busy}
+                onRemove={(itemId) => {
+                  changes.moveItem.mutate({ profileId, itemId, verb: "remove" });
+                }}
+                onLink={(itemId, journalId) => {
+                  changes.moveItem.mutate({ profileId, itemId, verb: "link", body: { journal_id: journalId } });
+                }}
+              />
+              {changes.moveItem.error !== null && <ProblemNotice error={changes.moveItem.error} issues />}
+              {allowed.has("edit") && (
+                <AddItem
+                  periodEnd={r.period_end}
+                  exponent={exponent}
+                  busy={busy}
+                  error={changes.addItem.error}
+                  onAdd={(item, done) => {
+                    changes.addItem.mutate({ profileId, item }, { onSuccess: done });
+                  }}
+                />
+              )}
+              {allowed.has("reassign") && (
+                <Reassign
+                  high={r.risk === "high"}
+                  busy={busy}
+                  onReassign={(body) => {
+                    move("reassign", body);
+                  }}
+                />
+              )}
+            </Stack>
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, lg: 4 }}>
+            <Stack gap="lg">
+              <Profile rec={r} exponent={exponent} />
+              <Panel title={t("recs.history")}>
+                <Stack gap="sm" component="ol" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                  {r.history.map((event, i) => (
+                    <li key={`${event.at}-${String(i)}`}>
+                      <Text size="sm" fw={600} span>
+                        {t(`recs.event.${event.action}`)}
+                      </Text>
+                      <Text size="sm" c="dimmed">
+                        <PersonName id={event.actor} /> · {formatDateTime(event.at)}
+                      </Text>
+                      {event.note !== null && (
+                        <Blockquote color="gray" p="xs" mt={6} fz="sm" radius="sm">
+                          {event.note}
+                        </Blockquote>
+                      )}
+                    </li>
+                  ))}
+                </Stack>
+              </Panel>
+            </Stack>
+          </Grid.Col>
+        </Grid>
+      </Stack>
+      <Modal
+        opened={asking !== null}
+        onClose={() => {
+          setAsking(null);
+        }}
+        title={asking === null ? "" : t(`recs.action.${asking}`)}
+        closeButtonProps={{ "aria-label": t("app.close") }}
+        size="lg"
+      >
+        <Stack gap="md">
+          <Textarea
             id="recon-reason"
-            labelText={t("recs.reason")}
+            label={t("recs.reason")}
             value={reason}
             maxLength={2000}
-            onChange={(e) => {
-              setReason(e.target.value);
+            autosize
+            minRows={3}
+            data-autofocus
+            onChange={(event) => {
+              setReason(event.currentTarget.value);
             }}
           />
-          <div className="form-actions">
+          <Group justify="flex-end" gap="sm">
             <Button
-              kind="danger"
-              disabled={busy || reason.trim() === ""}
-              onClick={() => {
-                move(asking, { reason: reason.trim() });
-                setAsking(null);
-                setReason("");
-              }}
-            >
-              {t(`recs.action.${asking}`)}
-            </Button>
-            <Button
-              kind="ghost"
+              variant="default"
               onClick={() => {
                 setAsking(null);
               }}
             >
               {t("journal.confirm.back")}
             </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="form-actions">
-          {plain
-            .filter(({ action }) => allowed.has(action))
-            .map(({ verb }) => (
-              <Button
-                key={verb}
-                kind={verb === "refresh" ? "secondary" : "primary"}
-                disabled={busy}
-                onClick={() => {
-                  move(verb);
-                }}
-              >
-                {t(`recs.action.${verb}`)}
-              </Button>
-            ))}
-          {allowed.has("send_back") && (
             <Button
-              kind="danger--tertiary"
-              disabled={busy}
+              color="red"
+              disabled={busy || reason.trim() === ""}
               onClick={() => {
-                setAsking("send-back");
+                if (asking !== null) move(asking, { reason: reason.trim() });
+                setAsking(null);
+                setReason("");
               }}
             >
-              {t("recs.action.send-back")}
+              {asking === null ? "" : t(`recs.action.${asking}`)}
             </Button>
-          )}
-          {allowed.has("reopen") && (
-            <Button
-              kind="danger--tertiary"
-              disabled={busy}
-              onClick={() => {
-                setAsking("reopen");
-              }}
-            >
-              {t("recs.action.reopen")}
-            </Button>
-          )}
-        </div>
-      )}
-      {allowed.has("edit") && r.supporting_source === "entered" && (
-        <Support
-          rec={r}
-          exponent={exponent}
-          busy={busy}
-          onSupport={(body) => {
-            move("support", body);
-          }}
-        />
-      )}
-      <Items
-        rec={r}
-        exponent={exponent}
-        editable={allowed.has("edit")}
-        busy={busy}
-        onRemove={(itemId) => {
-          changes.moveItem.mutate({ profileId, itemId, verb: "remove" });
-        }}
-        onLink={(itemId, journalId) => {
-          changes.moveItem.mutate({ profileId, itemId, verb: "link", body: { journal_id: journalId } });
-        }}
-      />
-      {changes.moveItem.error !== null && <ProblemNotice error={changes.moveItem.error} lowContrast issues />}
-      {allowed.has("edit") && (
-        <AddItem
-          periodEnd={r.period_end}
-          exponent={exponent}
-          busy={busy}
-          error={changes.addItem.error}
-          onAdd={(item, done) => {
-            changes.addItem.mutate({ profileId, item }, { onSuccess: done });
-          }}
-        />
-      )}
-      {allowed.has("reassign") && (
-        <Reassign
-          high={r.risk === "high"}
-          busy={busy}
-          onReassign={(body) => {
-            move("reassign", body);
-          }}
-        />
-      )}
-      <Facts rec={r} exponent={exponent} />
-      <section>
-        <h2 className="section-title">{t("recs.history")}</h2>
-        <ol className="timeline">
-          {r.history.map((event, i) => (
-            <li key={`${event.at}-${String(i)}`}>
-              <span className="timeline__what">{t(`recs.event.${event.action}`)}</span> <PersonName id={event.actor} />
-              <span className="muted"> · {formatDateTime(event.at)}</span>
-              {event.note !== null && <blockquote className="timeline__reason">{event.note}</blockquote>}
-            </li>
-          ))}
-        </ol>
-      </section>
+          </Group>
+        </Stack>
+      </Modal>
     </>
   );
 }
@@ -241,105 +270,85 @@ export function ReconciliationPage() {
 function Balances({ rec, exponent }: { rec: ReconciliationDetail; exponent: number }) {
   const state = differenceState(rec);
   const money = (minor: bigint | null) =>
-    minor === null ? <span className="muted">—</span> : <Money minor={minor} currency={rec.currency} exponent={exponent} />;
+    minor === null ? <span>—</span> : <Money minor={minor} currency={rec.currency} exponent={exponent} />;
+  const tone = state === "outside" ? "red" : state === "explained" || state === "within" ? "teal" : undefined;
+  const block = (label: string, value: bigint | null, hint?: string, colour?: string) => (
+    <Paper withBorder radius="md" p="md" shadow="xs">
+      <Text size="xs" c="dimmed" fw={600}>
+        {label}
+      </Text>
+      <Text fz={22} fw={700} mt={4} c={colour} className="recon-balance__value" style={{ fontVariantNumeric: "tabular-nums" }}>
+        {money(value)}
+      </Text>
+      {hint !== undefined && (
+        <Text size="xs" c="dimmed" mt={4}>
+          {hint}
+        </Text>
+      )}
+    </Paper>
+  );
   return (
-    <section aria-label={t("recs.balances")} className="recon-balances">
-      <div className="recon-balance">
-        <div className="recon-balance__label">{t("recs.gl")}</div>
-        <div className="recon-balance__value">{money(rec.gl_minor)}</div>
-        <div className="muted">
-          {rec.gl_read_at === null ? t("recs.notRead") : t("recs.readAt", { at: formatDateTime(rec.gl_read_at) })}
-        </div>
-      </div>
-      <div className="recon-balance">
-        <div className="recon-balance__label">{t("recs.supporting")}</div>
-        <div className="recon-balance__value">{money(rec.supporting_minor)}</div>
-        <div className="muted">
-          {rec.supporting_note ?? (rec.supporting_source === "entered" ? t("recs.notEntered") : t("recs.notComputed"))}
-        </div>
-      </div>
-      <div className="recon-balance">
-        <div className="recon-balance__label">{t("recs.items", { count: rec.item_count })}</div>
-        <div className="recon-balance__value">{money(rec.items_minor)}</div>
-      </div>
-      <div className="recon-balance">
-        <div className="recon-balance__label">{t("recs.unexplained")}</div>
-        <div className={`recon-balance__value${state === "outside" ? " amount-outside" : ""}`}>
-          {money(rec.unexplained_minor)}
-        </div>
-        <div className="muted">
-          {t(`recs.difference.${state}`, { tolerance: formatMoney(rec.tolerance_minor, rec.currency, exponent) })}
-        </div>
-      </div>
-    </section>
+    <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="md" component="section" aria-label={t("recs.balances")}>
+      {block(
+        t("recs.gl"),
+        rec.gl_minor,
+        rec.gl_read_at === null ? t("recs.notRead") : t("recs.readAt", { at: formatDateTime(rec.gl_read_at) }),
+      )}
+      {block(
+        t("recs.supporting"),
+        rec.supporting_minor,
+        rec.supporting_note ?? (rec.supporting_source === "entered" ? t("recs.notEntered") : t("recs.notComputed")),
+      )}
+      {block(t("recs.items", { count: rec.item_count }), rec.items_minor)}
+      {block(
+        t("recs.unexplained"),
+        rec.unexplained_minor,
+        t(`recs.difference.${state}`, { tolerance: formatMoney(rec.tolerance_minor, rec.currency, exponent) }),
+        tone,
+      )}
+    </SimpleGrid>
   );
 }
 
-function Facts({ rec, exponent }: { rec: ReconciliationDetail; exponent: number }) {
+function Profile({ rec, exponent }: { rec: ReconciliationDetail; exponent: number }) {
+  const facts: Fact[] = [
+    { label: t("recs.preparer"), value: <PersonName id={rec.preparer} /> },
+    { label: t("recs.reviewer"), value: <PersonName id={rec.reviewer} /> },
+  ];
+  if (rec.approver !== null) facts.push({ label: t("recs.approver"), value: <PersonName id={rec.approver} /> });
+  facts.push(
+    { label: t("recs.supportingSource"), value: t(`recs.source.${rec.supporting_source}`) },
+    { label: t("recs.frequency"), value: t(`recs.frequency.${rec.frequency}`) },
+    { label: t("recs.tolerance"), value: <Money minor={rec.tolerance_minor} currency={rec.currency} exponent={exponent} /> },
+    { label: t("recs.version"), value: `${rec.profiles_id} v${String(rec.profiles_version)}` },
+  );
+  if (rec.previous !== null) {
+    facts.push({
+      label: t("recs.lastCertified"),
+      value: (
+        <>
+          {formatPeriod(rec.previous.period)}:{" "}
+          {rec.previous.gl_minor === null ? "" : (
+            <Money minor={rec.previous.gl_minor} currency={rec.currency} exponent={exponent} />
+          )}
+        </>
+      ),
+    });
+  }
+  if (rec.auto_evidence !== null && rec.auto_rule !== null) {
+    facts.push({ label: t("recs.autoCertified"), value: t(`recs.rule.${rec.auto_rule}`) });
+  }
   return (
-    <section>
-      <h2 className="section-title">{t("recs.profile")}</h2>
-      <dl className="facts">
-        <div className="facts__row">
-          <dt>{t("recs.preparer")}</dt>
-          <dd>
-            <PersonName id={rec.preparer} />
-          </dd>
-        </div>
-        <div className="facts__row">
-          <dt>{t("recs.reviewer")}</dt>
-          <dd>
-            <PersonName id={rec.reviewer} />
-          </dd>
-        </div>
-        {rec.approver !== null && (
-          <div className="facts__row">
-            <dt>{t("recs.approver")}</dt>
-            <dd>
-              <PersonName id={rec.approver} />
-            </dd>
-          </div>
+    <Panel title={t("recs.profile")}>
+      <Stack gap="sm">
+        <Facts items={facts} />
+        {rec.instructions !== "" && (
+          <Text size="sm" className="prewrap">
+            {rec.instructions}
+          </Text>
         )}
-        <div className="facts__row">
-          <dt>{t("recs.supportingSource")}</dt>
-          <dd>{t(`recs.source.${rec.supporting_source}`)}</dd>
-        </div>
-        <div className="facts__row">
-          <dt>{t("recs.frequency")}</dt>
-          <dd>{t(`recs.frequency.${rec.frequency}`)}</dd>
-        </div>
-        <div className="facts__row">
-          <dt>{t("recs.tolerance")}</dt>
-          <dd>
-            <Money minor={rec.tolerance_minor} currency={rec.currency} exponent={exponent} />
-          </dd>
-        </div>
-        <div className="facts__row">
-          <dt>{t("recs.version")}</dt>
-          <dd>
-            {rec.profiles_id} v{rec.profiles_version}
-          </dd>
-        </div>
-        {rec.previous !== null && (
-          <div className="facts__row">
-            <dt>{t("recs.lastCertified")}</dt>
-            <dd>
-              {formatPeriod(rec.previous.period)}:{" "}
-              {rec.previous.gl_minor === null ? "" : (
-                <Money minor={rec.previous.gl_minor} currency={rec.currency} exponent={exponent} />
-              )}
-            </dd>
-          </div>
-        )}
-        {rec.auto_evidence !== null && rec.auto_rule !== null && (
-          <div className="facts__row">
-            <dt>{t("recs.autoCertified")}</dt>
-            <dd>{t(`recs.rule.${rec.auto_rule}`)}</dd>
-          </div>
-        )}
-      </dl>
-      {rec.instructions !== "" && <p className="prewrap">{rec.instructions}</p>}
-    </section>
+      </Stack>
+    </Panel>
   );
 }
 
@@ -353,40 +362,42 @@ function Support({ rec, exponent, busy, onSupport }: {
   const [note, setNote] = useState(rec.supporting_note ?? "");
   const parsed = parseAmount(amount, exponent);
   return (
-    <section className="modal-form">
-      <h2 className="section-title">{t("recs.support")}</h2>
-      <TextInput
-        id="recon-supporting"
-        labelText={t("recs.supportingAmount", { currency: rec.currency })}
-        value={amount}
-        invalid={amount !== "" && parsed === null}
-        invalidText={t("recs.amountInvalid")}
-        onChange={(e) => {
-          setAmount(e.target.value);
-        }}
-      />
-      <TextArea
-        id="recon-supporting-note"
-        labelText={t("recs.supportingNote")}
-        value={note}
-        maxLength={4000}
-        onChange={(e) => {
-          setNote(e.target.value);
-        }}
-      />
-      <div className="form-actions">
-        <Button
-          kind="tertiary"
-          size="sm"
-          disabled={busy || parsed === null || note.trim() === ""}
-          onClick={() => {
-            if (parsed !== null) onSupport({ supporting_minor: parsed, note: note.trim() });
+    <Panel title={t("recs.support")}>
+      <Stack gap="sm">
+        <TextInput
+          id="recon-supporting"
+          label={t("recs.supportingAmount", { currency: rec.currency })}
+          value={amount}
+          inputMode="decimal"
+          error={amount !== "" && parsed === null ? t("recs.amountInvalid") : undefined}
+          onChange={(event) => {
+            setAmount(event.currentTarget.value);
           }}
-        >
-          {t("recs.action.support")}
-        </Button>
-      </div>
-    </section>
+        />
+        <Textarea
+          id="recon-supporting-note"
+          label={t("recs.supportingNote")}
+          value={note}
+          maxLength={4000}
+          autosize
+          minRows={2}
+          onChange={(event) => {
+            setNote(event.currentTarget.value);
+          }}
+        />
+        <Group>
+          <Button
+            variant="light"
+            disabled={busy || parsed === null || note.trim() === ""}
+            onClick={() => {
+              if (parsed !== null) onSupport({ supporting_minor: parsed, note: note.trim() });
+            }}
+          >
+            {t("recs.action.support")}
+          </Button>
+        </Group>
+      </Stack>
+    </Panel>
   );
 }
 
@@ -400,106 +411,121 @@ function Items({ rec, exponent, editable, busy, onRemove, onLink }: {
 }) {
   const [linking, setLinking] = useState<string | null>(null);
   const [journal, setJournal] = useState("");
-  return (
-    <section>
-      <h2 className="section-title">{t("recs.itemsTitle")}</h2>
-      <p className="tag-row" aria-label={t("recs.ages")}>
-        {AGE_BUCKETS.map((bucket) => (
-          <Tag key={bucket} size="sm" type={bucket === "over-90" && rec.ages[bucket]?.count ? "red" : "gray"}>
-            {t(`recs.age.${bucket}`)}: {rec.ages[bucket]?.count ?? 0}
-          </Tag>
-        ))}
-      </p>
-      {rec.items.length === 0 ? (
-        <p className="empty-state">{t("recs.noItems")}</p>
-      ) : (
-        <TableContainer>
-          <div className="table-scroll" role="region" aria-label={t("recs.itemsTitle")} tabIndex={0}>
-            <Table size="sm" aria-label={t("recs.itemsTitle")}>
-              <TableHead>
-                <TableRow>
-                  <TableHeader>{t("recs.item.kind")}</TableHeader>
-                  <TableHeader>{t("recs.item.description")}</TableHeader>
-                  <TableHeader>{t("recs.item.arose")}</TableHeader>
-                  <TableHeader>{t("recs.item.age")}</TableHeader>
-                  <TableHeader className="cell-number">{t("recs.item.amount")}</TableHeader>
-                  <TableHeader>{t("recs.item.journal")}</TableHeader>
-                  {editable && <TableHeader>{t("recs.item.actions")}</TableHeader>}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {rec.items.map((item: ReconItem) => (
-                  <TableRow key={item.item_id} className={item.removed ? "item-removed" : undefined}>
-                    <TableCell>{t(`recs.kind.${item.kind}`)}</TableCell>
-                    <TableCell>
-                      {item.description}
-                      {item.reference !== "" && <span className="muted"> · {item.reference}</span>}
-                      {item.carried_from !== null && <span className="muted"> · {t("recs.carried")}</span>}
-                      {item.removed && <span className="muted"> · {t("recs.removed")}</span>}
-                    </TableCell>
-                    <TableCell>
-                      {formatDate(item.arose_on)}
-                      {item.expected_clear_on !== null && (
-                        <span className="muted"> · {t("recs.clears", { date: formatDate(item.expected_clear_on) })}</span>
-                      )}
-                    </TableCell>
-                    <TableCell>{item.age_days}</TableCell>
-                    <TableCell className="cell-number">
-                      <Money minor={item.amount_minor} currency={rec.currency} exponent={exponent} />
-                    </TableCell>
-                    <TableCell>
-                      {item.journal_id === null ? "" : <Link to={`/journals/${item.journal_id}`}>{t("recs.journal")}</Link>}
-                    </TableCell>
-                    {editable && (
-                      <TableCell>
-                        {!item.removed && (
-                          <div className="row-actions">
-                            <Button
-                              kind="ghost"
-                              size="sm"
-                              disabled={busy}
-                              onClick={() => {
-                                onRemove(item.item_id);
-                              }}
-                            >
-                              {t("recs.action.remove")}
-                            </Button>
-                            <Button
-                              kind="ghost"
-                              size="sm"
-                              disabled={busy}
-                              onClick={() => {
-                                setLinking(item.item_id);
-                                setJournal("");
-                              }}
-                            >
-                              {t("recs.action.link")}
-                            </Button>
-                          </div>
-                        )}
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </TableContainer>
-      )}
-      {linking !== null && (
-        <div className="modal-form">
-          <TextInput
-            id="recon-link-journal"
-            labelText={t("recs.journalId")}
-            value={journal}
-            onChange={(e) => {
-              setJournal(e.target.value);
-            }}
-          />
-          <div className="form-actions">
+  const columns: TableColumn<ReconItem>[] = [
+    { key: "kind", header: t("recs.item.kind"), cell: (item) => t(`recs.kind.${item.kind}`) },
+    {
+      key: "description",
+      header: t("recs.item.description"),
+      cell: (item) => (
+        <Text size="sm" td={item.removed ? "line-through" : undefined} c={item.removed ? "dimmed" : undefined}>
+          {item.description}
+          {item.reference !== "" && ` · ${item.reference}`}
+          {item.carried_from !== null && ` · ${t("recs.carried")}`}
+          {item.removed && ` · ${t("recs.removed")}`}
+        </Text>
+      ),
+    },
+    {
+      key: "arose",
+      header: t("recs.item.arose"),
+      cell: (item) => (
+        <Stack gap={0}>
+          <Text size="sm" style={{ whiteSpace: "nowrap" }}>
+            {formatDate(item.arose_on)}
+          </Text>
+          {item.expected_clear_on !== null && (
+            <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
+              {t("recs.clears", { date: formatDate(item.expected_clear_on) })}
+            </Text>
+          )}
+        </Stack>
+      ),
+    },
+    { key: "age", header: t("recs.item.age"), numeric: true, cell: (item) => item.age_days },
+    {
+      key: "amount",
+      header: t("recs.item.amount"),
+      numeric: true,
+      cell: (item) => <Money minor={item.amount_minor} currency={rec.currency} exponent={exponent} />,
+    },
+    {
+      key: "journal",
+      header: t("recs.item.journal"),
+      cell: (item) =>
+        item.journal_id === null ? null : (
+          <Anchor component={Link} to={`/journals/${item.journal_id}`} size="sm">
+            {t("recs.journal")}
+          </Anchor>
+        ),
+    },
+  ];
+  if (editable) {
+    columns.push({
+      key: "actions",
+      header: t("recs.item.actions"),
+      cell: (item) =>
+        !item.removed && (
+          <Stack gap={2} align="flex-start">
             <Button
-              kind="tertiary"
-              size="sm"
+              variant="subtle"
+              color="red"
+              size="compact-xs"
+              disabled={busy}
+              onClick={() => {
+                onRemove(item.item_id);
+              }}
+            >
+              {t("recs.action.remove")}
+            </Button>
+            <Button
+              variant="subtle"
+              size="compact-xs"
+              disabled={busy}
+              onClick={() => {
+                setLinking(item.item_id);
+                setJournal("");
+              }}
+            >
+              {t("recs.action.link")}
+            </Button>
+          </Stack>
+        ),
+    });
+  }
+  return (
+    <Panel title={t("recs.itemsTitle")}>
+      <Stack gap="sm">
+        <Group gap={6} aria-label={t("recs.ages")} role="group">
+          {AGE_BUCKETS.map((bucket) => (
+            <Badge
+              key={bucket}
+              variant="light"
+              radius="sm"
+              tt="none"
+              color={bucket === "over-90" && rec.ages[bucket]?.count ? "red" : "gray"}
+            >
+              {t(`recs.age.${bucket}`)}: {rec.ages[bucket]?.count ?? 0}
+            </Badge>
+          ))}
+        </Group>
+        {rec.items.length === 0 ? (
+          <Empty>{t("recs.noItems")}</Empty>
+        ) : (
+          <RecordTable label={t("recs.itemsTitle")} rows={rec.items} columns={columns} rowKey={(item) => item.item_id} />
+        )}
+        {linking !== null && (
+          <Group gap="sm" align="flex-end">
+            <TextInput
+              id="recon-link-journal"
+              label={t("recs.journalId")}
+              value={journal}
+              w={360}
+              onChange={(event) => {
+                setJournal(event.currentTarget.value);
+              }}
+            />
+            <Button
+              variant="light"
               disabled={busy || journal.trim() === ""}
               onClick={() => {
                 onLink(linking, journal.trim());
@@ -509,18 +535,18 @@ function Items({ rec, exponent, editable, busy, onRemove, onLink }: {
               {t("recs.action.link")}
             </Button>
             <Button
-              kind="ghost"
-              size="sm"
+              variant="subtle"
+              color="gray"
               onClick={() => {
                 setLinking(null);
               }}
             >
               {t("journal.confirm.back")}
             </Button>
-          </div>
-        </div>
-      )}
-    </section>
+          </Group>
+        )}
+      </Stack>
+    </Panel>
   );
 }
 
@@ -542,102 +568,108 @@ function AddItem({ periodEnd, exponent, busy, error, onAdd }: {
   const ready =
     description.trim() !== "" && parsed !== null && parsed !== 0n && arose !== "" && (!needsClear || clears !== "");
   return (
-    <section className="modal-form">
-      <h2 className="section-title">{t("recs.addItem")}</h2>
-      <div className="form-grid">
-        <Select
-          id="recon-item-kind"
-          labelText={t("recs.item.kind")}
-          value={kind}
-          onChange={(e) => {
-            setKind(e.target.value as NewReconItem["kind"]);
-          }}
-        >
-          {ITEM_KINDS.map((k) => (
-            <SelectItem key={k.kind} value={k.kind} text={t(`recs.kind.${k.kind}`)} />
-          ))}
-        </Select>
+    <Panel title={t("recs.addItem")}>
+      <Stack gap="sm">
+        <Grid gap="md" align="flex-end">
+          <Grid.Col span={{ base: 12, sm: 6, lg: 3 }}>
+            <Select
+              id="recon-item-kind"
+              label={t("recs.item.kind")}
+              allowDeselect={false}
+              data={ITEM_KINDS.map((k) => ({ value: k.kind, label: t(`recs.kind.${k.kind}`) }))}
+              value={kind}
+              onChange={(value) => {
+                if (value !== null) setKind(value);
+              }}
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 6, lg: 3 }}>
+            <TextInput
+              id="recon-item-amount"
+              label={t("recs.item.amountSigned")}
+              value={amount}
+              inputMode="decimal"
+              error={amount !== "" && (parsed === null || parsed === 0n) ? t("recs.amountInvalid") : undefined}
+              onChange={(event) => {
+                setAmount(event.currentTarget.value);
+              }}
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 6, lg: 3 }}>
+            <TextInput
+              id="recon-item-arose"
+              type="date"
+              label={t("recs.item.arose")}
+              value={arose}
+              max={periodEnd}
+              onChange={(event) => {
+                setArose(event.currentTarget.value);
+              }}
+            />
+          </Grid.Col>
+          {needsClear && (
+            <Grid.Col span={{ base: 12, sm: 6, lg: 3 }}>
+              <TextInput
+                id="recon-item-clears"
+                type="date"
+                label={t("recs.item.clears")}
+                value={clears}
+                min={arose}
+                onChange={(event) => {
+                  setClears(event.currentTarget.value);
+                }}
+              />
+            </Grid.Col>
+          )}
+        </Grid>
         <TextInput
-          id="recon-item-amount"
-          labelText={t("recs.item.amountSigned")}
-          value={amount}
-          invalid={amount !== "" && (parsed === null || parsed === 0n)}
-          invalidText={t("recs.amountInvalid")}
-          onChange={(e) => {
-            setAmount(e.target.value);
+          id="recon-item-description"
+          label={t("recs.item.description")}
+          value={description}
+          maxLength={2000}
+          onChange={(event) => {
+            setDescription(event.currentTarget.value);
           }}
         />
         <TextInput
-          id="recon-item-arose"
-          type="date"
-          labelText={t("recs.item.arose")}
-          value={arose}
-          max={periodEnd}
-          onChange={(e) => {
-            setArose(e.target.value);
+          id="recon-item-reference"
+          label={t("recs.item.reference")}
+          value={reference}
+          maxLength={200}
+          onChange={(event) => {
+            setReference(event.currentTarget.value);
           }}
         />
-        {needsClear && (
-          <TextInput
-            id="recon-item-clears"
-            type="date"
-            labelText={t("recs.item.clears")}
-            value={clears}
-            min={arose}
-            onChange={(e) => {
-              setClears(e.target.value);
+        {error !== null && <ProblemNotice error={error} issues />}
+        <Group>
+          <Button
+            variant="light"
+            disabled={busy || !ready}
+            onClick={() => {
+              if (parsed === null) return;
+              onAdd(
+                {
+                  kind,
+                  description: description.trim(),
+                  amount_minor: parsed,
+                  arose_on: arose,
+                  ...(reference.trim() === "" ? {} : { reference: reference.trim() }),
+                  ...(needsClear ? { expected_clear_on: clears } : {}),
+                },
+                () => {
+                  setDescription("");
+                  setReference("");
+                  setAmount("");
+                  setClears("");
+                },
+              );
             }}
-          />
-        )}
-      </div>
-      <TextInput
-        id="recon-item-description"
-        labelText={t("recs.item.description")}
-        value={description}
-        maxLength={2000}
-        onChange={(e) => {
-          setDescription(e.target.value);
-        }}
-      />
-      <TextInput
-        id="recon-item-reference"
-        labelText={t("recs.item.reference")}
-        value={reference}
-        maxLength={200}
-        onChange={(e) => {
-          setReference(e.target.value);
-        }}
-      />
-      {error !== null && <ProblemNotice error={error} lowContrast issues />}
-      <div className="form-actions">
-        <Button
-          kind="tertiary"
-          size="sm"
-          disabled={busy || !ready}
-          onClick={() => {
-            if (parsed === null) return;
-            onAdd(
-              {
-                kind,
-                description: description.trim(),
-                amount_minor: parsed,
-                arose_on: arose,
-                ...(reference.trim() === "" ? {} : { reference: reference.trim() }),
-                ...(needsClear ? { expected_clear_on: clears } : {}),
-              },
-              () => {
-                setDescription("");
-                setReference("");
-                setAmount("");
-                setClears("");
-              },
-            );
-          }}
-        >
-          {t("recs.action.addItem")}
-        </Button>
-      </div>
-    </section>
+          >
+            {t("recs.action.addItem")}
+          </Button>
+        </Group>
+      </Stack>
+    </Panel>
   );
 }
 
@@ -650,25 +682,29 @@ function Reassign({ high, busy, onReassign }: {
   const [reviewer, setReviewer] = useState<Person | null>(null);
   const [approver, setApprover] = useState<Person | null>(null);
   return (
-    <section className="reassign">
-      <h2 className="section-title">{t("recs.reassign")}</h2>
-      <PeoplePicker id="recon-preparer" label={t("recs.newPreparer")} onChange={setPreparer} />
-      <PeoplePicker id="recon-reviewer" label={t("recs.newReviewer")} onChange={setReviewer} />
-      {high && <PeoplePicker id="recon-approver" label={t("recs.newApprover")} onChange={setApprover} />}
-      <Button
-        kind="tertiary"
-        size="sm"
-        disabled={busy || (preparer === null && reviewer === null && approver === null)}
-        onClick={() => {
-          onReassign({
-            ...(preparer === null ? {} : { preparer: preparer.user_id }),
-            ...(reviewer === null ? {} : { reviewer: reviewer.user_id }),
-            ...(approver === null ? {} : { approver: approver.user_id }),
-          });
-        }}
-      >
-        {t("recs.action.reassign")}
-      </Button>
-    </section>
+    <Panel title={t("recs.reassign")}>
+      <Stack gap="sm">
+        <SimpleGrid cols={{ base: 1, md: high ? 3 : 2 }} spacing="md">
+          <PeoplePicker id="recon-preparer" label={t("recs.newPreparer")} onChange={setPreparer} />
+          <PeoplePicker id="recon-reviewer" label={t("recs.newReviewer")} onChange={setReviewer} />
+          {high && <PeoplePicker id="recon-approver" label={t("recs.newApprover")} onChange={setApprover} />}
+        </SimpleGrid>
+        <Group>
+          <Button
+            variant="light"
+            disabled={busy || (preparer === null && reviewer === null && approver === null)}
+            onClick={() => {
+              onReassign({
+                ...(preparer === null ? {} : { preparer: preparer.user_id }),
+                ...(reviewer === null ? {} : { reviewer: reviewer.user_id }),
+                ...(approver === null ? {} : { approver: approver.user_id }),
+              });
+            }}
+          >
+            {t("recs.action.reassign")}
+          </Button>
+        </Group>
+      </Stack>
+    </Panel>
   );
 }

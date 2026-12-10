@@ -33,6 +33,20 @@ export async function choose(field: Locator, option: string | RegExp | { value: 
   await expect(list).toBeHidden();
 }
 
+/** The values one of the UI's dropdowns offers: read from the list it opens (Mantine renders none until then), which
+ * is closed again. */
+export async function offered(field: Locator): Promise<string[]> {
+  await field.click();
+  const list = field.page().getByRole("listbox");
+  await expect(list).toBeVisible();
+  const values = await list
+    .locator('[role="option"]')
+    .evaluateAll((options) => options.map((option) => option.getAttribute("value") ?? ""));
+  await field.page().keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  return values;
+}
+
 /** Work in an entity and, if given, a period ("2026-12"): the context the top bar keeps for every page. */
 export async function workIn(page: Page, entity: string, period?: string): Promise<void> {
   await choose(page.getByRole("combobox", { name: "Entity" }).first(), { value: entity });

@@ -250,7 +250,7 @@ function ContextBar() {
         id="context-period"
         label={t("context.period")}
         size="xs"
-        w={170}
+        w={190}
         allowDeselect={false}
         data={[
           { value: "", label: t("context.allPeriods") },

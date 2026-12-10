@@ -4383,6 +4383,82 @@ def _gate_14a() -> Gate:
 GATES["14a"] = _gate_14a()
 
 
+# ---------------------------------------------------------------------------------------------- Stage 14b
+# The close's screens 14b moved onto Mantine and AG Grid (ADR-0030).
+_MOVED_14B: Final = (
+    "src/components/PeoplePicker.tsx",
+    "src/pages/close/ChecklistPage.tsx",
+    "src/pages/close/FluxPage.tsx",
+    "src/pages/close/PeriodsPage.tsx",
+    "src/pages/close/ReconciliationPage.tsx",
+    "src/pages/close/ReconciliationsPage.tsx",
+    "src/pages/ledger/LedgerLinesPage.tsx",
+    "src/pages/ledger/LedgerPage.tsx",
+    "src/pages/ledger/TieOutsPage.tsx",
+    "src/pages/admin/RunsPage.tsx",
+)
+
+
+def _moved_14b(_: dict[str, StepResult]) -> tuple[bool, str]:
+    still = [name for name in _MOVED_14B if '"@carbon/react"' in (REPO / "frontend" / name).read_text(encoding="utf-8")]
+    return not still, (
+        f"{len(_MOVED_14B)} screens and shared pieces on Mantine and AG Grid"
+        if not still
+        else f"still on Carbon's components: {', '.join(still)}"
+    )
+
+
+_14B_BROWSER: Final = (
+    "@smoke the controller sees an entity's periods and the moves each allows",
+    "the controller downloads a period's evidence pack, one ZIP",
+    "@smoke the board shows a period's tasks by status, and a task its history",
+    "a preparer marks a close task prepared on the board",
+    "the flux review shows each account's change and what still needs explaining",
+    "the ledger shows September's balances and drills down to an account's posted lines",
+    "@smoke a period's reconciliations are counted by status and risk",
+    "the controller generates a period's reconciliations and reads every GL balance",
+    "a high-risk reconciliation goes from its preparer through review to approval",
+    "the controller computes the supporting balances, and a computed reconciliation reads them",
+    "a controller reads the ERP tie-out, the ERP's uploads and the posting tie-out",
+    "a preparer doesn't see the tie-outs",
+    "a controller sees the entity's journaling and posting runs",
+)
+
+_14B_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The close's screens (periods, the checklist board, flux, account reconciliations, the ledger and its lines, "
+        "the tie-outs, runs) and the people picker are on Mantine and AG Grid, with no Carbon component left in them",
+        _moved_14b,
+    ),
+    (
+        "The browser suite on the close's screens, with axe on each: a period's moves and evidence pack, the board and "
+        "a task prepared, the flux review, the ledger's drill-down and roll-forward, a reconciliation from preparer to "
+        "approval and the supporting balances, the tie-outs and the runs; the periods offered read from the dropdown, "
+        "so a stack that has them never skips",
+        lambda r: _combine(
+            _browser_tests(*_14B_BROWSER),
+            _browsers(r, {"chromium": 40, "firefox": 12, "webkit": 12}),
+        ),
+    ),
+]
+
+
+def _gate_14b() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (14a): {name}", check)
+        for name, check in GATES["14a"].criteria
+    ]
+    return Gate(
+        number="14b",
+        title="Stage 14b: the close's screens in the new design",
+        steps=_12a_steps("14b"),
+        criteria=[*_14B_CRITERIA, *regression],
+    )
+
+
+GATES["14b"] = _gate_14b()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

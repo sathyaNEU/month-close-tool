@@ -3,7 +3,7 @@
 // because it is high risk. December is a quarter's last month, so every sample profile is due in it.
 import type { APIRequestContext } from "@playwright/test";
 
-import { apiAs, expect, expectAccessible, signIn, test, workIn } from "./kit";
+import { apiAs, choose, expect, expectAccessible, signIn, test, workIn } from "./kit";
 
 const PERIOD = "2026-12";
 const CASH = `/api/v1/reconciliations/US01/${PERIOD}/cash_operating`;
@@ -71,7 +71,7 @@ test("a high-risk reconciliation goes from its preparer through review to approv
   await page.getByRole("button", { name: "Save the supporting balance" }).click();
   await expect(page.getByText("Fully explained")).toBeVisible();
   // An item the difference doesn't need puts it outside the tolerance, until it is removed.
-  await page.getByLabel("Kind").selectOption("list_component");
+  await choose(page.getByRole("combobox", { name: "Kind" }), { value: "list_component" });
   await page.getByLabel("Amount (negative to reduce)").fill("1.00");
   await page.getByLabel("Description").fill("A deposit counted twice");
   await page.getByRole("button", { name: "Add the item" }).click();
