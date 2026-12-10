@@ -30,6 +30,7 @@ import type {
   GroupAssignment,
   HistoryEntry,
   ItemAdded,
+  LineAdded,
   Journal,
   JournalComment,
   JournalCommentList,
@@ -298,6 +299,24 @@ export const api = {
     key: string, body?: object) =>
     data(
       request<Reconciliation>(`${RC}/${entityId}/${period}/${profileId}/items/${itemId}:${verb}`, {
+        method: "POST",
+        idempotencyKey: key,
+        ...(body === undefined ? {} : { body }),
+      }),
+    ),
+  // Stage 17b: a prepaid or accrual reconciliation's schedule
+  addScheduleLine: (entityId: string, period: string, profileId: string, line: NewScheduleLine, key: string) =>
+    data(
+      request<LineAdded>(`${RC}/${entityId}/${period}/${profileId}/schedule`, {
+        method: "POST",
+        body: line,
+        idempotencyKey: key,
+      }),
+    ),
+  moveScheduleLine: (entityId: string, period: string, profileId: string, lineId: string, verb: "remove" | "settle",
+    key: string, body?: object) =>
+    data(
+      request<Reconciliation>(`${RC}/${entityId}/${period}/${profileId}/schedule/${lineId}:${verb}`, {
         method: "POST",
         idempotencyKey: key,
         ...(body === undefined ? {} : { body }),
@@ -831,4 +850,14 @@ export interface NewReconItem {
   arose_on: string;
   expected_clear_on?: string;
   journal_id?: string;
+}
+/** Stage 17b: a schedule line. A prepaid line has a term in months from its first month (`starts`); an accrual was
+ * accrued in `starts` and is expected to settle in `expected_by`. */
+export interface NewScheduleLine {
+  description: string;
+  reference?: string;
+  amount_minor: bigint;
+  starts: string;
+  months?: number;
+  expected_by?: string;
 }

@@ -1,5 +1,17 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, late night: 17b built)
+
+- **17b built** ([stage-17b-summary.md](stage-17b-summary.md), [ADR-0045](../adr/0045-reconciliation-thresholds-and-matching.md)).
+  - A profile's template: standard, bank, prepaid or accrual.
+  - A prepaid or accrual reconciliation's supporting balance is its schedule's, computed by the system and carried forward.
+  - A bank reconciliation is laid out as one.
+  - The sample's operating cash is a bank reconciliation, and a new carrier accrual reconciliation is an accrual one.
+  - Migration 0035, three routes, gate 17b.
+- **Running now:** the shared gates run of 15e-2 to 16e-1 at 21affa2.
+- **Next:** that run's reports; a shared run of 16e2, 16e3, 17a and 17b; then 17c (action plans, checklists and statements).
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, late night: Stage 17 planned, 17a built)
 
 - **Stage 17 planned** ([stage-17-plan.md](stage-17-plan.md), approved automatically): Account Reconciliations in four parts.

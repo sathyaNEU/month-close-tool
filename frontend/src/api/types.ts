@@ -104,6 +104,10 @@ export type ReconRisk = Reconciliation["risk"];
 export type GeneratedReconciliations = Schemas["GeneratedReconciliations"];
 export type RefreshedReconciliations = Schemas["RefreshedReconciliations"];
 export type ItemAdded = Schemas["ItemAdded"];
+export type ReconSchedule = Schemas["ReconSchedule"]; // Stage 17b: a prepaid or accrual reconciliation's schedule
+export type ReconScheduleLine = Schemas["ReconScheduleLine"];
+export type LineAdded = Schemas["LineAdded"];
+export type ReconTemplate = Reconciliation["template"];
 // Stage 8c-2: supporting balances.
 export type SupportingRun = Schemas["SupportingRun"];
 export type SupportingRunList = Schemas["SupportingRunList"];

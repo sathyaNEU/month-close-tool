@@ -9,6 +9,9 @@ reviews them, and erin 1005 approves the high-risk ones after him. The accounts 
   supporting-balances job; operating cash's is entered from the bank statement.
 - **Low risk:** suspense, certified automatically at a zero balance; and the chargeback reserve, quarterly, certified
   automatically when it is within 100.00 of the last certified balance.
+- **Templates** (Stage 17b): operating cash is a bank reconciliation, its supporting balance the statement's; the
+  carrier accrual (labels shipped, not yet invoiced) is an accrual reconciliation, its supporting balance the accruals
+  its schedule holds open. The sample chart has no prepaid account, so no sample profile is prepaid.
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ SAMPLE_RECON_PROFILES: Final = ReconProfiles(
             preparer=ALICE,
             reviewer=DAVE,
             approver=ERIN,
+            template="bank",
             instructions="Tie the GL to the bank statement's closing balance; list outstanding items.",
         ),
         ReconProfile(
@@ -68,6 +72,19 @@ SAMPLE_RECON_PROFILES: Final = ReconProfiles(
             supporting="seller_payables",
             tolerance_minor={"USD": 100},
             instructions="The payables the subledger holds open at the period's end (template 12).",
+        ),
+        ReconProfile(
+            profile_id="carrier_accrual",
+            name="Carrier accrual to the labels not yet invoiced",
+            account="2410",
+            entities=US01,
+            preparer=ALICE,
+            reviewer=DAVE,
+            template="accrual",
+            supporting="schedule",
+            tolerance_minor={"USD": 100},
+            instructions="List each month's labels shipped and not yet invoiced; settle an accrual when its invoice "
+            "arrives.",
         ),
         ReconProfile(
             profile_id="suspense",

@@ -1,12 +1,15 @@
 // Account reconciliations in the browser (Stage 8c): a period's reconciliations by status and risk, and one worked
 // from generation to approval: its GL balance read, supported and explained by its preparer, reviewed, and approved
-// because it is high risk. December is a quarter's last month, so every sample profile is due in it.
+// because it is high risk. December is a quarter's last month, so every sample profile is due in it. Stage 17b: the
+// cash reconciliation is laid out as a bank reconciliation, and the carrier accrual's supporting balance is its
+// schedule's.
 import type { APIRequestContext } from "@playwright/test";
 
 import { apiAs, choose, expect, expectAccessible, signIn, test, workIn } from "./kit";
 
 const PERIOD = "2026-12";
 const CASH = `/api/v1/reconciliations/US01/${PERIOD}/cash_operating`;
+const CARRIER = `/api/v1/reconciliations/US01/${PERIOD}/carrier_accrual`;
 const key = () => ({ "Idempotency-Key": crypto.randomUUID() });
 
 /** December's reconciliations generated (by the controller, through the API), with operating cash open again. */
@@ -22,6 +25,25 @@ async function cashOpen(request: APIRequestContext): Promise<void> {
     const reopened = await dave.post(`${CASH}:reopen`, {
       headers: key(),
       data: { reason: "The browser suite works it again." },
+    });
+    expect(reopened.status(), await reopened.text()).toBe(200);
+  }
+}
+
+/** December's carrier accrual reconciliation (Stage 17b), generated if an earlier version's generation left it out,
+ * and open. */
+async function carrierOpen(request: APIRequestContext): Promise<void> {
+  const dave = await apiAs(request, "dave");
+  if ((await dave.get(CARRIER)).status() === 404) {
+    const made = await dave.post("/api/v1/reconciliations", { headers: key(), data: { entity_id: "US01", period: PERIOD } });
+    expect([201, 409], await made.text()).toContain(made.status());
+  }
+  const found = await dave.get(CARRIER);
+  expect(found.status(), await found.text()).toBe(200);
+  if (((await found.json()) as { status: string }).status !== "open") {
+    const reopened = await dave.post(`${CARRIER}:reopen`, {
+      headers: key(),
+      data: { reason: "The browser suite adds to its schedule." },
     });
     expect(reopened.status(), await reopened.text()).toBe(200);
   }
@@ -66,10 +88,12 @@ test("a high-risk reconciliation goes from its preparer through review to approv
   await expect(page.getByText("The GL balance was read again.")).toBeVisible({ timeout: 90_000 });
   const balances = page.getByRole("region", { name: "Balances" });
   const gl = (await balances.locator(".recon-balance__value").first().innerText()).replace(/[^0-9.-]/g, "");
-  await page.getByLabel("Supporting balance (USD)").fill(gl);
+  await page.getByLabel("Statement's closing balance (USD)").fill(gl); // Stage 17b: a bank reconciliation
   await page.getByLabel("Its source and document").fill("December's bank statement, closing balance.");
   await page.getByRole("button", { name: "Save the supporting balance" }).click();
   await expect(page.getByText("Fully explained")).toBeVisible();
+  const bank = page.getByRole("table", { name: "Bank reconciliation" });
+  await expect(bank.getByRole("row", { name: /^Difference/ })).toContainText("0.00");
   // An item the difference doesn't need puts it outside the tolerance, until it is removed.
   await choose(page.getByRole("combobox", { name: "Kind" }), { value: "list_component" });
   await page.getByLabel("Amount (negative to reduce)").fill("1.00");
@@ -95,6 +119,36 @@ test("a high-risk reconciliation goes from its preparer through review to approv
   await expect(page.getByText("Approved: the reconciliation is certified.")).toBeVisible();
   await expect(page.locator(".tag-row").first()).toContainText("Certified");
   await expect(page.getByRole("list").filter({ hasText: "Approved" }).first()).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("an accrual reconciliation's schedule gives its supporting balance, and an accrual is settled", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  await carrierOpen(request);
+  const labels = `November's labels ${String(Date.now())}`; // the stack keeps earlier runs' lines
+  await signIn(page, "alice");
+  await page.goto(`/reconciliations/US01/${PERIOD}/carrier_accrual`);
+  await expect(page.getByRole("heading", { level: 1, name: /^2410 Carrier accrual/ })).toBeVisible();
+  const form = page.getByRole("region", { name: "Add an accrual" });
+  await form.getByLabel("Amount (USD)").fill("250.00");
+  await form.getByLabel("Month accrued").fill("2026-11");
+  await form.getByLabel("Month expected to settle").fill("2026-11");
+  await form.getByLabel("Description").fill(labels);
+  await form.getByRole("button", { name: "Add the line" }).click();
+  const schedule = page.getByRole("table", { name: "Accrual schedule" });
+  const row = schedule.getByRole("row", { name: new RegExp(labels) });
+  await expect(row).toContainText("Overdue"); // still open after November
+  await expect(page.getByText(/^its accrual schedule: \d+ accruals? open at 2026-12-31$/)).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: `Settle ${labels}` }).click();
+  const settle = page.getByRole("region", { name: `Settle ${labels}` });
+  await settle.getByLabel("How it settled (the invoice or payment, optional)").fill("Carrier invoice, December");
+  await settle.getByRole("button", { name: "Settle" }).click();
+  await expect(row).toContainText("Settled");
+  await expect(row).toContainText("settled in December 2026");
   await expectAccessible(page);
 });
 

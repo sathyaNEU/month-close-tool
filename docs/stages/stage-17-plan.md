@@ -64,11 +64,81 @@ What's missing is mostly around that core:
 3. **Prepaid:** a schedule of prepaid items, each with an amount, a first month and a term in months, amortized straight-line with the rounding in the last month. The supporting balance is the unamortized remainder at the period's end. The schedule carries forward, and the period's amortization can be drafted as a journal.
 4. **Accrual:** a schedule of accruals, each with an amount, the month it was accrued, and the month it is expected to settle. The supporting balance is what is open at the period's end. An accrual past its expected month is flagged.
 
+*Detailed 2026-12-10, before building it, as one part with its gate:*
+
+- **The contract:**
+  - a profile's `template`: `standard` (as now), `bank`, `prepaid` or `accrual`;
+  - a new supporting source, `schedule`, which a prepaid or accrual profile has, and only those;
+  - a bank profile's supporting balance is entered: the statement's closing balance, with the statement in its note.
+- **The arithmetic** (`close_contracts.config.reconciliation`):
+  - a prepaid line of an amount, a first month and a term in months is amortized straight-line. Each month takes the amount divided by the term, rounded down, and the last month takes what is left, so the total is exact;
+  - the unamortized remainder at a period's end, and the period's amortization;
+  - an accrual of an amount, the month it was accrued, the month it was expected to settle, and the month it settled (none while open). It is open at a period's end when it was accrued by then and hadn't settled. One past its expected month is overdue;
+  - the supporting balance is the remainders of a prepaid schedule (a debit balance), or the negated total of the open accruals (a credit balance, as the GL shows a liability).
+- **The app:**
+  - migration 0035 adds `reconciliation_schedule_lines` (insert-only for the app's role, except marking a line removed or settled), a reconciliation's `template`, and the new event actions;
+  - generating a reconciliation carries the previous certified one's live lines: prepaid lines not yet fully amortized, and accruals still open;
+  - its preparer adds a line, removes one, and settles an accrual, while the reconciliation is open. Each is audited, and the supporting balance is computed again from the schedule;
+  - a refresh computes it too, and it can't be typed in.
+- **Routes:**
+  - `POST .../{profile_id}/schedule` adds a line;
+  - `POST .../{profile_id}/schedule/{line_id}:remove` removes one;
+  - `POST .../{profile_id}/schedule/{line_id}:settle` settles an accrual in a month up to the period.
+
+  All three need `close.prepare` and the preparer's assignment, and all are idempotent. A reconciliation's detail lists its schedule: each line's remainder or whether it is open, the period's amortization, and the overdue accruals.
+- **On screen:**
+  - a schedule panel for prepaid and accrual reconciliations, with its lines and a form to add one;
+  - for a bank reconciliation, the classic layout: the statement's balance, the deposits in transit and outstanding payments (its timing items), the adjusted bank balance, the book balance and the bank items not yet booked (its adjustments).
+- **The evidence pack** carries the schedule lines (`reconciliation_schedule_lines.csv`).
+- **Tests:**
+  - the contract: the amortization's rounding, every month, and a term of one; an accrual's states;
+  - the app: lines added, removed and settled, the supporting balance computed, lines carried forward, refusals (not the preparer, not open, a settle month after the period, a prepaid line settled), and the evidence pack;
+  - Vitest: the schedule's words and the bank layout's arithmetic;
+  - a browser test with axe: a line added and what it gives shown. (As built: the sample chart has no prepaid account, so the test works the sample's carrier accrual, an accrual flagged and settled; the prepaid schedule is tested in the app and on screen in Vitest.)
+- Gate 17b, ADR-0045's 17b section.
+
 ## 17c decisions (outline)
 
 1. **Action plans:** a required adjustment gets an owner, a due date and what will be done. The plan is done with a note. An overdue plan is flagged on the reconciliation, and an entity's open plans are listed.
 2. **Checklists:** a profile names up to 20 questions. The preparer answers each (yes, no, or not applicable; a comment for no) before preparing. The answers are frozen with the preparation, and the reviewer sees them.
 3. **Statements:** a certification statement each sign-off affirms, recorded with its version.
+
+*Detailed 2026-12-10, before building it, as two parts with a gate each:*
+
+**17c-1, action plans.**
+
+- **A plan** belongs to a required adjustment listed on a reconciliation and not yet linked to its journal. It names:
+  - an owner, someone who holds `journal.prepare` in the entity, since they will book it;
+  - a due date, on or after the day the item arose;
+  - what will be done, 1 to 2,000 characters.
+
+  An item has at most one open plan.
+- **Migration 0036** adds `reconciliation_action_plans`, insert-only for the app's role except closing a plan (a column-level grant on its status and who closed it, when and why). It also adds the history's new actions and a notification kind, `action_plan`.
+- **Moves:**
+  - the reconciliation's preparer sets a plan while the reconciliation is open. Setting another on the same item withdraws the open one;
+  - its owner or the preparer marks it done with a note, at any status of the reconciliation, while the period takes entries. A booked adjustment is often booked after its reconciliation is certified;
+  - each move is audited and in the reconciliation's history. The owner is notified when a plan is set (in the app; by email once an email service is chosen).
+- **Overdue:** a plan still open after its due date is flagged on the reconciliation and counted in the period's list.
+- **Carried forward:** an adjustment carried to the next period carries its open plan, naming the plan it came from. The earlier plan is marked carried.
+- **Lists:** a reconciliation's detail shows each adjustment's plan. `GET /reconciliations/action-plans?entity_id=` lists an entity's plans by due date (open, overdue, mine, or all), paged, for those who read the entity.
+- **The evidence pack** carries `reconciliation_action_plans.csv`.
+- **On screen:** an adjustment's plan on the reconciliation, with a form to set one and to mark it done; and an Action plans page under Reconciliations.
+- **Tests:** the app (set, withdrawn, done, refused, carried, overdue, listed, notified, evidence pack); Vitest; a browser test with axe; gate 17c1.
+
+**17c-2, checklists and statements.**
+
+- **A checklist:** a profile names up to 20 questions, each an id and its text (1 to 500 characters). A reconciliation copies them when it is generated.
+  - Its preparer answers each, while it is open: yes, no, or not applicable, with a comment (required for no). Every change is in the history.
+  - Preparing is refused until every question is answered and every no has a comment. The preparation's history records the answers as they were.
+  - Sending back and reopening keep the answers, for the preparer to change.
+  - The reviewer and the approver see them.
+- **Statements:** a profile set may name what the preparer, the reviewer and the approver each affirm, 1 to 2,000 characters each. A reconciliation copies them when it is generated.
+  - Each sign-off that has a statement sends `affirmed`, the SHA-256 of the statement the person was shown. Without it, or with another statement's, it is refused.
+  - The history records the statement's hash and the profile set's version.
+  - Without statements, the sign-offs are as before.
+- **Migration 0037:** the reconciliation's checklist, answers and statements, and the history's new action.
+- **On screen:** a checklist panel with the answers, and each sign-off's statement in a dialog the person affirms.
+- **Tests:** the contract (limits); the app (answered, refused unanswered, frozen at preparation, affirmed, refused unaffirmed); Vitest; a browser test with axe; gate 17c2.
 
 ## 17d decisions (outline)
 

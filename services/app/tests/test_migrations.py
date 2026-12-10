@@ -50,6 +50,7 @@ TABLES = {
     "journal_extract_journals",
     "journal_comments",  # Stage 16d-1
     "journal_links",
+    "reconciliation_schedule_lines",  # Stage 17b
 }  # fmt: skip
 
 
@@ -164,6 +165,11 @@ def test_up_down_up_is_clean_and_keeps_the_privilege_rules(engine: Engine, admin
         "TRUNCATE journal_comments",
         "UPDATE journal_links SET url = 'https://elsewhere.example'",  # ...and a link only ever gets marked removed
         "DELETE FROM journal_links",
+        "UPDATE reconciliation_schedule_lines SET amount_minor = 1",  # Stage 17b: a schedule line's amount...
+        "UPDATE reconciliation_schedule_lines SET months = 1",  # ...and its months never change...
+        "UPDATE reconciliation_schedule_lines SET starts = '2026-01'",
+        "DELETE FROM reconciliation_schedule_lines",  # ...and it is marked removed, never deleted
+        "TRUNCATE reconciliation_schedule_lines",
     ):
         with pytest.raises(ProgrammingError, match="permission denied"), engine.begin() as tx:
             tx.execute(text(statement))

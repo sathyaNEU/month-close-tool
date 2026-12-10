@@ -14,6 +14,9 @@
     POST .../{profile_id}/items                                 its preparer lists a reconciling item
     POST .../{profile_id}/items/{item_id}:remove                and removes one
     POST .../{profile_id}/items/{item_id}:link                  and links one to its journal
+    POST .../{profile_id}/schedule                              its preparer adds a schedule line (Stage 17b)
+    POST .../{profile_id}/schedule/{line_id}:remove             and removes one
+    POST .../{profile_id}/schedule/{line_id}:settle             and settles an accrual in a month up to the period
     POST .../{profile_id}:prepare                               its preparer prepares it
     POST .../{profile_id}:review                                its reviewer reviews it (certifying, below high risk)
     POST .../{profile_id}:approve                               its approver certifies a high-risk one
@@ -22,8 +25,8 @@
     POST .../{profile_id}:reassign                              the controller reassigns it
 
 Reads need ``journal.read`` in the entity. Generating, refreshing the period's, starting a supporting-balances run,
-reopening and reassigning need ``period.manage``; a reconciliation's own refresh, its supporting balance, its items
-and preparing it ``close.prepare``; reviewing, approving and sending back ``close.review``. Acting on a
+reopening and reassigning need ``period.manage``; a reconciliation's own refresh, its supporting balance, its items,
+its schedule and preparing it ``close.prepare``; reviewing, approving and sending back ``close.review``. Acting on a
 reconciliation assigned to someone else is a 409. A refresh reads the GL before its transaction, after the idempotent
 replay check, like 8b's checks.
 """
@@ -43,6 +46,7 @@ from close_app import idempotency, paging
 from close_app.api_models import (
     GeneratedReconciliations,
     ItemAdded,
+    LineAdded,
     Reconciliation,
     ReconciliationDetail,
     ReconciliationPage,
@@ -66,7 +70,7 @@ from close_app.routers.journals import readable_entities
 from close_contracts.config.envelope import PRINCIPAL
 from close_contracts.config.journal_workflow import PERIOD
 from close_contracts.config.journaling import ENTITY
-from close_contracts.config.reconciliation import MAX_MINOR, ItemKind
+from close_contracts.config.reconciliation import MAX_MINOR, MAX_TERM_MONTHS, ItemKind
 
 
 class ProfileConvertor(Convertor[str]):
@@ -88,6 +92,7 @@ Entity = Annotated[str, Query(pattern=ENTITY)]
 Period = Annotated[str, Query(pattern=PERIOD)]
 ONE = "/reconciliations/{entity_id}/{period:period}/{profile_id:profile}"
 ITEM = ONE + "/items/{item_id:uuid}"
+LINE = ONE + "/schedule/{line_id:uuid}"
 
 
 class PeriodBody(BaseModel):
@@ -116,6 +121,24 @@ class ItemBody(BaseModel):
 class LinkBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     journal_id: UUID
+
+
+class LineBody(BaseModel):
+    """A schedule line (Stage 17b): a prepaid line names its term in ``months``; an accrual names ``expected_by``."""
+
+    model_config = ConfigDict(extra="forbid")
+    description: str = Field(min_length=1, max_length=2000)
+    reference: str = Field(default="", max_length=200)
+    amount_minor: int = Field(ge=1, le=MAX_MINOR, description="Positive: the schedule's sign comes from its kind.")
+    starts: str = Field(pattern=PERIOD, description="A prepaid line's first month amortized; an accrual's month.")
+    months: int | None = Field(default=None, ge=1, le=MAX_TERM_MONTHS, description="A prepaid line's term.")
+    expected_by: str | None = Field(default=None, pattern=PERIOD, description="When an accrual is expected to settle.")
+
+
+class SettleBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    settled_in: str = Field(pattern=PERIOD, description="The month it settled: from its month accrued to the period.")
+    note: str = Field(default="", max_length=2000, description="How it settled: the invoice or payment, say.")
 
 
 class ReasonBody(BaseModel):
@@ -405,8 +428,10 @@ def _move(
     payload: dict[str, Any],
     step: Any,
     status: int = 200,
+    added: str = "item_id",
 ) -> Any:
-    """A move in one transaction, idempotent, answering with the reconciliation as it now is."""
+    """A move in one transaction, idempotent, answering with the reconciliation as it now is (and, for a move that
+    adds something, its id under ``added``)."""
     target = reconciliations.target(*where)
     require(p, action, [where[0]], target=target)
 
@@ -415,7 +440,7 @@ def _move(
         row: RowMapping = found[0] if isinstance(found, tuple) else found
         out = reconciliations.answer(tx, row, p)
         if isinstance(found, tuple):
-            out["item_id"] = str(found[1])
+            out[added] = str(found[1])
         return status, out, target
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
@@ -586,6 +611,112 @@ def link_reconciliation_item(
         payload={"item_id": str(item_id)} | body.model_dump(mode="json"),
         step=lambda tx: reconciliations.link_item(
             tx, entity_id, period, profile_id, item_id, journal_id=body.journal_id, p=p, request_id=request_id_var.get()
+        ),
+    )
+
+
+@router.post(
+    f"{ONE}/schedule",
+    status_code=201,
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="add_reconciliation_schedule_line",
+    responses=described(LineAdded, status=201),
+)
+def add_reconciliation_schedule_line(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    body: LineBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Add a line to a prepaid or accrual reconciliation's schedule (Stage 17b); its supporting balance is computed
+    again from the schedule."""
+    line = reconciliations.NewLine(
+        description=body.description,
+        reference=body.reference,
+        amount_minor=body.amount_minor,
+        starts=body.starts,
+        months=body.months,
+        expected_by=body.expected_by,
+    )
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload=body.model_dump(mode="json"),
+        status=201,
+        added="line_id",
+        step=lambda tx: reconciliations.add_line(
+            tx, entity_id, period, profile_id, line, p=p, request_id=request_id_var.get()
+        ),
+    )
+
+
+@router.post(
+    f"{LINE}:remove",
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="remove_reconciliation_schedule_line",
+    responses=described(Reconciliation),
+)
+def remove_reconciliation_schedule_line(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    line_id: UUID,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload={"line_id": str(line_id)},
+        step=lambda tx: reconciliations.remove_line(
+            tx, entity_id, period, profile_id, line_id, p=p, request_id=request_id_var.get()
+        ),
+    )
+
+
+@router.post(
+    f"{LINE}:settle",
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="settle_reconciliation_schedule_line",
+    responses=described(Reconciliation),
+)
+def settle_reconciliation_schedule_line(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    line_id: UUID,
+    body: SettleBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload={"line_id": str(line_id)} | body.model_dump(mode="json"),
+        step=lambda tx: reconciliations.settle_line(
+            tx,
+            entity_id,
+            period,
+            profile_id,
+            line_id,
+            settled_in=body.settled_in,
+            note=body.note,
+            p=p,
+            request_id=request_id_var.get(),
         ),
     )
 

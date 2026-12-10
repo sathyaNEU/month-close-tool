@@ -24,6 +24,8 @@
   message and document. And the period's file extracts (Stage 16c-2): who made each and when, its manifest, and the
   journals it holds at the revision and content hash it holds them at.
 - **Comments and links** (Stage 16d-1) on the period's journals: who wrote or added each and when, removed links too.
+- **Reconciliations' schedules** (Stage 17b): every prepaid and accrual line of the period's reconciliations, with who
+  added, settled or removed it and when.
 - **Journal rules' runs** (Stage 16b-2) for the entity and period: who or what asked, the rule's version, what each
   read, made and skipped, and why. The journals themselves carry the rule, its version and, for a prior-period
   adjustment, the period it belongs to; the matched groups whose difference a journal books are linked to it.
@@ -125,6 +127,11 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
     (
         "reconciliation_events.csv",
         "SELECT * FROM reconciliation_events WHERE entity_id = :e AND period = :p ORDER BY at, event_id",
+    ),
+    (  # Stage 17b: prepaid and accrual reconciliations' schedules, removed lines too
+        "reconciliation_schedule_lines.csv",
+        "SELECT * FROM reconciliation_schedule_lines WHERE entity_id = :e AND period = :p "
+        "ORDER BY profile_id, starts, created_at, line_id",
     ),
     (  # Stage 15e-3: the matching items each of the period's reconciling items was made of
         "reconciliation_item_matches.csv",

@@ -12,10 +12,20 @@ from pydantic import ValidationError
 from close_contracts.config.reconciliation import (
     ReconProfile,
     ReconProfiles,
+    accrual_open,
+    accrual_overdue,
     age_bucket,
     age_days,
     allowance,
+    amortized_by,
+    amortized_in,
     auto_certifies,
+    last_month,
+    month_after,
+    months_from,
+    previous_period,
+    schedule_balance,
+    unamortized,
     unexplained,
     within,
 )
@@ -185,3 +195,90 @@ def test_the_matched_rule_needs_a_run_after_the_period_and_no_stale_item() -> No
         assert reason in evidence["reason"]
     ok, evidence = auto_certifies("matched", **base | {"unexplained_minor": 1}, matching=read)
     assert (ok, evidence["reason"]) == (False, "the difference isn't explained")
+
+
+def test_a_template_names_where_its_supporting_balance_comes_from() -> None:
+    """Stage 17b: a prepaid or accrual reconciliation's balance is its schedule's, and only theirs; a bank
+    reconciliation's is the statement's, entered."""
+    assert profile().template == "standard"
+    assert profile(template="prepaid", supporting="schedule").supporting == "schedule"
+    assert profile(template="accrual", supporting="schedule").template == "accrual"
+    assert profile(template="bank").supporting == "entered"
+    for fields, message in (
+        ({"template": "prepaid"}, "is its schedule"),
+        ({"supporting": "schedule"}, "is its schedule"),
+        ({"template": "standard", "supporting": "schedule"}, "is its schedule"),
+        ({"template": "bank", "supporting": "schedule"}, "is its schedule"),
+        ({"template": "bank", "supporting": "psp_balance"}, "the statement's, entered"),
+        ({"template": "monthly"}, "Input should be"),
+    ):
+        with pytest.raises(ValidationError, match=message):
+            profile(**fields)
+
+
+def test_months_count_across_a_year() -> None:
+    assert (
+        months_from("2026-11", "2027-02"),
+        months_from("2026-09", "2026-09"),
+        months_from("2026-09", "2026-07"),
+    ) == (
+        3,
+        0,
+        -2,
+    )
+    assert (month_after("2026-11", 2), month_after("2026-01", -1), month_after("2026-12", 13)) == (
+        "2027-01",
+        "2025-12",
+        "2028-01",
+    )
+    assert (previous_period("2026-01"), previous_period("2026-10")) == ("2025-12", "2026-09")
+    assert (last_month("2026-09", 3), last_month("2026-07", 12), last_month("2026-05", 1)) == (
+        "2026-11",
+        "2027-06",
+        "2026-05",
+    )
+
+
+def test_a_prepaid_line_amortizes_straight_line_with_the_rounding_in_its_last_month() -> None:
+    """Each month the amount divided by the term, rounded down; the last month what is left, so the total is exact."""
+    months = ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"]
+    assert [amortized_in(1_000, "2026-09", 3, m) for m in months] == [0, 333, 333, 334, 0]
+    assert [unamortized(1_000, "2026-09", 3, m) for m in months] == [1_000, 667, 334, 0, 0]
+    assert sum(amortized_in(1_000, "2026-09", 3, m) for m in months) == 1_000
+    assert [amortized_in(5, "2026-12", 3, m) for m in ("2026-12", "2027-01", "2027-02")] == [1, 1, 3]  # across years
+    assert (amortized_by(700, "2026-09", 1, "2026-08"), amortized_by(700, "2026-09", 1, "2026-09")) == (0, 700)
+    assert [amortized_in(2, "2026-01", 12, f"2026-{m:02d}") for m in range(1, 13)] == [0] * 11 + [2]  # under 1 a month
+    for amount, months_ in ((1, 1), (1_234_567, 7), (10**18 - 1, 360)):
+        last = last_month("2026-01", months_)
+        assert amortized_by(amount, "2026-01", months_, last) == amount
+        assert unamortized(amount, "2026-01", months_, month_after(last, -1)) == amount - amount // months_ * (
+            months_ - 1
+        )
+
+
+def test_an_accrual_is_open_until_it_settles_and_overdue_after_its_month() -> None:
+    assert accrual_open("2026-09", None, "2026-09")
+    assert not accrual_open("2026-10", None, "2026-09")  # not accrued yet
+    assert accrual_open("2026-08", "2026-10", "2026-09")  # settled after the period
+    assert not accrual_open("2026-08", "2026-09", "2026-09")
+    assert accrual_overdue("2026-08", None, "2026-09")
+    assert not accrual_overdue("2026-09", None, "2026-09")  # its month isn't over
+    assert not accrual_overdue("2026-08", "2026-09", "2026-09")  # settled
+    assert not accrual_overdue(None, None, "2026-09")
+
+
+def test_a_schedules_balance_is_its_remainders_or_its_open_accruals_negated() -> None:
+    prepaid = [
+        {"amount_minor": 1_200, "starts": "2026-07", "months": 12},
+        {"amount_minor": 1_000, "starts": "2026-09", "months": 3},
+        {"amount_minor": 600, "starts": "2026-10", "months": 6},
+    ]
+    assert schedule_balance("prepaid", prepaid, "2026-09") == 900 + 667 + 600
+    accruals = [
+        {"amount_minor": 2_500, "starts": "2026-08", "settled_in": "2026-09"},
+        {"amount_minor": 1_000, "starts": "2026-09", "settled_in": None},
+        {"amount_minor": 400, "starts": "2026-09"},
+    ]
+    assert schedule_balance("accrual", accruals, "2026-09") == -1_400  # a credit balance, as the GL shows it
+    assert schedule_balance("accrual", accruals, "2026-08") == -2_500
+    assert schedule_balance("prepaid", [], "2026-09") == 0

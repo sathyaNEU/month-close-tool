@@ -6118,6 +6118,85 @@ def _gate_17a() -> Gate:
 GATES["17a"] = _gate_17a()
 
 
+def _adr_17b(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0045-reconciliation-thresholds-and-matching.md"
+    content = adr.read_text(encoding="utf-8") if adr.exists() else ""
+    status = next((line for line in content.splitlines() if line.startswith("Status: proposed with Stage ")), "")
+    recorded = "17b" in status and "### Templates and their schedules (17b)" in content
+    return recorded, f"ADR-0045 {'records' if recorded else 'does not record'} 17b's decisions"
+
+
+_17B_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A profile's template names where its supporting balance comes from: a prepaid or accrual one's schedule, "
+        "and only theirs, and a bank one's statement, entered; a prepaid line amortizes straight-line with the "
+        "rounding in its last month, exact over every month and across a year; an accrual is open until it settles "
+        "and overdue after its month; a schedule's balance is its remainders, or its open accruals negated",
+        lambda _: _combine(
+            _tests("unit", "test_reconciliation::test_a_template_names_where_its_supporting_balance_comes_from"),
+            _tests("unit", "test_reconciliation::test_months_count_across_a_year"),
+            _tests("unit", "test_reconciliation::test_a_prepaid_line_amortizes_straight_line_with_the_rounding"),
+            _tests("unit", "test_reconciliation::test_an_accrual_is_open_until_it_settles_and_overdue_after_its"),
+            _tests("unit", "test_reconciliation::test_a_schedules_balance_is_its_remainders_or_its_open_accruals"),
+        ),
+    ),
+    (
+        "A prepaid schedule gives the supporting balance, computed again as its preparer adds and removes lines, with "
+        "each line's remainder, the period's amortization and its last month; an accrual is open until settled in a "
+        "month up to the period, flagged past its month; the live lines carry to the next period; only the preparer "
+        "changes an open schedule, the computed balance can't be typed in, a line must fit its template and period, "
+        "and a bank reconciliation has none; the evidence pack holds the schedule's lines",
+        lambda _: _tests("app", "test_reconciliation_schedules::", at_least=5),
+    ),
+    (
+        "Every schedule route is replayed byte for byte, refused to those without the close's preparer role, and "
+        "audited; a schedule line's amount, months and start never change, and it is never deleted; migration 0035 "
+        "goes down and up again",
+        lambda _: _combine(
+            _tests("app", "test_idempotency_all::test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authz_matrix::test_authorization_matrix", at_least=2),
+            _tests("app", "test_authz_matrix::test_the_matrix_covers_every_operation"),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "The schedule's words and the bank layout's arithmetic; on screen, a prepaid schedule's remainders and a line "
+        "removed, an accrual flagged and settled with how, new lines asked for as the server takes them, and the bank "
+        "layout's rows",
+        lambda r: _combine(
+            _vitest(r, at_least=165),
+            _vitest_file(r, "src/pages/close/schedule.test.ts"),
+            _vitest_file(r, "src/pages/close/schedule.render.test.tsx"),
+        ),
+    ),
+    (
+        "In the browser with axe: the sample carrier accrual's schedule gives its supporting balance, an accrual past "
+        "its month flagged and then settled; operating cash laid out as a bank reconciliation, worked to approval",
+        lambda _: _browser_tests(
+            "an accrual reconciliation's schedule gives its supporting balance, and an accrual is settled",
+            "a high-risk reconciliation goes from its preparer through review to approval",
+        ),
+    ),
+    ("ADR-0045 records 17b's decisions", _adr_17b),
+]
+
+
+def _gate_17b() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (17a): {name}", check)
+        for name, check in GATES["17a"].criteria
+    ]
+    return Gate(
+        number="17b",
+        title="Stage 17b: bank, prepaid and accrual reconciliations, and their schedules",
+        steps=_12a_steps("17b"),
+        criteria=[*_17B_CRITERIA, *regression],
+    )
+
+
+GATES["17b"] = _gate_17b()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

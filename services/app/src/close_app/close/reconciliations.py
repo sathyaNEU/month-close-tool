@@ -32,6 +32,9 @@ close tasks (:mod:`close_app.close.checklists`).
 - **The close** waits for every generated reconciliation to be certified and current (:mod:`close_app.close.gate`).
   The ``reconciliations_certified`` check (:func:`check`) also needs every reconciliation the active profiles make
   due to be generated.
+- **Schedules** (Stage 17b): a prepaid or accrual reconciliation's supporting balance is its schedule's, computed again
+  whenever its preparer adds, removes or settles a line, and on each refresh; it can't be typed in. Generating carries
+  the previous certified reconciliation's live lines: prepaid lines not fully amortized, and accruals still open.
 - **History.** Every move adds a row to the insert-only ``reconciliation_events`` and an audit event.
 """
 
@@ -56,11 +59,19 @@ from close_app.journals import periods, store
 from close_app.ledger.balances import balances
 from close_contracts.config.reconciliation import (
     AGE_BUCKETS,
+    MAX_SCHEDULE_LINES,
+    SCHEDULED,
     STALE_AFTER_DAYS,
+    accrual_open,
+    accrual_overdue,
     age_bucket,
     age_days,
     allowance,
+    amortized_in,
     auto_certifies,
+    last_month,
+    schedule_balance,
+    unamortized,
     unexplained,
     within,
 )
@@ -74,11 +85,15 @@ FIELDS: Final = (
     "instructions", "status", "gl_minor", "activity_minor", "gl_lines", "gl_read_at", "supporting_minor",
     "supporting_note", "supporting_run_id", "prepared_by", "prepared_at", "reviewed_by", "reviewed_at", "approved_by",
     "approved_at", "certified_at", "auto_evidence", "generated_by", "generated_at", "row_version", "matching_support",
-    "matching_read", "tolerance_bps", "stale_after_days",
+    "matching_read", "tolerance_bps", "stale_after_days", "template",
 )  # fmt: skip
 ITEM_FIELDS: Final = (
     "item_id", "kind", "description", "reference", "amount_minor", "arose_on", "expected_clear_on", "journal_id",
     "carried_from", "created_by", "created_at", "removed_by", "removed_at",
+)  # fmt: skip
+LINE_FIELDS: Final = (  # Stage 17b
+    "line_id", "kind", "description", "reference", "amount_minor", "starts", "months", "expected_by", "settled_in",
+    "settled_by", "settled_at", "carried_from", "created_by", "created_at", "removed_by", "removed_at",
 )  # fmt: skip
 _TURN: Final = text(  # an entity's period's reconciliation moves, one at a time
     "SELECT pg_advisory_xact_lock(hashtextextended('close.reconciliations:' || :e || ':' || :p, 0))"
@@ -100,9 +115,9 @@ _GENERATED: Final = text(
 _INSERT: Final = text(
     "INSERT INTO reconciliations (entity_id, period, profile_id, profiles_id, profiles_version, name, account, risk, "
     "frequency, preparer, reviewer, approver, supporting_source, currency, tolerance_minor, auto_rule, instructions, "
-    "status, generated_by, matching_support, tolerance_bps, stale_after_days) VALUES (:e, :p, :r, :pid, :pv, :name, "
-    ":account, :risk, :freq, :prep, :rev, :appr, :src, :cur, :tol, :auto, :ins, 'open', :by, CAST(:ms AS jsonb), :bps, "
-    ":stale) "
+    "status, generated_by, matching_support, tolerance_bps, stale_after_days, template) VALUES (:e, :p, :r, :pid, :pv, "
+    ":name, :account, :risk, :freq, :prep, :rev, :appr, :src, :cur, :tol, :auto, :ins, 'open', :by, "
+    "CAST(:ms AS jsonb), :bps, :stale, :tpl) "
     "ON CONFLICT (entity_id, period, profile_id) DO NOTHING RETURNING profile_id"
 )
 _PREVIOUS: Final = text(  # the latest earlier certified reconciliation of the profile
@@ -145,6 +160,34 @@ _TOUCH: Final = text(  # its items changed
     "UPDATE reconciliations SET row_version = row_version + 1 WHERE entity_id = :e AND period = :p AND profile_id = :r"
 )
 _JOURNAL: Final = text("SELECT entity_id, number, status, period FROM journals WHERE journal_id = :j")
+_LINES: Final = text(  # Stage 17b: a reconciliation's schedule, removed lines included
+    "SELECT * FROM reconciliation_schedule_lines WHERE entity_id = :e AND period = :p AND profile_id = :r "
+    "ORDER BY starts, created_at, line_id"
+)
+_LIVE_LINES: Final = text(
+    "SELECT * FROM reconciliation_schedule_lines WHERE entity_id = :e AND period = :p AND profile_id = :r "
+    "AND removed_at IS NULL ORDER BY starts, created_at, line_id"
+)
+_CARRIED_LINES: Final = text(  # the previous certified reconciliation's lines of the template's kind, not removed
+    "SELECT * FROM reconciliation_schedule_lines WHERE entity_id = :e AND period = :prev AND profile_id = :r "
+    "AND kind = :kind AND removed_at IS NULL ORDER BY starts, created_at, line_id"
+)
+_LINE_LOCKED: Final = text(
+    "SELECT * FROM reconciliation_schedule_lines WHERE line_id = :l AND entity_id = :e AND period = :p "
+    "AND profile_id = :r FOR UPDATE"
+)
+_ADD_LINE: Final = text(
+    "INSERT INTO reconciliation_schedule_lines (line_id, entity_id, period, profile_id, kind, description, reference, "
+    "amount_minor, starts, months, expected_by, carried_from, created_by) VALUES (:l, :e, :p, :r, :kind, :desc, :ref, "
+    ":amount, :starts, :months, :expected, :carried, :by)"
+)
+_REMOVE_LINE: Final = text(
+    "UPDATE reconciliation_schedule_lines SET removed_by = :by, removed_at = clock_timestamp() WHERE line_id = :l"
+)
+_SETTLE_LINE: Final = text(
+    "UPDATE reconciliation_schedule_lines SET settled_in = :in, settled_by = :by, settled_at = clock_timestamp() "
+    "WHERE line_id = :l"
+)
 _EVENT: Final = text(
     "INSERT INTO reconciliation_events (event_id, entity_id, period, profile_id, action, actor, note, detail) "
     "VALUES (:id, :e, :p, :r, :a, :by, :note, CAST(:detail AS jsonb))"
@@ -394,6 +437,7 @@ def detail(tx: Connection, p: Principal, entity_id: str, period: str, profile_id
         "period_end": end.isoformat(),
         "items": [item_json(i, end) for i in items],
         "ages": ages,
+        "schedule": schedule_json(tx, row),  # Stage 17b
         "history": history(tx, entity_id, period, profile_id),
     }
 
@@ -560,7 +604,7 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
     if entity is None:
         raise _invalid("The entity isn't in the active entity set", entity_id)
     made: list[str] = []
-    carried = 0
+    carried = carried_lines = 0
     for profile in due:
         key = {"e": entity_id, "p": period, "r": profile.profile_id}
         created = tx.execute(
@@ -581,6 +625,7 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
                 "tol": profile.tolerance(entity.functional_currency),
                 "bps": profile.tolerance_bps,  # Stage 17a
                 "stale": profile.stale_after(),
+                "tpl": profile.template,  # Stage 17b
                 "auto": profile.auto_certify,
                 "ins": profile.instructions,
                 "by": p.user_id,
@@ -592,11 +637,18 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
         previous = tx.execute(_PREVIOUS, key).mappings().first()
         n = 0 if previous is None else tx.execute(_CARRY, key | {"prev": previous["period"], "by": p.user_id}).rowcount
         carried += n
+        lines = 0
+        if profile.template in SCHEDULED:  # Stage 17b: its schedule, and the balance it gives
+            if previous is not None:
+                lines = _carry_lines(tx, key, previous["period"], profile.template, p.user_id)
+            _scheduled(tx, one(tx, entity_id, period, profile.profile_id))
+        carried_lines += lines
         made.append(profile.profile_id)
         detail = {
             "profiles_id": profiles_id,
             "version": version,
             "carried_items": n,
+            "carried_lines": lines,
             "carried_from": None if previous is None else previous["period"],
         }
         _event(
@@ -608,7 +660,13 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
         )
     if not made:
         raise _conflict("The period's reconciliations are generated", f"every one due for {entity_id} in {period}")
-    payload = {"profiles_id": profiles_id, "version": version, "generated": len(made), "carried_items": carried}
+    payload = {
+        "profiles_id": profiles_id,
+        "version": version,
+        "generated": len(made),
+        "carried_items": carried,
+        "carried_lines": carried_lines,
+    }
     event = audit.Event(
         p.user_id,
         "close.reconciliation.generate",
@@ -624,6 +682,7 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
         "profiles_version": version,
         "generated": made,
         "carried_items": carried,
+        "carried_lines": carried_lines,
     }
 
 
@@ -734,6 +793,8 @@ def _record(
     }
     if row["supporting_source"] == "match_set":
         supporting_moved = _matched(tx, row, read, detail)
+    elif row["supporting_source"] == "schedule":
+        supporting_moved = _scheduled(tx, row, detail)
     else:
         supporting_moved = _computed(tx, row, detail) if row["supporting_source"] != "entered" else False
     if row["status"] != "open" and (gl != row["gl_minor"] or supporting_moved):
@@ -885,7 +946,10 @@ def support(
     """The preparer enters the supporting balance, with its source and document."""
     row = _open_for_preparer(tx, entity_id, period, profile_id, p=p)
     if row["supporting_source"] != "entered":
-        why = f"it comes from {row['supporting_source']}: refresh to read the latest supporting-balances run's"
+        why = {
+            "schedule": "it comes from its schedule: add, remove or settle its lines",
+            "match_set": "it comes from its match set: refresh to read its items open at the period's end",
+        }.get(row["supporting_source"], f"it comes from {row['supporting_source']}: refresh to read the latest run's")
         raise _conflict("The supporting balance is computed", why)
     tx.execute(_SUPPORTED, _key(row) | {"s": supporting_minor, "n": note})
     new = _reload(tx, row)
@@ -1015,6 +1079,280 @@ def link_item(
     detail = {"item_id": str(item_id), "journal_id": str(journal_id), "previous": _plain(item["journal_id"])}
     _event(tx, new, "link_item", p.user_id, detail=detail)
     _audit(tx, p.user_id, "link_item", new, request_id, **detail)
+    return new
+
+
+# ---------------------------------------------------------------------------------------------- schedules
+
+
+@dataclass(frozen=True)
+class NewLine:
+    """A schedule line (Stage 17b): a prepaid line has a term in ``months`` from its first month ``starts``; an
+    accrual was accrued in ``starts`` and is expected to settle in ``expected_by``."""
+
+    description: str
+    reference: str
+    amount_minor: int
+    starts: str
+    months: int | None
+    expected_by: str | None
+
+
+def _counted(n: int, what: str) -> str:
+    return f"{n} {what}" if n == 1 else f"{n} {what}s"
+
+
+def _schedule_note(kind: str, lines: list[RowMapping], period: str) -> str:
+    _, end = periods.bounds(period)
+    if kind == "prepaid":
+        left = sum(1 for x in lines if unamortized(int(x["amount_minor"]), x["starts"], int(x["months"]), period))
+        return f"its prepaid schedule: {_counted(left, 'line')} not fully amortized at {end}"
+    still = sum(1 for x in lines if accrual_open(x["starts"], x["settled_in"], period))
+    return f"its accrual schedule: {_counted(still, 'accrual')} open at {end}"
+
+
+def _scheduled(tx: Connection, row: RowMapping, detail: dict[str, Any] | None = None) -> bool:
+    """Compute the supporting balance from the reconciliation's live schedule lines and record it with its note when
+    either changed; whether the balance differs from the one the reconciliation had."""
+    lines = list(tx.execute(_LIVE_LINES, _key(row)).mappings())
+    value = schedule_balance(row["template"], lines, row["period"])
+    note = _schedule_note(row["template"], lines, row["period"])
+    if value != row["supporting_minor"] or note != row["supporting_note"]:
+        tx.execute(_SUPPORTED, _key(row) | {"s": value, "n": note})
+    if detail is not None:
+        detail |= {"supporting_minor": value, "schedule_lines": len(lines)}
+    return row["supporting_minor"] is not None and value != row["supporting_minor"]
+
+
+def _carry_lines(tx: Connection, key: dict[str, Any], previous: str, kind: str, by: str) -> int:
+    """Carry the previous certified reconciliation's live lines: prepaid lines not fully amortized by its period's end,
+    and accruals still open then. Each keeps its months and names the line it was carried from."""
+    found = tx.execute(_CARRIED_LINES, key | {"prev": previous, "kind": kind}).mappings()
+    if kind == "prepaid":
+        live = [x for x in found if unamortized(int(x["amount_minor"]), x["starts"], int(x["months"]), previous)]
+    else:
+        live = [x for x in found if accrual_open(x["starts"], x["settled_in"], previous)]
+    rows = [
+        key
+        | {
+            "l": uuid.uuid4(),
+            "kind": kind,
+            "desc": x["description"],
+            "ref": x["reference"],
+            "amount": x["amount_minor"],
+            "starts": x["starts"],
+            "months": x["months"],
+            "expected": x["expected_by"],
+            "carried": x["line_id"],
+            "by": by,
+        }
+        for x in live
+    ]
+    if rows:
+        tx.execute(_ADD_LINE, rows)
+    return len(rows)
+
+
+def line_json(line: RowMapping, period: str) -> dict[str, Any]:
+    """A schedule line with what it gives at the period's end: a prepaid line's remainder, the period's amortization
+    and its last month; whether an accrual is open, and overdue."""
+    out = {k: _plain(line[k]) for k in LINE_FIELDS}
+    amount, starts = int(line["amount_minor"]), line["starts"]
+    if line["kind"] == "prepaid":
+        months = int(line["months"])
+        given = {
+            "ends": last_month(starts, months),
+            "unamortized_minor": unamortized(amount, starts, months, period),
+            "amortized_in_minor": amortized_in(amount, starts, months, period),
+            "open": None,
+            "overdue": False,
+        }
+    else:
+        given = {
+            "ends": None,
+            "unamortized_minor": None,
+            "amortized_in_minor": None,
+            "open": accrual_open(starts, line["settled_in"], period),
+            "overdue": accrual_overdue(line["expected_by"], line["settled_in"], period),
+        }
+    return out | given | {"removed": line["removed_at"] is not None}
+
+
+def schedule_json(tx: Connection, row: RowMapping) -> dict[str, Any] | None:
+    """A prepaid or accrual reconciliation's schedule: every line, removed ones included, and what the live lines
+    give."""
+    kind = row["template"]
+    if kind not in SCHEDULED:
+        return None
+    lines = [line_json(x, row["period"]) for x in tx.execute(_LINES, _key(row)).mappings()]
+    live = [x for x in lines if not x["removed"]]
+    return {
+        "kind": kind,
+        "lines": lines,
+        "live": len(live),
+        "balance_minor": (
+            sum(x["unamortized_minor"] for x in live)
+            if kind == "prepaid"
+            else -sum(x["amount_minor"] for x in live if x["open"])
+        ),
+        "amortized_in_minor": sum(x["amortized_in_minor"] for x in live) if kind == "prepaid" else None,
+        "open": sum(1 for x in live if x["open"]),
+        "overdue": sum(1 for x in live if x["overdue"]),
+    }
+
+
+def _scheduled_for_preparer(
+    tx: Connection, entity_id: str, period: str, profile_id: str, *, p: Principal
+) -> RowMapping:
+    row = _open_for_preparer(tx, entity_id, period, profile_id, p=p)
+    if row["template"] not in SCHEDULED:
+        why = f"its template is {row['template']}: only prepaid and accrual reconciliations have one"
+        raise _conflict("The reconciliation has no schedule", why)
+    return row
+
+
+def _checked(row: RowMapping, line: NewLine) -> None:
+    """A new line fits its reconciliation's template and period."""
+    period = row["period"]
+    if row["template"] == "prepaid":
+        if line.months is None:
+            raise _invalid("A prepaid line needs its term in months")
+        if line.expected_by is not None:
+            raise _invalid("Only an accrual has a month it is expected to settle")
+        ends = last_month(line.starts, line.months)
+        if ends < period:
+            raise _invalid("The line is fully amortized before the period", f"it amortizes {line.starts} to {ends}")
+        return
+    if line.expected_by is None:
+        raise _invalid("An accrual needs the month it is expected to settle")
+    if line.months is not None:
+        raise _invalid("Only a prepaid line has a term")
+    if line.starts > period:
+        raise _invalid("An accrual can't be accrued after the period", f"{line.starts} is after {period}")
+    if line.expected_by < line.starts:
+        raise _invalid("An accrual can't settle before it is accrued", f"{line.expected_by} is before {line.starts}")
+
+
+def add_line(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    line: NewLine,
+    *,
+    p: Principal,
+    request_id: str | None,
+) -> tuple[RowMapping, uuid.UUID]:
+    """Its preparer adds a line to a prepaid or accrual reconciliation's schedule, which computes its supporting
+    balance again."""
+    row = _scheduled_for_preparer(tx, entity_id, period, profile_id, p=p)
+    _checked(row, line)
+    if len(tx.execute(_LIVE_LINES, _key(row)).all()) >= MAX_SCHEDULE_LINES:
+        raise _conflict(f"A schedule has at most {MAX_SCHEDULE_LINES} lines", "remove lines no longer needed")
+    line_id = uuid.uuid4()
+    tx.execute(
+        _ADD_LINE,
+        _key(row)
+        | {
+            "l": line_id,
+            "kind": row["template"],
+            "desc": line.description,
+            "ref": line.reference,
+            "amount": line.amount_minor,
+            "starts": line.starts,
+            "months": line.months,
+            "expected": line.expected_by,
+            "carried": None,
+            "by": p.user_id,
+        },
+    )
+    _scheduled(tx, row)
+    new = _touched(tx, row)
+    detail = {
+        "line_id": str(line_id),
+        "kind": row["template"],
+        "amount_minor": line.amount_minor,
+        "starts": line.starts,
+        "months": line.months,
+        "expected_by": line.expected_by,
+        "supporting_minor": new["supporting_minor"],
+    }
+    _event(tx, new, "add_line", p.user_id, note=line.description, detail=detail)
+    _audit(tx, p.user_id, "add_line", new, request_id, **detail)
+    return new, line_id
+
+
+def _live_line(tx: Connection, row: RowMapping, line_id: uuid.UUID) -> RowMapping:
+    line = tx.execute(_LINE_LOCKED, _key(row) | {"l": line_id}).mappings().first()
+    if line is None:
+        raise Problem(404, "Not found", f"schedule line {line_id} of {row['profile_id']}", kind="not-found")
+    if line["removed_at"] is not None:
+        raise _conflict("The line was removed", f"by {line['removed_by']}")
+    return line
+
+
+def remove_line(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    line_id: uuid.UUID,
+    *,
+    p: Principal,
+    request_id: str | None,
+) -> RowMapping:
+    """Mark a schedule line removed (it was wrong, or isn't the account's); its row stays."""
+    row = _scheduled_for_preparer(tx, entity_id, period, profile_id, p=p)
+    line = _live_line(tx, row, line_id)
+    tx.execute(_REMOVE_LINE, {"by": p.user_id, "l": line_id})
+    _scheduled(tx, row)
+    new = _touched(tx, row)
+    detail = {
+        "line_id": str(line_id),
+        "kind": line["kind"],
+        "amount_minor": int(line["amount_minor"]),
+        "supporting_minor": new["supporting_minor"],
+    }
+    _event(tx, new, "remove_line", p.user_id, note=line["description"], detail=detail)
+    _audit(tx, p.user_id, "remove_line", new, request_id, **detail)
+    return new
+
+
+def settle_line(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    line_id: uuid.UUID,
+    *,
+    settled_in: str,
+    note: str,
+    p: Principal,
+    request_id: str | None,
+) -> RowMapping:
+    """Its preparer settles an accrual in a month from the one it was accrued in up to the period."""
+    row = _scheduled_for_preparer(tx, entity_id, period, profile_id, p=p)
+    line = _live_line(tx, row, line_id)
+    if line["kind"] != "accrual":
+        raise _conflict("Only an accrual is settled", "a prepaid line amortizes over its term")
+    if line["settled_in"] is not None:
+        raise _conflict("The accrual is settled", f"in {line['settled_in']}, by {line['settled_by']}")
+    if settled_in > period:
+        raise _invalid("An accrual settles in a month up to the period", f"{settled_in} is after {period}")
+    if settled_in < line["starts"]:
+        raise _invalid("An accrual can't settle before it is accrued", f"{settled_in} is before {line['starts']}")
+    tx.execute(_SETTLE_LINE, {"in": settled_in, "by": p.user_id, "l": line_id})
+    _scheduled(tx, row)
+    new = _touched(tx, row)
+    detail = {
+        "line_id": str(line_id),
+        "amount_minor": int(line["amount_minor"]),
+        "settled_in": settled_in,
+        "expected_by": line["expected_by"],
+        "supporting_minor": new["supporting_minor"],
+    }
+    _event(tx, new, "settle_line", p.user_id, note=note or None, detail=detail)
+    _audit(tx, p.user_id, "settle_line", new, request_id, **detail)
     return new
 
 

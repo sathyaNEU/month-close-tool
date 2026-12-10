@@ -381,6 +381,7 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
 
 FLUX_LINE = {"entity_id": "US01", "period": "2026-09", "account": "1110", "explanation": "matrix"}
 RECONCILING_ITEM = {"kind": "list_component", "description": "matrix", "amount_minor": 1, "arose_on": "2026-09-01"}
+SCHEDULE_LINE = {"description": "matrix", "amount_minor": 1, "starts": "2026-09", "expected_by": "2026-10"}
 CLOSE_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8b: on an automatic task, so assignees never matter
     ("GET", "/api/v1/close/checklists", in_us01(READERS), None),
     ("POST", "/api/v1/close/checklists", in_us01(CONTROLLERS), {"entity_id": "US01", "period": "2026-09"}),
@@ -423,6 +424,9 @@ RECONCILIATION_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8c: assigned 
     ("POST", RCO + "/items", in_us01(CLOSE_PREPARERS), RECONCILING_ITEM),
     ("POST", RCO + "/items/{item_id}:remove", in_us01(CLOSE_PREPARERS), None),
     ("POST", RCO + "/items/{item_id}:link", in_us01(CLOSE_PREPARERS), {"journal_id": str(uuid.UUID(int=1))}),
+    ("POST", RCO + "/schedule", in_us01(CLOSE_PREPARERS), SCHEDULE_LINE),  # Stage 17b
+    ("POST", RCO + "/schedule/{line_id}:remove", in_us01(CLOSE_PREPARERS), None),
+    ("POST", RCO + "/schedule/{line_id}:settle", in_us01(CLOSE_PREPARERS), {"settled_in": "2026-09"}),
     ("POST", RCO + ":prepare", in_us01(CLOSE_PREPARERS), None),
     ("POST", RCO + ":review", in_us01(CLOSE_REVIEWERS), None),
     ("POST", RCO + ":approve", in_us01(CLOSE_REVIEWERS), None),
@@ -786,6 +790,7 @@ def _close_world(engine: Engine) -> dict[str, str]:
         "task_id": "matrix_check",
         "profile_id": "matrix_rec",
         "item_id": str(item_id),
+        "line_id": str(uuid.UUID(int=17)),  # Stage 17b: the preparer's refusal comes before the line is looked for
         "supporting_run_id": str(supporting_run),
         "erasure_id": str(erasure_id),
     }

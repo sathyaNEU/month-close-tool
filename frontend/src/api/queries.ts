@@ -29,6 +29,7 @@ import {
   type MatchingGroupQuery,
   type MatchingItemQuery,
   type NewReconItem,
+  type NewScheduleLine,
   type NewView,
   type PeriodVerb,
   type ReconciliationQuery,
@@ -488,7 +489,22 @@ export function useReconciliationChanges(entityId: string, period: string) {
     }) => api.moveReconItem(entityId, period, profileId, itemId, verb, newId(), body),
     onSuccess: refresh,
   });
-  return { generate, refreshAll, move, addItem, moveItem };
+  // Stage 17b: a prepaid or accrual reconciliation's schedule lines
+  const addLine = useMutation({
+    mutationFn: ({ profileId, line }: { profileId: string; line: NewScheduleLine }) =>
+      api.addScheduleLine(entityId, period, profileId, line, newId()),
+    onSuccess: refresh,
+  });
+  const moveLine = useMutation({
+    mutationFn: ({ profileId, lineId, verb, body }: {
+      profileId: string;
+      lineId: string;
+      verb: "remove" | "settle";
+      body?: object;
+    }) => api.moveScheduleLine(entityId, period, profileId, lineId, verb, newId(), body),
+    onSuccess: refresh,
+  });
+  return { generate, refreshAll, move, addItem, moveItem, addLine, moveLine };
 }
 
 /** An entity's supporting-balances runs, refreshed while one is working (Stage 8c-2). */

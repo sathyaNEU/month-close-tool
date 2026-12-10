@@ -17,6 +17,10 @@ reconciliation.
   certified at the same balance; or a balance within the tolerance of the previous certified one. Stage 17a adds
   ``matched``, for a reconciliation supported by a match set: its latest run settled after the period's end, and no
   item still open from the period's end is older than ``stale_after_days``.
+- **Templates** (Stage 17b): ``standard``, ``bank``, ``prepaid`` or ``accrual``. A prepaid or accrual reconciliation's
+  supporting balance is its schedule's (:func:`schedule_balance`): a prepaid line amortizes straight-line
+  (:func:`amortized_by`), and an accrual is open until the month it settles (:func:`accrual_open`). A bank
+  reconciliation's is the statement's closing balance, entered.
 """
 
 from __future__ import annotations
@@ -37,7 +41,11 @@ Frequency = Literal["monthly", "quarterly"]
 # Entered by the preparer, or computed by the supporting-balances job (8c-2): the stored-value roll-forward (template
 # 8), the open seller payables and the payment providers' balances (template 12); or read from a match set's items
 # open at the period's end (Stage 15e-3).
-SupportingSource = Literal["entered", "stored_value", "seller_payables", "psp_balance", "match_set"]
+# Stage 17b: or computed from the reconciliation's own schedule, for a prepaid or accrual template.
+SupportingSource = Literal["entered", "stored_value", "seller_payables", "psp_balance", "match_set", "schedule"]
+Template = Literal["standard", "bank", "prepaid", "accrual"]
+ScheduleKind = Literal["prepaid", "accrual"]
+SCHEDULED: Final[frozenset[str]] = frozenset({"prepaid", "accrual"})  # the templates whose balance is a schedule
 Side = Literal["a", "b", "c"]
 AutoRule = Literal["zero_balance", "no_activity", "within_tolerance_of_last", "matched"]
 ItemKind = Literal["timing", "adjustment", "list_component"]
@@ -47,6 +55,8 @@ AGE_BUCKETS: Final[tuple[AgeBucket, ...]] = ("0-30", "31-60", "61-90", "over-90"
 MAX_MINOR: Final = 10**18 - 1  # the platform's range (close_contracts.money)
 BPS: Final = 10_000  # basis points in a whole
 STALE_AFTER_DAYS: Final = 30  # the matched rule's default: an older open item is not in transit
+MAX_TERM_MONTHS: Final = 360  # Stage 17b: a prepaid line's term
+MAX_SCHEDULE_LINES: Final = 1000  # a reconciliation's live schedule lines
 
 
 class _Strict(BaseModel):
@@ -77,6 +87,7 @@ class ReconProfile(_Strict):
     matching: MatchingSupport | None = None  # Stage 15e-3: with supporting match_set, and only then
     tolerance_minor: dict[str, int] = Field(default_factory=dict)  # by functional currency; absent means zero
     tolerance_bps: int = Field(default=0, ge=0, le=BPS)  # Stage 17a: of the GL balance; the larger allowance wins
+    template: Template = "standard"  # Stage 17b
     auto_certify: AutoRule | None = None
     stale_after_days: int | None = Field(default=None, ge=1, le=3650)  # with matched only; None means 30
     instructions: str = Field(default="", max_length=4000)
@@ -94,6 +105,10 @@ class ReconProfile(_Strict):
             raise ValueError("a high-risk reconciliation is never certified automatically")
         if (self.supporting == "match_set") != (self.matching is not None):
             raise ValueError("a supporting balance from a match set names it in matching, and only then")
+        if (self.template in SCHEDULED) != (self.supporting == "schedule"):
+            raise ValueError("a prepaid or accrual template's supporting balance is its schedule, and only theirs")
+        if self.template == "bank" and self.supporting != "entered":
+            raise ValueError("a bank reconciliation's supporting balance is the statement's, entered")
         if self.auto_certify == "matched" and self.supporting != "match_set":
             raise ValueError("only a reconciliation supported by a match set is certified by its matching")
         if self.stale_after_days is not None and self.auto_certify != "matched":
@@ -148,6 +163,64 @@ class ReconProfiles(_Strict):
 
 
 # ---------------------------------------------------------------------------------------------- the arithmetic
+
+
+def months_from(start: str, period: str) -> int:
+    """How many months ``period`` (YYYY-MM) is after ``start``: 0 for the same month, negative before it."""
+    return (int(period[:4]) - int(start[:4])) * 12 + int(period[5:]) - int(start[5:])
+
+
+def month_after(period: str, months: int) -> str:
+    """The month ``months`` after ``period`` (YYYY-MM); before it when negative."""
+    index = int(period[:4]) * 12 + int(period[5:]) - 1 + months
+    return f"{index // 12:04d}-{index % 12 + 1:02d}"
+
+
+def previous_period(period: str) -> str:
+    """The month before ``period`` (YYYY-MM)."""
+    return month_after(period, -1)
+
+
+def last_month(starts: str, months: int) -> str:
+    """The last month a prepaid line of ``months`` from ``starts`` amortizes."""
+    return month_after(starts, months - 1)
+
+
+def amortized_by(amount_minor: int, starts: str, months: int, period: str) -> int:
+    """How much of a prepaid amount is amortized by the end of ``period`` (Stage 17b): straight-line from ``starts``,
+    each month the amount divided by the term rounded down, and the last month what is left, so the total is exact."""
+    elapsed = min(max(months_from(starts, period) + 1, 0), months)
+    return amount_minor if elapsed == months else amount_minor // months * elapsed
+
+
+def unamortized(amount_minor: int, starts: str, months: int, period: str) -> int:
+    """What is still prepaid at the end of ``period``."""
+    return amount_minor - amortized_by(amount_minor, starts, months, period)
+
+
+def amortized_in(amount_minor: int, starts: str, months: int, period: str) -> int:
+    """The amortization ``period`` books."""
+    return amortized_by(amount_minor, starts, months, period) - amortized_by(
+        amount_minor, starts, months, previous_period(period)
+    )
+
+
+def accrual_open(accrued_in: str, settled_in: str | None, period: str) -> bool:
+    """Whether an accrual is open at the end of ``period``: accrued by then and not settled by then."""
+    return accrued_in <= period and (settled_in is None or settled_in > period)
+
+
+def accrual_overdue(expected_by: str | None, settled_in: str | None, period: str) -> bool:
+    """An accrual still open after the month it was expected to settle."""
+    return expected_by is not None and expected_by < period and (settled_in is None or settled_in > period)
+
+
+def schedule_balance(kind: ScheduleKind, lines: Iterable[Mapping[Any, Any]], period: str) -> int:
+    """A schedule's supporting balance at the end of ``period``: the prepaid remainders (a debit balance), or the open
+    accruals negated (a credit balance, as the GL shows a liability)."""
+    if kind == "prepaid":
+        return sum(unamortized(int(x["amount_minor"]), str(x["starts"]), int(x["months"]), period) for x in lines)
+    return -sum(int(x["amount_minor"]) for x in lines if accrual_open(str(x["starts"]), x.get("settled_in"), period))
 
 
 def unexplained(gl_minor: int, supporting_minor: int, items_minor: Iterable[int]) -> int:

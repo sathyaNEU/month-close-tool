@@ -387,7 +387,7 @@ def _reconciliations(r: Replayer, client: TestClient, ctx: AppContext, fake: Fak
     _versions_and_rejection(r, "reconciliation-profiles", config_id, body, 2)
     rc, october = "/api/v1/reconciliations", {"entity_id": "US01", "period": "2026-10"}
     made = r.post(rc, rc, ADMIN, october)
-    monthly = ["cash_operating", "psp_clearing", "seller_payables", "stored_value", "suspense"]
+    monthly = ["carrier_accrual", "cash_operating", "psp_clearing", "seller_payables", "stored_value", "suspense"]
     assert sorted(made["generated"]) == monthly  # the quarterly reserve isn't due in October
     refreshed = r.post(f"{rc}:refresh", f"{rc}:refresh", ADMIN, october, writes=2)  # the reads; suspense certified
     assert refreshed["auto_certified"] == ["suspense"]
@@ -429,6 +429,7 @@ def _reconciliations(r: Replayer, client: TestClient, ctx: AppContext, fake: Fak
     assert move("cash_operating", "review", "1004")["status"] == "reviewed"  # high risk: its approver certifies
     assert move("cash_operating", "approve", "1005")["status"] == "certified"
     move("psp_clearing", "reassign", ADMIN, {"approver": APPROVER})
+    _schedule(r)
     _handoffs(r)
     _journal_rule(r)  # before the profiles it reads are retired
     retire = {"effective_to": "2027-01-01"}
@@ -451,6 +452,22 @@ def _journal_rule(r: Replayer) -> None:
     _versions_and_rejection(r, "journal-rules", config_id, body, 2)
     retire = {"effective_to": "2027-01-01"}
     r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active["etag"])
+
+
+def _schedule(r: Replayer) -> None:
+    """Stage 17b: the carrier accrual's schedule in October: September's labels accrued and settled by their invoice,
+    and a line added by mistake and removed. Each move computes the supporting balance again."""
+    rc = "/api/v1/reconciliations"
+    lines, at = rc + "/{entity_id}/{period}/{profile_id}/schedule", f"{rc}/US01/2026-10/carrier_accrual/schedule"
+    labels = {"description": "September's labels", "amount_minor": 2_500, "starts": "2026-09", "expected_by": "2026-10"}
+    added = r.post(lines, at, "1001", labels)
+    assert added["supporting_minor"] == -2_500  # a liability: a credit balance
+    invoiced = {"settled_in": "2026-10", "note": "INV-1"}
+    settled = r.post(lines + "/{line_id}:settle", f"{at}/{added['line_id']}:settle", "1001", invoiced)
+    assert settled["supporting_minor"] == 0
+    wrong = r.post(lines, at, "1001", labels | {"description": "entered twice"})
+    removed = r.post(lines + "/{line_id}:remove", f"{at}/{wrong['line_id']}:remove", "1001")
+    assert removed["supporting_minor"] == 0
 
 
 def _handoffs(r: Replayer) -> None:

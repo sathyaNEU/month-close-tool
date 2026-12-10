@@ -22,6 +22,7 @@
           "risk": "high",
           "stale_after_days": null,
           "supporting": "entered",
+          "template": "bank",
           "tolerance_bps": 0,
           "tolerance_minor": {}
         },
@@ -42,6 +43,7 @@
           "risk": "high",
           "stale_after_days": null,
           "supporting": "psp_balance",
+          "template": "standard",
           "tolerance_bps": 0,
           "tolerance_minor": {}
         },
@@ -62,6 +64,7 @@
           "risk": "medium",
           "stale_after_days": null,
           "supporting": "stored_value",
+          "template": "standard",
           "tolerance_bps": 0,
           "tolerance_minor": {
             "USD": 100
@@ -84,6 +87,30 @@
           "risk": "medium",
           "stale_after_days": null,
           "supporting": "seller_payables",
+          "template": "standard",
+          "tolerance_bps": 0,
+          "tolerance_minor": {
+            "USD": 100
+          }
+        },
+        {
+          "account": "2410",
+          "approver": null,
+          "auto_certify": null,
+          "entities": [
+            "US01"
+          ],
+          "frequency": "monthly",
+          "instructions": "List each month's labels shipped and not yet invoiced; settle an accrual when its invoice arrives.",
+          "matching": null,
+          "name": "Carrier accrual to the labels not yet invoiced",
+          "preparer": "1001",
+          "profile_id": "carrier_accrual",
+          "reviewer": "1004",
+          "risk": "medium",
+          "stale_after_days": null,
+          "supporting": "schedule",
+          "template": "accrual",
           "tolerance_bps": 0,
           "tolerance_minor": {
             "USD": 100
@@ -106,6 +133,7 @@
           "risk": "low",
           "stale_after_days": null,
           "supporting": "entered",
+          "template": "standard",
           "tolerance_bps": 0,
           "tolerance_minor": {}
         },
@@ -126,6 +154,7 @@
           "risk": "low",
           "stale_after_days": null,
           "supporting": "entered",
+          "template": "standard",
           "tolerance_bps": 0,
           "tolerance_minor": {
             "USD": 10000

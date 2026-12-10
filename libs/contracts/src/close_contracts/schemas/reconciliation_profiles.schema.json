@@ -157,9 +157,21 @@
             "stored_value",
             "seller_payables",
             "psp_balance",
-            "match_set"
+            "match_set",
+            "schedule"
           ],
           "title": "Supporting",
+          "type": "string"
+        },
+        "template": {
+          "default": "standard",
+          "enum": [
+            "standard",
+            "bank",
+            "prepaid",
+            "accrual"
+          ],
+          "title": "Template",
           "type": "string"
         },
         "tolerance_bps": {

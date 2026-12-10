@@ -4635,6 +4635,10 @@
             "title": "Carried Items",
             "type": "integer"
           },
+          "carried_lines": {
+            "title": "Carried Lines",
+            "type": "integer"
+          },
           "entity_id": {
             "title": "Entity Id",
             "type": "string"
@@ -4665,7 +4669,8 @@
           "profiles_id",
           "profiles_version",
           "generated",
-          "carried_items"
+          "carried_items",
+          "carried_lines"
         ],
         "title": "GeneratedReconciliations",
         "type": "object"
@@ -5390,9 +5395,20 @@
               "stored_value",
               "seller_payables",
               "psp_balance",
-              "match_set"
+              "match_set",
+              "schedule"
             ],
             "title": "Supporting Source",
+            "type": "string"
+          },
+          "template": {
+            "enum": [
+              "standard",
+              "bank",
+              "prepaid",
+              "accrual"
+            ],
+            "title": "Template",
             "type": "string"
           },
           "tolerance_bps": {
@@ -5440,6 +5456,7 @@
           "reviewer",
           "approver",
           "supporting_source",
+          "template",
           "currency",
           "tolerance_minor",
           "tolerance_bps",
@@ -8732,6 +8749,539 @@
           "version"
         ],
         "title": "LedgerLines",
+        "type": "object"
+      },
+      "LineAdded": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "activity_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Minor"
+          },
+          "allowance_from": {
+            "enum": [
+              "amount",
+              "percentage"
+            ],
+            "title": "Allowance From",
+            "type": "string"
+          },
+          "allowance_minor": {
+            "title": "Allowance Minor",
+            "type": "integer"
+          },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "refresh",
+                "edit",
+                "prepare",
+                "review",
+                "approve",
+                "send_back",
+                "reopen",
+                "reassign"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "approver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver"
+          },
+          "auto_evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Evidence"
+          },
+          "auto_rule": {
+            "anyOf": [
+              {
+                "enum": [
+                  "zero_balance",
+                  "no_activity",
+                  "within_tolerance_of_last",
+                  "matched"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Rule"
+          },
+          "certified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certified At"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "frequency": {
+            "enum": [
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Frequency",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "generated_by": {
+            "title": "Generated By",
+            "type": "string"
+          },
+          "gl_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Lines"
+          },
+          "gl_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Minor"
+          },
+          "gl_read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Read At"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "items_minor": {
+            "title": "Items Minor",
+            "type": "integer"
+          },
+          "line_id": {
+            "title": "Line Id",
+            "type": "string"
+          },
+          "matching_read": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconMatchingRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matching_support": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconMatchingSupport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "prepared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared By"
+          },
+          "preparer": {
+            "title": "Preparer",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "profiles_id": {
+            "title": "Profiles Id",
+            "type": "string"
+          },
+          "profiles_version": {
+            "title": "Profiles Version",
+            "type": "integer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "reviewer": {
+            "title": "Reviewer",
+            "type": "string"
+          },
+          "risk": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Risk",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "stale_after_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale After Days"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "prepared",
+              "reviewed",
+              "certified"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "supporting_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Minor"
+          },
+          "supporting_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Note"
+          },
+          "supporting_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Run Id"
+          },
+          "supporting_source": {
+            "enum": [
+              "entered",
+              "stored_value",
+              "seller_payables",
+              "psp_balance",
+              "match_set",
+              "schedule"
+            ],
+            "title": "Supporting Source",
+            "type": "string"
+          },
+          "template": {
+            "enum": [
+              "standard",
+              "bank",
+              "prepaid",
+              "accrual"
+            ],
+            "title": "Template",
+            "type": "string"
+          },
+          "tolerance_bps": {
+            "title": "Tolerance Bps",
+            "type": "integer"
+          },
+          "tolerance_minor": {
+            "title": "Tolerance Minor",
+            "type": "integer"
+          },
+          "unexplained_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unexplained Minor"
+          },
+          "within_tolerance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Tolerance"
+          }
+        },
+        "required": [
+          "entity_id",
+          "period",
+          "profile_id",
+          "profiles_id",
+          "profiles_version",
+          "name",
+          "account",
+          "risk",
+          "frequency",
+          "preparer",
+          "reviewer",
+          "approver",
+          "supporting_source",
+          "template",
+          "currency",
+          "tolerance_minor",
+          "tolerance_bps",
+          "auto_rule",
+          "stale_after_days",
+          "instructions",
+          "status",
+          "gl_minor",
+          "activity_minor",
+          "gl_lines",
+          "gl_read_at",
+          "supporting_minor",
+          "supporting_note",
+          "supporting_run_id",
+          "prepared_by",
+          "prepared_at",
+          "reviewed_by",
+          "reviewed_at",
+          "approved_by",
+          "approved_at",
+          "certified_at",
+          "auto_evidence",
+          "generated_by",
+          "generated_at",
+          "row_version",
+          "items_minor",
+          "item_count",
+          "unexplained_minor",
+          "allowance_minor",
+          "allowance_from",
+          "within_tolerance",
+          "current",
+          "allowed_actions",
+          "line_id"
+        ],
+        "title": "LineAdded",
+        "type": "object"
+      },
+      "LineBody": {
+        "additionalProperties": false,
+        "description": "A schedule line (Stage 17b): a prepaid line names its term in ``months``; an accrual names ``expected_by``.",
+        "properties": {
+          "amount_minor": {
+            "description": "Positive: the schedule's sign comes from its kind.",
+            "maximum": 1e+18,
+            "minimum": 1.0,
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "description": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "expected_by": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When an accrual is expected to settle.",
+            "title": "Expected By"
+          },
+          "months": {
+            "anyOf": [
+              {
+                "maximum": 360.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A prepaid line's term.",
+            "title": "Months"
+          },
+          "reference": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Reference",
+            "type": "string"
+          },
+          "starts": {
+            "description": "A prepaid line's first month amortized; an accrual's month.",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Starts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "amount_minor",
+          "starts"
+        ],
+        "title": "LineBody",
         "type": "object"
       },
       "MatchDifferences": {
@@ -12316,7 +12866,10 @@
               "auto_certify",
               "send_back",
               "reopen",
-              "reassign"
+              "reassign",
+              "add_line",
+              "remove_line",
+              "settle_line"
             ],
             "title": "Action",
             "type": "string"
@@ -12814,6 +13367,272 @@
         "title": "ReconReassignBody",
         "type": "object"
       },
+      "ReconSchedule": {
+        "additionalProperties": false,
+        "properties": {
+          "amortized_in_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amortized In Minor"
+          },
+          "balance_minor": {
+            "title": "Balance Minor",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "prepaid",
+              "accrual"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ReconScheduleLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "live": {
+            "title": "Live",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "lines",
+          "live",
+          "balance_minor",
+          "amortized_in_minor",
+          "open",
+          "overdue"
+        ],
+        "title": "ReconSchedule",
+        "type": "object"
+      },
+      "ReconScheduleLine": {
+        "additionalProperties": false,
+        "description": "A line of a prepaid or accrual reconciliation's schedule (Stage 17b), with what it gives at the period's end.\nA prepaid line amortizes straight-line from ``starts`` over ``months``; an accrual was accrued in ``starts`` and is\nopen until the month it settles.",
+        "properties": {
+          "amortized_in_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amortized In Minor"
+          },
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "carried_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried From"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "ends": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends"
+          },
+          "expected_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected By"
+          },
+          "kind": {
+            "enum": [
+              "prepaid",
+              "accrual"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "line_id": {
+            "title": "Line Id",
+            "type": "string"
+          },
+          "months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Months"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          },
+          "removed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed By"
+          },
+          "settled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled At"
+          },
+          "settled_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled By"
+          },
+          "settled_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled In"
+          },
+          "starts": {
+            "title": "Starts",
+            "type": "string"
+          },
+          "unamortized_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unamortized Minor"
+          }
+        },
+        "required": [
+          "line_id",
+          "kind",
+          "description",
+          "reference",
+          "amount_minor",
+          "starts",
+          "months",
+          "expected_by",
+          "settled_in",
+          "settled_by",
+          "settled_at",
+          "carried_from",
+          "created_by",
+          "created_at",
+          "removed_by",
+          "removed_at",
+          "removed",
+          "ends",
+          "unamortized_minor",
+          "amortized_in_minor",
+          "open",
+          "overdue"
+        ],
+        "title": "ReconScheduleLine",
+        "type": "object"
+      },
       "Reconciliation": {
         "additionalProperties": false,
         "description": "A reconciliation (Stage 8c): a frozen copy of its profile, the balances last recorded and its sign-offs.\n``unexplained_minor`` is the GL balance less the supporting balance less the listed items, once both balances\nare in; ``current`` says whether the GL balance was read after the ledger last changed.",
@@ -13179,9 +13998,20 @@
               "stored_value",
               "seller_payables",
               "psp_balance",
-              "match_set"
+              "match_set",
+              "schedule"
             ],
             "title": "Supporting Source",
+            "type": "string"
+          },
+          "template": {
+            "enum": [
+              "standard",
+              "bank",
+              "prepaid",
+              "accrual"
+            ],
+            "title": "Template",
             "type": "string"
           },
           "tolerance_bps": {
@@ -13229,6 +14059,7 @@
           "reviewer",
           "approver",
           "supporting_source",
+          "template",
           "currency",
           "tolerance_minor",
           "tolerance_bps",
@@ -13627,6 +14458,16 @@
             "title": "Row Version",
             "type": "integer"
           },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "stale_after_days": {
             "anyOf": [
               {
@@ -13687,9 +14528,20 @@
               "stored_value",
               "seller_payables",
               "psp_balance",
-              "match_set"
+              "match_set",
+              "schedule"
             ],
             "title": "Supporting Source",
+            "type": "string"
+          },
+          "template": {
+            "enum": [
+              "standard",
+              "bank",
+              "prepaid",
+              "accrual"
+            ],
+            "title": "Template",
             "type": "string"
           },
           "tolerance_bps": {
@@ -13737,6 +14589,7 @@
           "reviewer",
           "approver",
           "supporting_source",
+          "template",
           "currency",
           "tolerance_minor",
           "tolerance_bps",
@@ -13774,6 +14627,7 @@
           "period_end",
           "items",
           "ages",
+          "schedule",
           "history"
         ],
         "title": "ReconciliationDetail",
@@ -14183,9 +15037,20 @@
               "stored_value",
               "seller_payables",
               "psp_balance",
-              "match_set"
+              "match_set",
+              "schedule"
             ],
             "title": "Supporting Source",
+            "type": "string"
+          },
+          "template": {
+            "enum": [
+              "standard",
+              "bank",
+              "prepaid",
+              "accrual"
+            ],
+            "title": "Template",
             "type": "string"
           },
           "tolerance_bps": {
@@ -14233,6 +15098,7 @@
           "reviewer",
           "approver",
           "supporting_source",
+          "template",
           "currency",
           "tolerance_minor",
           "tolerance_bps",
@@ -15041,6 +15907,29 @@
           "case"
         ],
         "title": "SearchBody",
+        "type": "object"
+      },
+      "SettleBody": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "default": "",
+            "description": "How it settled: the invoice or payment, say.",
+            "maxLength": 2000,
+            "title": "Note",
+            "type": "string"
+          },
+          "settled_in": {
+            "description": "The month it settled: from its month accrued to the period.",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Settled In",
+            "type": "string"
+          }
+        },
+        "required": [
+          "settled_in"
+        ],
+        "title": "SettleBody",
         "type": "object"
       },
       "SetupDefinition": {
@@ -39629,6 +40518,272 @@
         },
         "summary": "List Reconciliation Matching Items",
         "x-close-access": "journal.read"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}/schedule": {
+      "post": {
+        "description": "Add a line to a prepaid or accrual reconciliation's schedule (Stage 17b); its supporting balance is computed\nagain from the schedule.",
+        "operationId": "add_reconciliation_schedule_line_api_v1_reconciliations__entity_id___period___profile_id__schedule_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LineBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineAdded",
+                  "title": "Response Add Reconciliation Schedule Line Api V1 Reconciliations  Entity Id   Period   Profile Id  Schedule Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Reconciliation Schedule Line",
+        "x-close-access": "close.prepare"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}/schedule/{line_id}:remove": {
+      "post": {
+        "operationId": "remove_reconciliation_schedule_line_api_v1_reconciliations__entity_id___period___profile_id__schedule__line_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "line_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Line Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Remove Reconciliation Schedule Line Api V1 Reconciliations  Entity Id   Period   Profile Id  Schedule  Line Id  Remove Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Reconciliation Schedule Line",
+        "x-close-access": "close.prepare"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}/schedule/{line_id}:settle": {
+      "post": {
+        "operationId": "settle_reconciliation_schedule_line_api_v1_reconciliations__entity_id___period___profile_id__schedule__line_id__settle_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "line_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Line Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Settle Reconciliation Schedule Line Api V1 Reconciliations  Entity Id   Period   Profile Id  Schedule  Line Id  Settle Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Settle Reconciliation Schedule Line",
+        "x-close-access": "close.prepare"
       }
     },
     "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}:approve": {

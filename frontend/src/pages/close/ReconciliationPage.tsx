@@ -1,6 +1,6 @@
 // One account reconciliation (Stage 8c; Closewise's design since Stage 14): its balances and the unexplained
 // difference, its reconciling items and their ages, its sign-offs and history, and the moves open to the signed-in
-// person, as the server lists them.
+// person, as the server lists them. Stage 17b: a bank reconciliation's layout, and a prepaid or accrual one's schedule.
 
 import {
   Anchor,
@@ -44,6 +44,7 @@ import { PeoplePicker } from "../../components/PeoplePicker";
 import { formatDate, formatDateTime, formatMoney, formatPeriod, parseAmount } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import { Empty, Facts, Notice, Panel, RecordTable, type Fact, type TableColumn } from "../../ui/page";
+import { AddLine, BankPanel, SchedulePanel } from "./ReconciliationSchedule";
 import { AGE_BUCKETS, ITEM_KINDS, RISK_COLOR, STATUS_COLOR, differenceState } from "./recs";
 
 type Asking = "send-back" | "reopen" | null;
@@ -61,7 +62,12 @@ export function ReconciliationPage() {
   const r = rec.data;
   const exponent = setup.data?.currency_exponents[r.currency] ?? 2;
   const allowed = new Set<ReconAction>(r.allowed_actions);
-  const busy = changes.move.isPending || changes.addItem.isPending || changes.moveItem.isPending;
+  const busy =
+    changes.move.isPending ||
+    changes.addItem.isPending ||
+    changes.moveItem.isPending ||
+    changes.addLine.isPending ||
+    changes.moveLine.isPending;
   // Stage 15e-3: a refresh of a reconciliation supported by a match set reads its items too, and says so
   const fromMatching = r.supporting_source === "match_set";
   const move = (verb: ReconVerb, body?: object) => {
@@ -164,6 +170,7 @@ export function ReconciliationPage() {
         <Grid gap="lg">
           <Grid.Col span={{ base: 12, lg: 8 }}>
             <Stack gap="lg">
+              {r.template === "bank" && <BankPanel rec={r} exponent={exponent} />}
               {allowed.has("edit") && r.supporting_source === "entered" && (
                 <Support
                   rec={r}
@@ -171,6 +178,35 @@ export function ReconciliationPage() {
                   busy={busy}
                   onSupport={(body) => {
                     move("support", body);
+                  }}
+                />
+              )}
+              {r.schedule !== null && (
+                <SchedulePanel
+                  rec={r}
+                  schedule={r.schedule}
+                  exponent={exponent}
+                  editable={allowed.has("edit")}
+                  busy={busy}
+                  onRemove={(lineId) => {
+                    changes.moveLine.mutate({ profileId, lineId, verb: "remove" });
+                  }}
+                  onSettle={(lineId, body) => {
+                    changes.moveLine.mutate({ profileId, lineId, verb: "settle", body });
+                  }}
+                />
+              )}
+              {changes.moveLine.error !== null && <ProblemNotice error={changes.moveLine.error} issues />}
+              {r.schedule !== null && allowed.has("edit") && (
+                <AddLine
+                  kind={r.schedule.kind}
+                  period={r.period}
+                  currency={r.currency}
+                  exponent={exponent}
+                  busy={busy}
+                  error={changes.addLine.error}
+                  onAdd={(line, done) => {
+                    changes.addLine.mutate({ profileId, line }, { onSuccess: done });
                   }}
                 />
               )}
@@ -361,6 +397,7 @@ function Profile({ rec, exponent }: { rec: ReconciliationDetail; exponent: numbe
   ];
   if (rec.approver !== null) facts.push({ label: t("recs.approver"), value: <PersonName id={rec.approver} /> });
   facts.push(
+    { label: t("recs.templateLabel"), value: t(`recs.template.${rec.template}`) },
     { label: t("recs.supportingSource"), value: t(`recs.source.${rec.supporting_source}`) },
     ...(rec.matching_support === null || rec.matching_support === undefined
       ? []
@@ -410,12 +447,13 @@ function Support({ rec, exponent, busy, onSupport }: {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState(rec.supporting_note ?? "");
   const parsed = parseAmount(amount, exponent);
+  const bank = rec.template === "bank"; // Stage 17b: the statement's closing balance
   return (
-    <Panel title={t("recs.support")}>
+    <Panel title={t(bank ? "recs.bank.support" : "recs.support")}>
       <Stack gap="sm">
         <TextInput
           id="recon-supporting"
-          label={t("recs.supportingAmount", { currency: rec.currency })}
+          label={t(bank ? "recs.bank.statementAmount" : "recs.supportingAmount", { currency: rec.currency })}
           value={amount}
           inputMode="decimal"
           error={amount !== "" && parsed === null ? t("recs.amountInvalid") : undefined}

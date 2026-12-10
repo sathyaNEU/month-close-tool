@@ -622,7 +622,8 @@ class Reconciliation(_Described):
     preparer: str
     reviewer: str
     approver: str | None
-    supporting_source: Literal["entered", "stored_value", "seller_payables", "psp_balance", "match_set"]
+    supporting_source: Literal["entered", "stored_value", "seller_payables", "psp_balance", "match_set", "schedule"]
+    template: Literal["standard", "bank", "prepaid", "accrual"]  # Stage 17b
     currency: str
     tolerance_minor: int
     tolerance_bps: int  # Stage 17a: of the GL balance; the larger of the two is allowed
@@ -751,6 +752,9 @@ class ReconEvent(_Described):
         "send_back",
         "reopen",
         "reassign",
+        "add_line",  # Stage 17b
+        "remove_line",
+        "settle_line",
     ]
     actor: str  # a user id, or ``system:auto-certification``
     at: str
@@ -766,16 +770,60 @@ class PreviousReconciliation(_Described):
     status: ReconStatus
 
 
+class ReconScheduleLine(_Described):
+    """A line of a prepaid or accrual reconciliation's schedule (Stage 17b), with what it gives at the period's end.
+    A prepaid line amortizes straight-line from ``starts`` over ``months``; an accrual was accrued in ``starts`` and is
+    open until the month it settles."""
+
+    line_id: str
+    kind: Literal["prepaid", "accrual"]
+    description: str
+    reference: str
+    amount_minor: int
+    starts: str  # a prepaid line's first month amortized; the month an accrual was accrued
+    months: int | None  # a prepaid line's term
+    expected_by: str | None  # the month an accrual is expected to settle
+    settled_in: str | None
+    settled_by: str | None
+    settled_at: str | None
+    carried_from: str | None  # the earlier period's line it was carried from
+    created_by: str
+    created_at: str
+    removed_by: str | None
+    removed_at: str | None
+    removed: bool
+    ends: str | None  # the last month a prepaid line amortizes
+    unamortized_minor: int | None  # a prepaid line's remainder at the period's end
+    amortized_in_minor: int | None  # and what the period amortizes
+    open: bool | None  # an accrual still open at the period's end
+    overdue: bool  # an accrual open after the month it was expected to settle
+
+
+class ReconSchedule(_Described):
+    kind: Literal["prepaid", "accrual"]
+    lines: list[ReconScheduleLine]  # removed ones too, marked
+    live: int  # lines not removed
+    balance_minor: int  # the supporting balance the live lines give: prepaid remainders, or open accruals negated
+    amortized_in_minor: int | None  # the period's amortization, for a prepaid schedule
+    open: int  # accruals open at the period's end
+    overdue: int
+
+
 class ReconciliationDetail(Reconciliation):
     previous: PreviousReconciliation | None  # the latest earlier certified one of the profile
     period_end: str
     items: list[ReconItem]  # removed ones too, marked
     ages: dict[str, AgeTotal]  # the listed items by age bucket
+    schedule: ReconSchedule | None  # Stage 17b: a prepaid or accrual reconciliation's
     history: list[ReconEvent]
 
 
 class ItemAdded(Reconciliation):
     item_id: str  # the new item
+
+
+class LineAdded(Reconciliation):
+    line_id: str  # Stage 17b: the new schedule line
 
 
 class GeneratedReconciliations(_Described):
@@ -785,6 +833,7 @@ class GeneratedReconciliations(_Described):
     profiles_version: int
     generated: list[str]
     carried_items: int
+    carried_lines: int  # Stage 17b: schedule lines carried from the previous certified reconciliations
 
 
 class SupportingRun(_Described):
