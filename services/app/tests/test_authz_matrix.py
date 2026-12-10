@@ -174,6 +174,7 @@ MR = "/api/v1/matching/runs"  # Stage 15a
 MSR = "/api/v1/matching/sets/{match_set_id}"  # Stage 15b: a match set's results
 MC = "/api/v1/matching/commands"  # Stage 15b-2: people's commands on them
 MX = "/api/v1/matching/exceptions"  # Stage 15b-3: items left open too long
+MV = "/api/v1/matching/views"  # Stage 15d: the workspace's saved views
 LISTED = {
     J: "journal_id", B: "batch_id", P: "period", R: "run_id", JR: "run_id", MR: "run_id", MC: "command_id",
     MX: "exception_id",
@@ -284,6 +285,13 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("POST", MX + "/{exception_id}:investigate", in_us01(MATCH_COMMANDERS), None),
     ("POST", MX + "/{exception_id}:resolve", in_us01(MATCH_COMMANDERS), {"resolution": "matrix"}),
     ("POST", MX + "/{exception_id}:reopen", in_us01(MATCH_COMMANDERS), None),
+    # Stage 15d: batches of commands; the workspace's views, each its owner's (a fresh one of the caller's in US01)
+    ("POST", MSR + "/commands:batch", in_us01(MATCH_COMMANDERS), "command-batch"),
+    ("GET", MSR + "/views", in_us01(MATCH_READERS), None),
+    ("GET", MSR + "/members", in_us01(MATCH_READERS), None),
+    ("POST", MSR + "/views", in_us01(MATCH_READERS), "view"),
+    ("PUT", MV + "/{view_id}", in_us01(MATCH_READERS), "view-change"),
+    ("POST", MV + "/{view_id}:remove", in_us01(MATCH_READERS), None),
     ("GET", "/api/v1/gl/balances", in_us01(READERS), None),
     ("GET", "/api/v1/gl/roll-forward", in_us01(READERS), None),
     ("POST", "/api/v1/erp/trial-balances", in_us01(INTEGRATIONS), "erp-csv"),
@@ -440,6 +448,12 @@ def _body(kind: Any) -> Any:
         return {"user_id": "matrix-target", "role": "auditor", "scope": "US01"}
     if kind == "group-grant":
         return {"group": "Matrix Group", "role": "auditor", "scope": "US01"}
+    if kind == "command-batch":  # Stage 15d: the world's unmatch, as a batch of one
+        return {"entity_id": "US01", "commands": [{k: v for k, v in _body("command").items() if k != "entity_id"}]}
+    if kind == "view":
+        return {"entity_id": "US01", "name": f"matrix {uuid.uuid4().hex[:8]}", "spec": {"sides": [{"role": "a"}]}}
+    if kind == "view-change":
+        return {"name": f"matrix {uuid.uuid4().hex[:8]}", "spec": {"sides": [{"role": "b"}]}}
     if kind == "comment":  # Stage 15b-3: on the world's item
         return {"entity_id": "US01", "item_id": RESULT_ITEMS[0], "body": "matrix"}
     if kind == "command":  # Stage 15b-2: unmatch the world's match, as the results show it
@@ -471,6 +485,20 @@ def _fresh_assignment(engine: Engine) -> str:
             {"id": assignment_id, "u": f"revoke-{assignment_id}"},
         )
     return str(assignment_id)
+
+
+def _fresh_view(engine: Engine, owner: str) -> str:
+    """Stage 15d: a view of the caller's own in US01, which only they may change or remove."""
+    view_id = uuid.uuid4()
+    with engine.begin() as tx:
+        tx.execute(
+            text(
+                "INSERT INTO matching_views (view_id, match_set_id, entity_id, owner, name, spec) "
+                "VALUES (:id, :ms, 'US01', :o, :n, CAST(:spec AS jsonb))"
+            ),
+            {"id": view_id, "ms": MS_ID, "o": owner, "n": f"matrix {view_id}", "spec": '{"sides": [{"role": "a"}]}'},
+        )
+    return str(view_id)
 
 
 def _fresh_group_assignment(engine: Engine) -> str:
@@ -778,6 +806,19 @@ def world(client: TestClient, engine: Engine, lake: ReferenceBackend) -> dict[st
     }
 
 
+def _run_and_result_ids(world: dict[str, str], path: str) -> dict[str, str]:
+    """The world's run of the path's kind, and for a match set's results the world's match."""
+    runs = {R: "posting_run_id", JR: "journaling_run_id", MR: "matching_run_id", SR: "supporting_run_id",
+            PD: "erasure_id"}  # fmt: skip
+    found: dict[str, str] = {}
+    for prefix, key in runs.items():  # in this order: a later prefix wins, as it always did
+        if path.startswith(prefix):
+            found["run_id"] = world[key]
+    if path.startswith(MSR):  # Stage 15b: the world's match, not a reconciliation's item
+        found |= {"match_set_id": MS_ID, "group_id": RESULT_GROUP, "item_id": RESULT_ITEMS[0]}
+    return found
+
+
 def _call(
     client: TestClient, engine: Engine, world: dict[str, str], user: str, entry: tuple[Any, ...], *, token: bool = False
 ) -> Any:
@@ -796,21 +837,14 @@ def _call(
         values["assignment_id"] = world["review_item"] if path.startswith(AR) else _fresh_assignment(engine)
     if "{version}" in path and method != "GET":
         headers["If-Match"] = _etag(engine, kind, config_id)
-    if path.startswith(R):
-        values["run_id"] = world["posting_run_id"]
-    if path.startswith(JR):
-        values["run_id"] = world["journaling_run_id"]
-    if path.startswith(MR):
-        values["run_id"] = world["matching_run_id"]
-    if path.startswith(MSR):  # Stage 15b: the world's match, not a reconciliation's item
-        values |= {"match_set_id": MS_ID, "group_id": RESULT_GROUP, "item_id": RESULT_ITEMS[0]}
-    if path.startswith(SR):
-        values["run_id"] = world["supporting_run_id"]
-    if path.startswith(PD):
-        values["run_id"] = world["erasure_id"]
+    values |= _run_and_result_ids(world, path)
+    if "{view_id}" in path:  # Stage 15d: one of the caller's own views, at its first version
+        values["view_id"] = _fresh_view(engine, user)
+        headers["If-Match"] = '"1"'
     url = path.format(**values)
-    if path.startswith(MSR):  # Stage 15b-3: comments are read on an item, the world's
-        url += "?entity_id=US01" + (f"&item_id={RESULT_ITEMS[0]}" if path.endswith("/comments") else "")
+    if path.startswith(MSR):  # Stage 15b-3: comments are read on an item, the world's; 15d: members of its group
+        on = {"/comments": f"&item_id={RESULT_ITEMS[0]}", "/members": f"&group_id={RESULT_GROUP}"}
+        url += "?entity_id=US01" + next((q for end, q in on.items() if path.endswith(end)), "")
     if path.startswith(("/api/v1/gl/", "/api/v1/erp/")) or path in QUERY:
         url += "?" + QUERY.get(path, "entity_id=US01")
     if body == "csv":

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -47,7 +48,7 @@ from close_contracts.matching_commands import (
     MatchingCommand,
     manual_difference,
 )
-from close_contracts.query import Eq, QuerySpec, Sort
+from close_contracts.query import Eq, In, QuerySpec, Sort
 from close_contracts.queryable import MATCH_GROUPS
 
 if TYPE_CHECKING:  # the context starts the runs, which take the commands: imported where used
@@ -57,6 +58,8 @@ SETTLER: Final = "system:matching"
 STATUSES: Final = ("awaiting_approval", "queued", "in_run", "applied", "refused", "declined", "cancelled")
 OPEN: Final = ("awaiting_approval", "queued", "in_run")
 PER_RUN: Final = 200  # the commands one run takes at most; the rest wait for the next
+BATCH: Final = 100  # Stage 15d: the commands one batch makes at most...
+BATCH_ITEMS: Final = 1000  # ...and the items they name in all
 STALE: Final = "The command is out of date"
 _ACTIVE: Final = text(
     "SELECT spec FROM config_versions WHERE kind = 'match_set' AND config_id = :c AND status = 'active'"
@@ -153,14 +156,35 @@ def _stale(detail: str) -> Problem:
     return Problem(409, STALE, detail, kind="conflict")
 
 
-def _group_row(ctx: AppContext, p: Principal, command: MatchingCommand) -> Mapping[str, Any] | None:
+def _groups_by_id(
+    ctx: AppContext, p: Principal, entity_id: str, match_set_id: str, group_ids: Sequence[str]
+) -> dict[str, Mapping[str, Any]]:
+    """The groups' current rows, by id, read a few hundred at a time (the read path's limit on ``In``)."""
     from close_app.matching.results import GROUP_COLUMNS
     from close_app.readpath import run_query
 
-    key = (Eq("match_set_id", command.match_set_id), Eq("group_id", str(command.group_id)))
-    spec = QuerySpec(MATCH_GROUPS.key, GROUP_COLUMNS, key, (Sort("match_set_id"), Sort("group_id")), limit=1)
-    found = run_query(ctx, spec, p, [command.entity_id]).rows
-    return found[0] if found else None
+    out: dict[str, Mapping[str, Any]] = {}
+    ids = sorted(set(group_ids))
+    for start in range(0, len(ids), 200):
+        chunk = tuple(ids[start : start + 200])
+        key = (Eq("match_set_id", match_set_id), In("group_id", chunk))
+        spec = QuerySpec(
+            MATCH_GROUPS.key, GROUP_COLUMNS, key, (Sort("match_set_id"), Sort("group_id")), limit=len(chunk)
+        )
+        out.update({str(r["group_id"]): r for r in run_query(ctx, spec, p, [entity_id]).rows})
+    return out
+
+
+def _reads(
+    ctx: AppContext, p: Principal, commands: Sequence[MatchingCommand]
+) -> tuple[Mapping[str, dict[str, Any]], Mapping[str, Mapping[str, Any]]]:
+    """What the commands name, as the read path shows it now: their items and their groups, by id."""
+    from close_app.matching.results import items_by_id
+
+    ms, entity = commands[0].match_set_id, commands[0].entity_id
+    ids = [ref.item_id for c in commands for ref in c.items]
+    groups = [str(c.group_id) for c in commands if c.kind in GROUP_TAKES]
+    return items_by_id(ctx, p, entity, ms, ids), (_groups_by_id(ctx, p, entity, ms, groups) if groups else {})
 
 
 def reason_problem(command: MatchingCommand, match_set: MatchSet) -> str | None:
@@ -180,15 +204,64 @@ def check(ctx: AppContext, p: Principal, command: MatchingCommand, match_set: Ma
     """The command against the match set's results as the read path shows them now: a 409 for what changed since the
     person saw it, a 422 for a reason that isn't the match set's or a match by hand beyond its limits. The run checks
     it again when it applies it, against the results it continues from."""
-    from close_app.matching.results import items_by_id
+    _reason(command, match_set)
+    now, groups = _reads(ctx, p, [command])
+    return _judge(command, match_set, now, groups)
 
+
+def check_batch(ctx: AppContext, p: Principal, batch: Sequence[MatchingCommand], match_set: MatchSet) -> list[Seen]:
+    """Every command of a batch (Stage 15d), as :func:`check` checks one, against one read of what they name: none is
+    made unless each holds. Two commands naming one item, or more than ``BATCH_ITEMS`` items, are a 422; otherwise the
+    answer names each command that doesn't hold and why (``refusals``), a 422 when one is invalid and a 409 when they
+    all no longer hold."""
+    named = Counter(ref.item_id for c in batch for ref in c.items)
+    twice = sorted(i for i, n in named.items() if n > 1)
+    if twice:
+        raise Problem(
+            422, "An item is named twice", f"item {twice[0]} is named by two commands of the batch",
+            kind="validation-failed",
+        )  # fmt: skip
+    if sum(named.values()) > BATCH_ITEMS:
+        raise Problem(
+            422, "Too many items", f"a batch names {BATCH_ITEMS} items at most, not {sum(named.values())}",
+            kind="validation-failed",
+        )  # fmt: skip
+    now, groups = _reads(ctx, p, batch)
+    seen: list[Seen] = []
+    refusals: list[dict[str, Any]] = []
+    for index, command in enumerate(batch):
+        try:
+            _reason(command, match_set)
+            seen.append(_judge(command, match_set, now, groups))
+        except Problem as exc:
+            refusals.append({"index": index, "status": exc.status, "title": exc.title, "detail": exc.detail})
+    if refusals:
+        invalid = any(r["status"] == 422 for r in refusals)
+        raise Problem(
+            422 if invalid else 409,
+            "Some commands can't be made",
+            f"{len(refusals)} of the {len(batch)} commands don't hold, so none was made",
+            kind="validation-failed" if invalid else "conflict",
+            refusals=refusals,
+        )
+    return seen
+
+
+def _reason(command: MatchingCommand, match_set: MatchSet) -> None:
     reason = reason_problem(command, match_set)
     if reason is not None:
         raise Problem(422, "Not one of the match set's reasons", reason, kind="validation-failed")
 
+
+def _judge(
+    command: MatchingCommand,
+    match_set: MatchSet,
+    now: Mapping[str, Mapping[str, Any]],
+    groups: Mapping[str, Mapping[str, Any]],
+) -> Seen:
+    """One command against what the read path showed: its items and its group."""
     ms, entity = command.match_set_id, command.entity_id
     ids = [ref.item_id for ref in command.items]
-    now = items_by_id(ctx, p, entity, ms, ids)
     for ref in command.items:
         row = now.get(ref.item_id)
         if row is None:
@@ -197,7 +270,7 @@ def check(ctx: AppContext, p: Principal, command: MatchingCommand, match_set: Ma
             raise _stale(f"item {ref.item_id} is at version {row['item_version']} now, not {ref.item_version}")
     kind = command.kind
     if kind in GROUP_TAKES:
-        group = _group_row(ctx, p, command)
+        group = groups.get(str(command.group_id))
         if group is None:
             raise _stale(f"{command.group_id} isn't a group of {ms} in {entity}")
         status = str(group["status"])
@@ -254,8 +327,22 @@ def create(
 ) -> RowMapping:
     """Record the command, refused when an open command names one of its items; and start a run when it is ready to
     apply and none is in progress."""
-    ms, entity = command.match_set_id, command.entity_id
-    ids = [ref.item_id for ref in command.items]
+    return create_batch(tx, coordinator, [command], [seen], p=p, request_id=request_id)[0]
+
+
+def create_batch(
+    tx: Connection,
+    coordinator: Any,
+    batch: Sequence[MatchingCommand],
+    seen: Sequence[Seen],
+    *,
+    p: Principal,
+    request_id: str | None,
+) -> list[RowMapping]:
+    """Record commands of one match set and entity together, in order: refused whole (409) when an open command names
+    one of their items. Then one run starts when a command is ready to apply and none is in progress."""
+    ms, entity = batch[0].match_set_id, batch[0].entity_id
+    ids = [ref.item_id for command in batch for ref in command.items]
     tx.execute(_LOCK, {"ms": ms, "e": entity})
     clash = tx.execute(_OVERLAP, {"ms": ms, "e": entity, "ids": ids}).mappings().first()
     if clash is not None:
@@ -266,14 +353,24 @@ def create(
             f"item {named} is named by command {clash['command_id']}, which no run has applied yet",
             kind="conflict",
         )
+    made = [_record(tx, command, s, p=p, request_id=request_id) for command, s in zip(batch, seen, strict=True)]
+    if any(status == "queued" for _, status in made):
+        start_if_idle(tx, coordinator, ms, entity, requested_by=p.user_id, request_id=request_id)
+    return [one(tx, command_id) for command_id, _ in made]
+
+
+def _record(
+    tx: Connection, command: MatchingCommand, seen: Seen, *, p: Principal, request_id: str | None
+) -> tuple[UUID, str]:
+    ids = [ref.item_id for ref in command.items]
     command_id = uuid.uuid4()
     status = "awaiting_approval" if seen.needs_approval else "queued"
     tx.execute(
         _INSERT,
         {
             "id": command_id,
-            "ms": ms,
-            "e": entity,
+            "ms": command.match_set_id,
+            "e": command.entity_id,
             "kind": command.kind.value,
             "g": command.group_id,
             "items": json.dumps([ref.model_dump(mode="json") for ref in command.items]),
@@ -292,10 +389,10 @@ def create(
         audit.Event(
             p.user_id,
             "matching.command",
-            entity_ids=(entity,),
+            entity_ids=(command.entity_id,),
             target=target(command_id),
             payload={
-                "match_set_id": ms,
+                "match_set_id": command.match_set_id,
                 "kind": command.kind.value,
                 "group_id": command.group_id,
                 "items": len(ids),
@@ -306,9 +403,7 @@ def create(
         ),
         request_id,
     )
-    if status == "queued":
-        start_if_idle(tx, coordinator, ms, entity, requested_by=p.user_id, request_id=request_id)
-    return one(tx, command_id)
+    return command_id, status
 
 
 def one(conn: Connection, command_id: UUID, *, lock: bool = False) -> RowMapping:

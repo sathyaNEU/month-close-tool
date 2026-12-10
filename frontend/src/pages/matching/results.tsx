@@ -16,7 +16,16 @@ import { currencyExponent, formatDate, formatDateTime } from "../../i18n/format"
 import { type MessageKey, t } from "../../i18n/i18n";
 import type { ManualMatchSpec } from "../../matching/spec";
 import { Empty, Panel, RecordTable, type TableColumn } from "../../ui/page";
-import { Commands, GroupCommands, selectColumn, SelectionBar, useSelection } from "./commands";
+import {
+  Commands,
+  GroupBulkBar,
+  GroupCommands,
+  groupSelectColumn,
+  selectColumn,
+  SelectionBar,
+  useGroupPicks,
+  useSelection,
+} from "./commands";
 import { Exceptions } from "./review";
 
 const ITEM_COLOUR: Record<MatchingItem["status"], string> = {
@@ -140,15 +149,24 @@ function Groups({ matchSetId, entity, statuses, label, empty }: {
       cell: (g) => <GroupCommands matchSetId={matchSetId} entity={entity} group={g} />,
     },
   ];
+  const workspace = useWorkspace();
+  const picks = useGroupPicks(); // Stage 15d: groups worked in bulk
   const pager = usePager({ matchSetId, entity, statuses });
   const found = useMatchingGroups(matchSetId, { entity_id: entity, status: statuses, page_size: 25, cursor: pager.cursor });
   if (found.isPending) return <Loading />;
   if (found.isError) return <ProblemNotice error={found.error} />;
   if (found.data.items.length === 0 && pager.page === 1) return <Empty>{t(empty)}</Empty>;
+  const bulk = workspace.can("matching.command", entity);
   return (
     <Stack gap="sm">
+      <GroupBulkBar matchSetId={matchSetId} entity={entity} picks={picks} />
       <Paper withBorder radius="md">
-        <RecordTable label={label} rows={found.data.items} rowKey={(g) => g.group_id} columns={columns} />
+        <RecordTable
+          label={label}
+          rows={found.data.items}
+          rowKey={(g) => g.group_id}
+          columns={bulk ? [groupSelectColumn(picks, found.data.items), ...columns] : columns}
+        />
       </Paper>
       <Pager pager={pager} nextCursor={found.data.next_cursor ?? null} busy={found.isPlaceholderData} />
     </Stack>

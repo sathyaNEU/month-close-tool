@@ -11,12 +11,14 @@ the JSON text into a ``BigInt``, because a browser's ``JSON.parse`` rounds integ
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from datetime import date
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from close_contracts.config.journal_workflow import Entity, JournalTemplate
 from close_contracts.config.journaling import ChartOfAccounts, DimensionSet
+from close_contracts.config.match_set import WorkspaceField
 
 
 class _Described(BaseModel):
@@ -1325,6 +1327,15 @@ class MatchingExceptionList(_Described):
     next_cursor: str | None = None  # send it back as ``cursor`` for the next page; None on the last
 
 
+class MatchSetWaiting(_Described):
+    """What waits for people in a match set in one entity (Stage 15d): its open exceptions, and the commands waiting
+    for a second person. The suggestions waiting are the latest run's ``suggested``."""
+
+    entity_id: str
+    open_exceptions: int
+    awaiting_approval: int
+
+
 class MatchSetCard(_Described):
     """A match set in the library (Stage 15c): the version that runs (or, before one is active, the latest), the
     latest version's number and status, and the latest run in each entity where the caller reads matching."""
@@ -1341,6 +1352,7 @@ class MatchSetCard(_Described):
     latest_version: int
     latest_status: Literal["draft", "submitted", "approved", "active", "retired"]
     last_runs: list[MatchingRun]
+    waiting: list[MatchSetWaiting]  # Stage 15d: in each entity where something waits for people
 
 
 class MatchSetLibrary(_Described):
@@ -1493,3 +1505,95 @@ class WorkspaceDirectory(_Described):  # Stage 13c
     users: int | None  # how many it read
     refused: int | None  # how many it refused to mark gone at once, as more likely a misread than people leaving
     checked_at: str | None
+
+
+# ---------------------------------------------------------------------------------------------- Stage 15d
+
+ItemStatus = Literal["open", "matched", "suggested", "in_transit", "held", "voided"]
+ItemSort = Literal["transaction_date", "amount_minor", "updated_at"]
+
+
+def _open_and_held() -> list[ItemStatus]:
+    return ["open", "held"]
+
+
+class SideView(_Described):
+    """One side's grid in a view: which of its items it lists, in what order, and the columns it shows (none: the
+    match set's)."""
+
+    role: Literal["a", "b", "c"]
+    statuses: list[ItemStatus] = Field(default_factory=_open_and_held, max_length=6)
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    from_date: date | None = None
+    to_date: date | None = None
+    min_amount: int | None = Field(default=None, ge=-(2**62), le=2**62)
+    max_amount: int | None = Field(default=None, ge=-(2**62), le=2**62)
+    reference: str | None = Field(default=None, min_length=1, max_length=200)
+    sort: ItemSort = "transaction_date"
+    descending: bool = False
+    columns: list[WorkspaceField] = Field(default_factory=list, max_length=22)
+
+    @model_validator(mode="after")
+    def _once(self) -> Self:
+        if len(set(self.statuses)) != len(self.statuses) or len(set(self.columns)) != len(self.columns):
+            raise ValueError(f"side {self.role} names a status or a column twice")
+        return self
+
+
+class ViewSpec(_Described):
+    """What a view keeps: each side's grid."""
+
+    sides: list[SideView] = Field(min_length=1, max_length=3)
+
+    @model_validator(mode="after")
+    def _sides(self) -> Self:
+        roles = [s.role for s in self.sides]
+        if len(set(roles)) != len(roles):
+            raise ValueError("a view names each side once")
+        return self
+
+
+class MatchingView(_Described):
+    """A saved view of the matching workspace (Stage 15d): each side's filters, sort and columns, whose it is, and
+    whether everyone who reads the match set's results in the entity sees it. ``etag`` goes in ``If-Match`` to change
+    or remove it."""
+
+    view_id: str
+    match_set_id: str
+    entity_id: str
+    owner: str
+    name: str
+    shared: bool
+    spec: ViewSpec
+    created_at: str
+    updated_at: str
+    row_version: int
+    etag: str
+
+
+class MatchingViewList(_Described):
+    items: list[MatchingView]
+
+
+class MatchingViewRemoved(_Described):
+    view_id: str
+    removed: bool
+
+
+class MatchingCommandBatch(_Described):
+    """The commands a batch made, in its order (Stage 15d)."""
+
+    items: list[MatchingCommand]
+
+
+class MemberRef(_Described):
+    """An item of a group, with its version now: what a command on the group names (Stage 15d)."""
+
+    group_id: str
+    item_id: str
+    role: str
+    item_version: int
+
+
+class MatchingMembers(_Described):
+    items: list[MemberRef]

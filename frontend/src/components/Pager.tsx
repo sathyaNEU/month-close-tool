@@ -32,16 +32,18 @@ export function usePager(filters: unknown): PagerState {
 }
 
 /** Previous and next for a paged list; nothing when the list fits on its first page. */
-export function Pager({ pager, nextCursor, busy = false }: {
+export function Pager({ pager, nextCursor, busy = false, label }: {
   pager: PagerState;
   nextCursor: string | null | undefined;
   busy?: boolean;
+  /** What the list is, where a page shows more than one paged list (Stage 15d): each pager is named apart. */
+  label?: string;
 }) {
   if (pager.page === 1 && !nextCursor) return null;
   return (
     <Group
       component="nav"
-      aria-label={t("pager.label", { page: pager.page })}
+      aria-label={label === undefined ? t("pager.label", { page: pager.page }) : t("pager.labelOf", { list: label, page: pager.page })}
       justify="flex-end"
       gap="xs"
       mt="sm"

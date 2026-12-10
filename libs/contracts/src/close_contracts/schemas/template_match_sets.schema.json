@@ -172,7 +172,8 @@
           "source_id": "stripe_balance_transactions"
         }
       ],
-      "timing_rules": []
+      "timing_rules": [],
+      "workspace_columns": []
     },
     {
       "entity_ids": [
@@ -346,7 +347,8 @@
           "source_id": "adyen_settlement_details"
         }
       ],
-      "timing_rules": []
+      "timing_rules": [],
+      "workspace_columns": []
     },
     {
       "entity_ids": [
@@ -449,7 +451,8 @@
           "source_id": "stripe_balance_transactions"
         }
       ],
-      "timing_rules": []
+      "timing_rules": [],
+      "workspace_columns": []
     },
     {
       "entity_ids": [
@@ -580,7 +583,8 @@
           "source_id": "adyen_settlement_details"
         }
       ],
-      "timing_rules": []
+      "timing_rules": [],
+      "workspace_columns": []
     },
     {
       "entity_ids": [
@@ -777,7 +781,8 @@
           "source_id": "bank_bai2"
         }
       ],
-      "timing_rules": []
+      "timing_rules": [],
+      "workspace_columns": []
     },
     {
       "entity_ids": [
@@ -974,7 +979,8 @@
           "source_id": "bank_mt940"
         }
       ],
-      "timing_rules": []
+      "timing_rules": [],
+      "workspace_columns": []
     },
     {
       "entity_ids": [
@@ -1192,7 +1198,8 @@
           "source_id": "bank_camt053"
         }
       ],
-      "timing_rules": []
+      "timing_rules": [],
+      "workspace_columns": []
     },
     {
       "entity_ids": [
@@ -1410,7 +1417,8 @@
           "source_id": "bank_mt940"
         }
       ],
-      "timing_rules": []
+      "timing_rules": [],
+      "workspace_columns": []
     },
     {
       "entity_ids": [
@@ -1518,7 +1526,8 @@
           "source_id": "seller_payables"
         }
       ],
-      "timing_rules": []
+      "timing_rules": [],
+      "workspace_columns": []
     },
     {
       "entity_ids": [
@@ -1611,7 +1620,8 @@
           "source_id": "carrier_invoice_lines"
         }
       ],
-      "timing_rules": []
+      "timing_rules": [],
+      "workspace_columns": []
     },
     {
       "entity_ids": [
@@ -1711,7 +1721,8 @@
           "source_id": "tax_documents"
         }
       ],
-      "timing_rules": []
+      "timing_rules": [],
+      "workspace_columns": []
     },
     {
       "entity_ids": [
@@ -1864,7 +1875,8 @@
           "source_id": "tax_documents"
         }
       ],
-      "timing_rules": []
+      "timing_rules": [],
+      "workspace_columns": []
     }
   ]
 }

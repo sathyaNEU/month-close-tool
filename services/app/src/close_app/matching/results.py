@@ -171,6 +171,32 @@ def group(ctx: AppContext, p: Principal, entity_id: str, match_set_id: str, grou
     }
 
 
+def members_of(
+    ctx: AppContext, p: Principal, entity_id: str, match_set_id: str, group_ids: Sequence[str]
+) -> list[dict[str, Any]]:
+    """The members of some groups (Stage 15d: worked in bulk), each with its item's version now, for a command that
+    names them as a person sees them: by group, then side and item."""
+    out: list[dict[str, Any]] = []
+    ids = sorted(set(group_ids))
+    for start in range(0, len(ids), 200):
+        chunk = tuple(ids[start : start + 200])
+        key = (Eq("match_set_id", match_set_id), In("group_id", chunk))
+        order = (Sort("match_set_id"), Sort("group_id"), Sort("item_id"))  # the unique key: pages hold
+        out += [_shown(m) for m in _all(ctx, p, entity_id, QuerySpec(MATCH_GROUP_ITEMS.key, MEMBER_COLUMNS, key, order,
+                                                                       limit=500))]  # fmt: skip
+    now = items_by_id(ctx, p, entity_id, match_set_id, [str(m["item_id"]) for m in out])
+    out.sort(key=lambda m: (str(m["group_id"]), str(m["role"]), str(m["item_id"])))
+    return [
+        {
+            "group_id": m["group_id"],
+            "item_id": m["item_id"],
+            "role": m["role"],
+            "item_version": int((now.get(str(m["item_id"])) or m)["item_version"]),
+        }
+        for m in out
+    ]
+
+
 def items_by_id(
     ctx: AppContext, p: Principal, entity_id: str, match_set_id: str, item_ids: Sequence[str]
 ) -> Mapping[str, dict[str, Any]]:

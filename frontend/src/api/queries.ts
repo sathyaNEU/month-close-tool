@@ -3,8 +3,12 @@
 // The client already retries what is safe to retry, so queries don't retry again. After a change, the journal's
 // cache entry takes the answer and the lists that show it refresh.
 
-import { newId } from "./ids";
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { t } from "../i18n/i18n";
+import { groupCommands, type GroupKind } from "../matching/workspace";
+import { newId } from "./ids";
+import { ApiError } from "./problem";
 
 import {
   api,
@@ -22,13 +26,25 @@ import {
   type MatchingGroupQuery,
   type MatchingItemQuery,
   type NewReconItem,
+  type NewView,
   type PeriodVerb,
   type ReconciliationQuery,
   type ReconVerb,
   type TaskVerb,
   type Verb,
+  type ViewChange,
 } from "./endpoints";
-import type { Batch, BatchStatus, CommandBody, ConfigVersion, Journal, JournalDraft, Person } from "./types";
+import type {
+  Batch,
+  BatchStatus,
+  BatchedCommand,
+  CommandBody,
+  ConfigVersion,
+  Journal,
+  JournalDraft,
+  MatchingView,
+  Person,
+} from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -415,6 +431,70 @@ export function useMatchingCommand(matchSetId: string) {
   return useMutation({
     mutationFn: ({ body, key }: { body: CommandBody; key: string }) => api.createMatchingCommand(matchSetId, body, key),
     onSuccess: changed,
+  });
+}
+
+/** Commands made together or not at all (Stage 15d): suggestions confirmed or rejected, matches unmatched. */
+export function useBatchMatchingCommands(matchSetId: string, entityId: string) {
+  const changed = useMatchingChanged();
+  return useMutation({
+    mutationFn: ({ commands, key }: { commands: BatchedCommand[]; key: string }) =>
+      api.createMatchingCommands(matchSetId, entityId, commands, key),
+    onSuccess: changed,
+  });
+}
+
+/** Commands on picked groups, made together (Stage 15d): each names its group's items as the read path shows them
+ * now, read just before; a group whose items weren't found stops the batch, which is then not sent. */
+export function useBulkGroupCommands(matchSetId: string, entityId: string) {
+  const changed = useMatchingChanged();
+  return useMutation({
+    mutationFn: async ({ kind, groupIds, reason, comment }: { kind: GroupKind; groupIds: string[]; reason: string; comment: string }) => {
+      const members = await api.matchingMembers(matchSetId, entityId, groupIds);
+      const made = groupCommands(kind, groupIds, members.items, reason, comment);
+      if (made.missing.length > 0) {
+        throw new ApiError({
+          type: "urn:close:problem:conflict",
+          title: t("matching.bulk.changed"),
+          status: 409,
+          detail: t("matching.bulk.missing", { count: made.missing.length }),
+        });
+      }
+      return api.createMatchingCommands(matchSetId, entityId, made.commands, newId());
+    },
+    onSuccess: changed,
+  });
+}
+
+/** The workspace's saved views of a match set in an entity: one's own and the shared ones (Stage 15d). */
+export const useMatchingViews = (matchSetId: string, entityId: string | undefined) =>
+  useQuery({
+    queryKey: ["matching-views", matchSetId, entityId ?? null] as const,
+    queryFn: ({ signal }) => api.matchingViews(matchSetId, entityId ?? "", signal),
+    enabled: entityId !== undefined,
+  });
+
+export function useSaveMatchingView(matchSetId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ view, key }: { view: NewView; key: string }) => api.saveMatchingView(matchSetId, view, key),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["matching-views", matchSetId] }),
+  });
+}
+
+export function useChangeMatchingView(matchSetId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ view, change }: { view: MatchingView; change: ViewChange }) => api.changeMatchingView(view, change),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["matching-views", matchSetId] }),
+  });
+}
+
+export function useRemoveMatchingView(matchSetId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (view: MatchingView) => api.removeMatchingView(view, newId()),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["matching-views", matchSetId] }),
   });
 }
 

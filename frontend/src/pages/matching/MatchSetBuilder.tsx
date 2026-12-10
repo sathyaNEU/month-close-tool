@@ -52,6 +52,7 @@ import { ExprInput } from "../../matching/ExprInput";
 import {
   asMatchSet,
   DEFAULT_MANUAL,
+  WORKSPACE_FIELDS,
   type CommandName,
   type ManualMatchSpec,
   type MatchSetSpec,
@@ -193,6 +194,7 @@ function Builder({ start, effective: startEffective, configId, editing }: {
       <Owners spec={spec} set={set} />
       <ByHand spec={spec} set={set} />
       <Reasons spec={spec} set={set} />
+      <WorkspaceColumnsPanel spec={spec} set={set} />
     </BuilderFrame>
   );
 }
@@ -1039,6 +1041,38 @@ function Reasons({ spec, set }: { spec: MatchSetSpec; set: Setter }) {
               set({ exception_after_days: value === "" ? null : Number(value) });
             }}
           />
+        </SimpleGrid>
+      </Stack>
+    </Panel>
+  );
+}
+
+/** The columns each side's grid in the workspace shows first, in order (Stage 15d); none: the default. */
+function WorkspaceColumnsPanel({ spec, set }: { spec: MatchSetSpec; set: Setter }) {
+  const fields = WORKSPACE_FIELDS.map((f) => ({ value: f, label: t(`matching.field.${f}` as MessageKey) }));
+  const shown = spec.workspace_columns ?? [];
+  return (
+    <Panel title={t("matching.builder.workspaceColumns")}>
+      <Stack gap="md">
+        <Text size="sm" c="dimmed">
+          {t("matching.builder.workspaceHelp")}
+        </Text>
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+          {spec.sources.map((binding) => (
+            <MultiSelect
+              key={binding.role}
+              id={`workspace-columns-${binding.role}`}
+              label={t("matching.builder.sideColumns", { role: binding.role })}
+              placeholder={t("matching.builder.defaultColumns")}
+              data={fields}
+              value={shown.find((c) => c.role === binding.role)?.fields ?? []}
+              onChange={(value) => {
+                const others = shown.filter((c) => c.role !== binding.role);
+                const next = value.length === 0 ? others : [...others, { role: binding.role, fields: value }];
+                set({ workspace_columns: next.sort((a, b) => a.role.localeCompare(b.role)) });
+              }}
+            />
+          ))}
         </SimpleGrid>
       </Stack>
     </Panel>

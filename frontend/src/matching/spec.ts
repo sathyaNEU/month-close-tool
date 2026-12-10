@@ -3,6 +3,7 @@
  * `close_contracts.config.match_set` and `close_contracts.config.data_source`. The server validates every version
  * it saves; the UI reads them with these shapes and builds drafts in them.
  */
+import type { SideView } from "../api/types";
 import type { Expr } from "./expr";
 
 export type Role = "a" | "b" | "c";
@@ -118,6 +119,51 @@ export interface MatchSetSpec {
   reason_codes?: ReasonCodeSpec[]; // Stage 15b-3
   reason_required?: CommandName[];
   exception_after_days?: number | null;
+  workspace_columns?: WorkspaceColumns[]; // Stage 15d: what each side's grid shows first; none: the default
+}
+
+/** The item fields a side's grid in the workspace may show (Stage 15d), as the server lists them. */
+export type WorkspaceField = NonNullable<SideView["columns"]>[number];
+
+const FIELDS = {
+  transaction_date: true,
+  value_date: true,
+  reference: true,
+  reference_2: true,
+  reference_3: true,
+  description: true,
+  counterparty: true,
+  amount_minor: true,
+  currency: true,
+  status: true,
+  text_1: true,
+  text_2: true,
+  text_3: true,
+  text_4: true,
+  text_5: true,
+  text_6: true,
+  number_1: true,
+  number_2: true,
+  number_3: true,
+  number_4: true,
+  date_1: true,
+  date_2: true,
+} satisfies Record<WorkspaceField, true>;
+
+export const WORKSPACE_FIELDS = Object.keys(FIELDS) as WorkspaceField[];
+export const DEFAULT_WORKSPACE_COLUMNS: readonly WorkspaceField[] = [
+  "transaction_date",
+  "reference",
+  "description",
+  "amount_minor",
+  "currency",
+  "status",
+];
+
+/** A side's columns in the workspace, in order. */
+export interface WorkspaceColumns {
+  role: Role;
+  fields: WorkspaceField[];
 }
 
 export type CommandName = "confirm" | "reject" | "manual_match" | "unmatch" | "hold" | "release";

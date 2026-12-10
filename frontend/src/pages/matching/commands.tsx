@@ -9,6 +9,7 @@ import { Link } from "react-router";
 import type { CommandVerb } from "../../api/endpoints";
 import { newId } from "../../api/ids";
 import {
+  useBulkGroupCommands,
   useConfigVersion,
   useConfigVersions,
   useDecideMatchingCommand,
@@ -31,6 +32,7 @@ import { formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import { allows, byHand, reasonProblem, reasonsFor } from "../../matching/commands";
 import { asMatchSet, DEFAULT_MANUAL, type ManualMatchSpec, type ReasonCodeSpec } from "../../matching/spec";
+import type { GroupKind } from "../../matching/workspace";
 import { Empty, RecordTable, type TableColumn } from "../../ui/page";
 import { Amount, groupPath } from "./results";
 
@@ -62,6 +64,43 @@ function useReasons(matchSetId: string, kind: MatchingCommandKind): { codes: Rea
   return reasonsFor(version.data === undefined ? undefined : asMatchSet(version.data.spec), kind);
 }
 
+/** The reason a command gives: one of the match set's codes for it, or (a match set without codes) any slug. */
+function ReasonInput({ kind, reasons, reason, onChange }: {
+  kind: MatchingCommandKind;
+  reasons: { codes: ReasonCodeSpec[]; required: boolean };
+  reason: string;
+  onChange: (reason: string) => void;
+}) {
+  return reasons.codes.length > 0 ? (
+    <Select
+      id={`command-reason-${kind}`}
+      label={t("matching.command.reasonCode")}
+      description={t(reasons.required ? "matching.command.reasonRequired" : "matching.command.reasonOptional")}
+      data={reasons.codes.map((r) => ({ value: r.code, label: r.label }))}
+      value={reason === "" ? null : reason}
+      required={reasons.required}
+      clearable={!reasons.required}
+      onChange={(value) => {
+        onChange(value ?? "");
+      }}
+      data-autofocus
+    />
+  ) : (
+    <TextInput
+      id={`command-reason-${kind}`}
+      label={t("matching.command.reasonCode")}
+      description={t("matching.command.reasonHelp")}
+      value={reason}
+      maxLength={64}
+      error={reasonProblem(reason) ? t("matching.command.reasonHelp") : undefined}
+      onChange={(event) => {
+        onChange(event.currentTarget.value);
+      }}
+      data-autofocus
+    />
+  );
+}
+
 /** The dialog that sends one command: why (a reason code and a comment), what it does, and who approves it. */
 function CommandDialog({ opened, onClose, kind, title, matchSetId, body, note, blocked = false }: {
   opened: boolean;
@@ -91,34 +130,7 @@ function CommandDialog({ opened, onClose, kind, title, matchSetId, body, note, b
       <Stack gap="md">
         <Text size="sm">{t(`matching.command.what.${kind}`)}</Text>
         {note}
-        {reasons.codes.length > 0 ? (
-          <Select
-            id={`command-reason-${kind}`}
-            label={t("matching.command.reasonCode")}
-            description={t(reasons.required ? "matching.command.reasonRequired" : "matching.command.reasonOptional")}
-            data={reasons.codes.map((r) => ({ value: r.code, label: r.label }))}
-            value={reason === "" ? null : reason}
-            required={reasons.required}
-            clearable={!reasons.required}
-            onChange={(value) => {
-              setReason(value ?? "");
-            }}
-            data-autofocus
-          />
-        ) : (
-          <TextInput
-            id={`command-reason-${kind}`}
-            label={t("matching.command.reasonCode")}
-            description={t("matching.command.reasonHelp")}
-            value={reason}
-            maxLength={64}
-            error={reasonProblem(reason) ? t("matching.command.reasonHelp") : undefined}
-            onChange={(event) => {
-              setReason(event.currentTarget.value);
-            }}
-            data-autofocus
-          />
-        )}
+        <ReasonInput kind={kind} reasons={reasons} reason={reason} onChange={setReason} />
         <Textarea
           id={`command-comment-${kind}`}
           label={t("matching.command.comment")}
@@ -214,6 +226,182 @@ export function GroupCommands({ matchSetId, entity, group }: { matchSetId: strin
         />
       )}
     </Group>
+  );
+}
+
+/** Groups picked across the pages of a list, for commands on them in bulk (Stage 15d). */
+export interface GroupPicks {
+  picked: ReadonlyMap<string, MatchingGroup>;
+  toggle: (group: MatchingGroup) => void;
+  togglePage: (groups: readonly MatchingGroup[]) => void;
+  clear: () => void;
+}
+
+export function useGroupPicks(): GroupPicks {
+  const [picked, setPicked] = useState<ReadonlyMap<string, MatchingGroup>>(new Map());
+  return {
+    picked,
+    toggle: (group) => {
+      const next = new Map(picked);
+      if (next.has(group.group_id)) next.delete(group.group_id);
+      else next.set(group.group_id, group);
+      setPicked(next);
+    },
+    togglePage: (groups) => {
+      const next = new Map(picked);
+      const all = groups.every((g) => next.has(g.group_id));
+      for (const g of groups) {
+        if (all) next.delete(g.group_id);
+        else next.set(g.group_id, g);
+      }
+      setPicked(next);
+    },
+    clear: () => {
+      setPicked(new Map());
+    },
+  };
+}
+
+/** The leading column of a list of groups that picks them. */
+export function groupSelectColumn(picks: GroupPicks, page: readonly MatchingGroup[]): TableColumn<MatchingGroup> {
+  const all = page.length > 0 && page.every((g) => picks.picked.has(g.group_id));
+  const some = page.some((g) => picks.picked.has(g.group_id));
+  return {
+    key: "select",
+    header: (
+      <Checkbox
+        aria-label={t("matching.bulk.selectPage")}
+        checked={all}
+        indeterminate={some && !all}
+        onChange={() => {
+          picks.togglePage(page);
+        }}
+      />
+    ),
+    cell: (group) => (
+      <Checkbox
+        aria-label={t("matching.bulk.select", { group: group.group_id.slice(0, 12) })}
+        checked={picks.picked.has(group.group_id)}
+        onChange={() => {
+          picks.toggle(group);
+        }}
+      />
+    ),
+    width: 44,
+  };
+}
+
+/** The dialog that sends commands on picked groups together: why, once for all of them. */
+function BulkDialog({ matchSetId, entity, kind, groups, onClose, onDone }: {
+  matchSetId: string;
+  entity: string;
+  kind: GroupKind;
+  groups: MatchingGroup[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const send = useBulkGroupCommands(matchSetId, entity);
+  const reasons = useReasons(matchSetId, kind);
+  const [reason, setReason] = useState("");
+  const [comment, setComment] = useState("");
+  const close = () => {
+    send.reset();
+    onClose();
+  };
+  const bad = reasonProblem(reason) || (reasons.required && reason === "");
+  return (
+    <Modal
+      opened
+      onClose={close}
+      title={t(`matching.bulk.title.${kind}`, { count: groups.length })}
+      closeButtonProps={{ "aria-label": t("app.close") }}
+      size="lg"
+    >
+      <Stack gap="md">
+        <Text size="sm">{t(`matching.command.what.${kind}`)}</Text>
+        <Text size="sm">{t("matching.bulk.what")}</Text>
+        {kind === "unmatch" && groups.some((g) => g.status === "confirmed") && (
+          <Text size="sm" fw={600}>
+            {t("matching.bulk.secondPerson")}
+          </Text>
+        )}
+        <ReasonInput kind={kind} reasons={reasons} reason={reason} onChange={setReason} />
+        <Textarea
+          id={`bulk-comment-${kind}`}
+          label={t("matching.command.comment")}
+          value={comment}
+          maxLength={2000}
+          autosize
+          minRows={2}
+          onChange={(event) => {
+            setComment(event.currentTarget.value);
+          }}
+        />
+        {send.isError && <ProblemNotice error={send.error} />}
+        <Group justify="flex-end" gap="sm">
+          <Button variant="default" onClick={close}>
+            {t("matching.command.back")}
+          </Button>
+          <Button
+            loading={send.isPending}
+            disabled={bad}
+            onClick={() => {
+              send.mutate(
+                { kind, groupIds: groups.map((g) => g.group_id), reason, comment: comment.trim() },
+                { onSuccess: onDone },
+              );
+            }}
+          >
+            {t("matching.command.send")}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+/** What picked groups allow (each kind every one of them takes), and the dialog that sends it. */
+export function GroupBulkBar({ matchSetId, entity, picks }: { matchSetId: string; entity: string; picks: GroupPicks }) {
+  const workspace = useWorkspace();
+  const [kind, setKind] = useState<GroupKind | null>(null);
+  const groups = [...picks.picked.values()];
+  if (groups.length === 0 || !workspace.can("matching.command", entity)) return null;
+  const kinds = (["confirm", "reject", "unmatch"] as const).filter((k) => groups.every((g) => GROUP_KINDS[g.status].includes(k)));
+  return (
+    <Paper withBorder radius="md" p="sm" bg="var(--mantine-color-default-hover)" role="group" aria-label={t("matching.bulk.label")}>
+      <Group justify="space-between" gap="sm">
+        <Text size="sm" fw={600}>
+          {groups.length === 1 ? t("matching.bulk.pickedOne") : t("matching.bulk.picked", { count: groups.length })}
+        </Text>
+        <Group gap="xs">
+          {kinds.map((k) => (
+            <Button key={k} size="compact-sm" variant="light" onClick={() => {
+              setKind(k);
+            }}>
+              {t(`matching.command.kind.${k}`)}
+            </Button>
+          ))}
+          <Button size="compact-sm" variant="subtle" onClick={picks.clear}>
+            {t("matching.command.clear")}
+          </Button>
+        </Group>
+      </Group>
+      {kind !== null && (
+        <BulkDialog
+          matchSetId={matchSetId}
+          entity={entity}
+          kind={kind}
+          groups={groups}
+          onClose={() => {
+            setKind(null);
+          }}
+          onDone={() => {
+            setKind(null);
+            picks.clear();
+          }}
+        />
+      )}
+    </Paper>
   );
 }
 

@@ -1,5 +1,22 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, later again: 15d built)
+
+- **15b-3 pushed** (840ee4a), once the matching job's Spark tests passed.
+- **15d built** ([stage-15d-summary.md](stage-15d-summary.md), [ADR-0036](../adr/0036-matching-workspace.md)): the matching workspace.
+  - Both sides of a match set in grids, side by side, a page at a time, filtered and sorted on the server. Picks across pages and sides, with each side's totals and the difference a match by hand would leave; match by hand, hold and release from there.
+  - The workspace's columns are the match set's configuration (the builder sets them), and views are saved per match set and entity, one's own or shared.
+  - Suggestions confirmed, rejected or unmatched in bulk: a batch of up to 100 commands, made whole or not at all, which names each command that doesn't hold.
+  - The library counts what waits: suggestions, open exceptions, commands waiting for a second person.
+  - Migration 0024, the threat model's T59 and T60, and gate 15d. Its end-to-end and browser tests run on the stack in the gate.
+- **Next:**
+  1. the shared run (9c to 15b-1) finishes; commit its reports, fixing anything that fails but step 44;
+  2. gates 15b-2, 15b-3 and 15d on a fresh stack (`make gates GATES="15b2 15b3 15d"`);
+  3. 15e: data in and results out (uploaded files and Databricks tables as data sources, reconciliation and journal hand-offs).
+- **Waiting for you:**
+  - AI assistance (in scope, and which provider);
+  - how `close-dev` gets the current sample (a new catalog, you deleting the old ledger, or leaving it).
+
 ## Progress checkpoint (2026-12-10, later still: 15b-3 built)
 
 - **15b-3 built** ([stage-15b3-summary.md](stage-15b3-summary.md), [ADR-0035](../adr/0035-matching-reasons-comments-exceptions.md)): reason codes, comments and exceptions on matching results.

@@ -18,6 +18,26 @@ The parts follow the parity analysis's matching table ([docs/plan/blackline-pari
 
 **The order, from 2026-12-10:** a, then c, then b, d and e. The builders come before the results: they are what you asked to see (where match sets and their pass rules are), and they need nothing from 15b. Each part extends the model where it first uses an extension: reason codes and manual-match criteria with 15b's commands, the workspace's columns with 15d, enrichment rules with 15e's data in.
 
+## 15d decisions
+
+> **Written 2026-12-10,** after 15b. 15d is one part, with its own gate.
+>
+> **As built (2026-12-10):** [ADR-0036](../adr/0036-matching-workspace.md) records these, with three changes: views are per match set and entity; groups' members are read in one call, for commands in bulk; and a view keeps which columns show and their order, not their widths ([stage-15d-summary.md](stage-15d-summary.md)).
+
+1. **The workspace:** a match set's items in one entity, each side in a grid of its own, side by side (one above the other on a narrow screen), at `/matching/sets/{id}/workspace`, reached from the match set's page and the library.
+   - Each grid reads the items API a page at a time, filtered (status, currency, transaction dates, amounts, the start of the reference) and sorted on the server, so it works on a match set of any size. Each side has its own filters; open and held items by default.
+   - A person picks items on both sides, across pages and filters. A bar under the grids shows, as the picks change, each side's count and total, and the difference a match by hand would leave, against the match set's limits.
+   - From the picks: match by hand, hold and release, through 15b-2's dialog, with the reasons 15b-3 configured. A person's picks are cleared once the command is sent.
+2. **The columns are the match set's configuration** (`workspace_columns`, for each side the canonical fields its grid shows, in order). Without it, a default: transaction date, reference, description, amount and currency, and the status. The builder edits it; the match set's page lists it. A person can hide, reorder and resize columns on screen, and a saved view keeps that.
+3. **Saved views,** per match set: each side's filters and sort, and its columns, under a name.
+   - A view is its author's. Its author may share it with everyone who reads the match set's results; only its author changes or deletes it.
+   - `matching_views` in Postgres (migration 0024): `GET` and `POST /matching/sets/{id}/views`, `PUT` and `DELETE /matching/views/{view_id}` (with `If-Match`). At most 50 views per person per match set. Each change is an audit event.
+4. **Suggestions worked in bulk.** The Suggestions tab and the Matches tab let a person pick groups and confirm, reject or unmatch them together.
+   - `POST /matching/sets/{id}/commands:batch`: up to 100 commands in one entity, checked together and recorded together. If one is refused, none is recorded, and the answer names each refused command and why. Each command is then what 15b-2 made it: approved first where it must be, applied by the next run, which the batch starts once.
+   - One idempotency key for the batch.
+5. **The library's counts:** each card shows, for each entity the caller reads, the latest run (its status, when, and what it matched, suggested and left open), and what waits for people: the suggestions the latest run left, the open exceptions and the commands waiting for a second person. All from Postgres: the library reads nothing from the lake.
+6. **In the browser suite with axe:** the workspace with both sides, a match by hand picked across the two grids with its difference shown as it changes, a view saved and applied again, and suggestions confirmed in bulk, applied by the next run.
+
 ## 15c decisions
 
 1. **A Matching module** in the navigation, between Account Reconciliations and Journal Entry: the match set library (each set with its entities, sources, rules, its active version and its latest run), the data sources, and the runs. A match set's page shows its active version as a reader sees it (sources and scopes, the pass rules in order with their conditions in words, timing rules, owners, schedule) and its recent runs, with **Run now** for a match preparer or controller of the entity.

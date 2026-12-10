@@ -8,6 +8,14 @@ export interface Issue {
   message: string;
 }
 
+/** A command of a batch that didn't hold (Stage 15d): its place in the batch, and why. */
+export interface Refusal {
+  index: number;
+  status: number;
+  title: string;
+  detail?: string | null;
+}
+
 export interface Problem {
   type: string;
   title: string;
@@ -17,6 +25,7 @@ export interface Problem {
   request_id?: string;
   issues?: Issue[];
   current_etag?: string;
+  refusals?: Refusal[];
 }
 
 /** An answer that wasn't a success: the problem, or one made up for a network failure. */

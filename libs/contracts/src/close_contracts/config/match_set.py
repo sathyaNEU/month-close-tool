@@ -271,6 +271,48 @@ class ManualMatch(_Strict):
     second_person: Literal["with_difference", "always"] = "with_difference"
 
 
+# Stage 15d: the item fields a side's grid in the workspace may show; the canonical fields the results carry (but the
+# entity, the grid's own), and the item's status. A test holds this to close_contracts.table_schemas.ITEM_FIELD_NAMES.
+WorkspaceField = Literal[
+    "status",
+    "currency",
+    "amount_minor",
+    "transaction_date",
+    "value_date",
+    "reference",
+    "reference_2",
+    "reference_3",
+    "description",
+    "counterparty",
+    "text_1",
+    "text_2",
+    "text_3",
+    "text_4",
+    "text_5",
+    "text_6",
+    "number_1",
+    "number_2",
+    "number_3",
+    "number_4",
+    "date_1",
+    "date_2",
+]
+
+
+class WorkspaceColumns(_Strict):
+    """The columns a side's grid in the workspace shows first, in order (Stage 15d); a person may hide, add and
+    reorder them on screen, and a saved view keeps that."""
+
+    role: Role
+    fields: tuple[WorkspaceField, ...] = Field(min_length=1, max_length=22)
+
+    @model_validator(mode="after")
+    def _once(self) -> Self:
+        if len(set(self.fields)) != len(self.fields):
+            raise ValueError(f"side {self.role.value} names a column twice")
+        return self
+
+
 class MatchSet(_Strict):
     match_set_id: str = Field(pattern=SLUG)
     name: str = Field(min_length=1, max_length=200)
@@ -287,6 +329,7 @@ class MatchSet(_Strict):
     reason_codes: tuple[ReasonCode, ...] = Field(default=(), max_length=100)
     reason_required: tuple[CommandName, ...] = Field(default=(), max_length=6)
     exception_after_days: int | None = Field(default=None, ge=1, le=3650)
+    workspace_columns: tuple[WorkspaceColumns, ...] = Field(default=(), max_length=3)  # Stage 15d: per side, or none
 
     @model_validator(mode="after")
     def _references(self) -> Self:
@@ -303,6 +346,9 @@ class MatchSet(_Strict):
         unbound += sorted({t.role.value for t in self.timing_rules} - {r.value for r in roles})
         if unbound:
             raise ValueError(f"rules use roles with no bound source: {sorted(set(unbound))}")
+        shown = [c.role for c in self.workspace_columns]
+        if len(set(shown)) != len(shown) or set(shown) - set(roles):
+            raise ValueError("the workspace's columns name each bound side once at most")
         codes = [r.code for r in self.reason_codes]
         if len(set(codes)) != len(codes):
             raise ValueError("reason codes must be unique within a match set")

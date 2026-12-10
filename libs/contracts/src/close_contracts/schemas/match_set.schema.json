@@ -907,6 +907,54 @@
       ],
       "title": "TimingRule",
       "type": "object"
+    },
+    "WorkspaceColumns": {
+      "additionalProperties": false,
+      "description": "The columns a side's grid in the workspace shows first, in order (Stage 15d); a person may hide, add and\nreorder them on screen, and a saved view keeps that.",
+      "properties": {
+        "fields": {
+          "items": {
+            "enum": [
+              "status",
+              "currency",
+              "amount_minor",
+              "transaction_date",
+              "value_date",
+              "reference",
+              "reference_2",
+              "reference_3",
+              "description",
+              "counterparty",
+              "text_1",
+              "text_2",
+              "text_3",
+              "text_4",
+              "text_5",
+              "text_6",
+              "number_1",
+              "number_2",
+              "number_3",
+              "number_4",
+              "date_1",
+              "date_2"
+            ],
+            "type": "string"
+          },
+          "maxItems": 22,
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        }
+      },
+      "required": [
+        "role",
+        "fields"
+      ],
+      "title": "WorkspaceColumns",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -1023,6 +1071,15 @@
       },
       "maxItems": 20,
       "title": "Timing Rules",
+      "type": "array"
+    },
+    "workspace_columns": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/WorkspaceColumns"
+      },
+      "maxItems": 3,
+      "title": "Workspace Columns",
       "type": "array"
     }
   },

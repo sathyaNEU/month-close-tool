@@ -3088,6 +3088,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/matching/sets/{match_set_id}/commands:batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Matching Commands
+         * @description Up to 100 commands in one entity, checked together against the results as they are now, and made together: if
+         *     one doesn't hold, none is made, and the answer names each that doesn't and why (``refusals``). Each is then what a
+         *     single command is: approved first where it must be, and applied by the next run, which the batch starts once.
+         */
+        post: operations["create_matching_commands_api_v1_matching_sets__match_set_id__commands_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/matching/sets/{match_set_id}/comments": {
         parameters: {
             query?: never;
@@ -3193,6 +3215,92 @@ export interface paths {
         get: operations["matching_item_history_api_v1_matching_sets__match_set_id__items__item_id__history_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/sets/{match_set_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Matching Members
+         * @description The items of up to 100 of the match set's groups in the entity, each with its version now: what commands on
+         *     those groups name, made in bulk.
+         */
+        get: operations["matching_members_api_v1_matching_sets__match_set_id__members_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/sets/{match_set_id}/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Matching Views
+         * @description The caller's own views of the match set's workspace in the entity, and the shared ones, by name.
+         */
+        get: operations["matching_views_api_v1_matching_sets__match_set_id__views_get"];
+        put?: never;
+        /**
+         * Save Matching View
+         * @description Save a view of the workspace: the caller's own, which they may share with everyone who reads the match set's
+         *     results in the entity. A person keeps 50 at most, each with a name of its own.
+         */
+        post: operations["save_matching_view_api_v1_matching_sets__match_set_id__views_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/views/{view_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Matching View
+         * @description Change one of the caller's views: its name, whether it is shared, and what it keeps.
+         */
+        put: operations["change_matching_view_api_v1_matching_views__view_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/views/{view_id}:remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Matching View
+         * @description Remove one of the caller's views.
+         */
+        post: operations["remove_matching_view_api_v1_matching_views__view_id__remove_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4925,6 +5033,24 @@ export interface components {
             /** Entity Id */
             entity_id: string;
         };
+        /**
+         * BatchedCommand
+         * @description One command of a batch: a command's body, in the batch's entity.
+         */
+        BatchedCommand: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Group Id */
+            group_id?: string | null;
+            /** Items */
+            items: components["schemas"]["ItemRef"][];
+            kind: components["schemas"]["CommandKind"];
+            /** Reason Code */
+            reason_code?: string | null;
+        };
         /** BatchList */
         BatchList: {
             /** Items */
@@ -5286,6 +5412,16 @@ export interface components {
              * @default false
              */
             required: boolean;
+        };
+        /**
+         * CommandBatchBody
+         * @description Commands on the match set's results in one entity, made together or not at all.
+         */
+        CommandBatchBody: {
+            /** Commands */
+            commands: components["schemas"]["BatchedCommand"][];
+            /** Entity Id */
+            entity_id: string;
         };
         /**
          * CommandBody
@@ -6710,6 +6846,14 @@ export interface components {
             status: "awaiting_approval" | "queued" | "in_run" | "applied" | "refused" | "declined" | "cancelled";
         };
         /**
+         * MatchingCommandBatch
+         * @description The commands a batch made, in its order (Stage 15d).
+         */
+        MatchingCommandBatch: {
+            /** Items */
+            items: components["schemas"]["MatchingCommand"][];
+        };
+        /**
          * MatchingCommandItem
          * @description An item as the person saw it: its id and the version they read.
          */
@@ -6984,6 +7128,11 @@ export interface components {
             /** Role */
             role: string;
         };
+        /** MatchingMembers */
+        MatchingMembers: {
+            /** Items */
+            items: components["schemas"]["MemberRef"][];
+        };
         /**
          * MatchingMove
          * @description One move of an item by a run: from and to which status, in which group, and why.
@@ -7089,6 +7238,47 @@ export interface components {
             items: number;
         };
         /**
+         * MatchingView
+         * @description A saved view of the matching workspace (Stage 15d): each side's filters, sort and columns, whose it is, and
+         *     whether everyone who reads the match set's results in the entity sees it. ``etag`` goes in ``If-Match`` to change
+         *     or remove it.
+         */
+        MatchingView: {
+            /** Created At */
+            created_at: string;
+            /** Entity Id */
+            entity_id: string;
+            /** Etag */
+            etag: string;
+            /** Match Set Id */
+            match_set_id: string;
+            /** Name */
+            name: string;
+            /** Owner */
+            owner: string;
+            /** Row Version */
+            row_version: number;
+            /** Shared */
+            shared: boolean;
+            spec: components["schemas"]["ViewSpec"];
+            /** Updated At */
+            updated_at: string;
+            /** View Id */
+            view_id: string;
+        };
+        /** MatchingViewList */
+        MatchingViewList: {
+            /** Items */
+            items: components["schemas"]["MatchingView"][];
+        };
+        /** MatchingViewRemoved */
+        MatchingViewRemoved: {
+            /** Removed */
+            removed: boolean;
+            /** View Id */
+            view_id: string;
+        };
+        /**
          * MatchSetCard
          * @description A match set in the library (Stage 15c): the version that runs (or, before one is active, the latest), the
          *     latest version's number and status, and the latest run in each entity where the caller reads matching.
@@ -7121,11 +7311,26 @@ export interface components {
             sources: string[];
             /** Timing Rules */
             timing_rules: number;
+            /** Waiting */
+            waiting: components["schemas"]["MatchSetWaiting"][];
         };
         /** MatchSetLibrary */
         MatchSetLibrary: {
             /** Items */
             items: components["schemas"]["MatchSetCard"][];
+        };
+        /**
+         * MatchSetWaiting
+         * @description What waits for people in a match set in one entity (Stage 15d): its open exceptions, and the commands waiting
+         *     for a second person. The suggestions waiting are the latest run's ``suggested``.
+         */
+        MatchSetWaiting: {
+            /** Awaiting Approval */
+            awaiting_approval: number;
+            /** Entity Id */
+            entity_id: string;
+            /** Open Exceptions */
+            open_exceptions: number;
         };
         /** MemberBody */
         MemberBody: {
@@ -7135,10 +7340,37 @@ export interface components {
              */
             journal_id: string;
         };
+        /**
+         * MemberRef
+         * @description An item of a group, with its version now: what a command on the group names (Stage 15d).
+         */
+        MemberRef: {
+            /** Group Id */
+            group_id: string;
+            /** Item Id */
+            item_id: string;
+            /** Item Version */
+            item_version: number;
+            /** Role */
+            role: string;
+        };
         /** MoveBody */
         MoveBody: {
             /** Reason */
             reason?: string | null;
+        };
+        /** NewViewBody */
+        NewViewBody: {
+            /** Entity Id */
+            entity_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Shared
+             * @default false
+             */
+            shared: boolean;
+            spec: components["schemas"]["ViewSpec"];
         };
         /** NoteBody */
         NoteBody: {
@@ -8055,6 +8287,45 @@ export interface components {
             /** Value */
             value: string;
         };
+        /**
+         * SideView
+         * @description One side's grid in a view: which of its items it lists, in what order, and the columns it shows (none: the
+         *     match set's).
+         */
+        SideView: {
+            /** Columns */
+            columns?: ("status" | "currency" | "amount_minor" | "transaction_date" | "value_date" | "reference" | "reference_2" | "reference_3" | "description" | "counterparty" | "text_1" | "text_2" | "text_3" | "text_4" | "text_5" | "text_6" | "number_1" | "number_2" | "number_3" | "number_4" | "date_1" | "date_2")[];
+            /** Currency */
+            currency?: string | null;
+            /**
+             * Descending
+             * @default false
+             */
+            descending: boolean;
+            /** From Date */
+            from_date?: string | null;
+            /** Max Amount */
+            max_amount?: number | null;
+            /** Min Amount */
+            min_amount?: number | null;
+            /** Reference */
+            reference?: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "a" | "b" | "c";
+            /**
+             * Sort
+             * @default transaction_date
+             * @enum {string}
+             */
+            sort: "transaction_date" | "amount_minor" | "updated_at";
+            /** Statuses */
+            statuses?: ("open" | "matched" | "suggested" | "in_transit" | "held" | "voided")[];
+            /** To Date */
+            to_date?: string | null;
+        };
         /** SmokeRunRequest */
         SmokeRunRequest: {
             /**
@@ -8244,6 +8515,29 @@ export interface components {
             effective_from: string;
             /** Spec */
             spec: Record<string, never>;
+        };
+        /**
+         * ViewBody
+         * @description A view of the workspace: its name, whether everyone who reads the match set's results sees it, and what it
+         *     keeps.
+         */
+        ViewBody: {
+            /** Name */
+            name: string;
+            /**
+             * Shared
+             * @default false
+             */
+            shared: boolean;
+            spec: components["schemas"]["ViewSpec"];
+        };
+        /**
+         * ViewSpec
+         * @description What a view keeps: each side's grid.
+         */
+        ViewSpec: {
+            /** Sides */
+            sides: components["schemas"]["SideView"][];
         };
         /** WhoAmI */
         WhoAmI: {
@@ -15998,6 +16292,43 @@ export interface operations {
             };
         };
     };
+    create_matching_commands_api_v1_matching_sets__match_set_id__commands_batch_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                match_set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommandBatchBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingCommandBatch"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     matching_comments_api_v1_matching_sets__match_set_id__comments_get: {
         parameters: {
             query: {
@@ -16206,6 +16537,181 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatchingItemHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    matching_members_api_v1_matching_sets__match_set_id__members_get: {
+        parameters: {
+            query: {
+                entity_id: string;
+                group_id: string[];
+            };
+            header?: never;
+            path: {
+                match_set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingMembers"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    matching_views_api_v1_matching_sets__match_set_id__views_get: {
+        parameters: {
+            query: {
+                entity_id: string;
+            };
+            header?: never;
+            path: {
+                match_set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingViewList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_matching_view_api_v1_matching_sets__match_set_id__views_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                match_set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewViewBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_matching_view_api_v1_matching_views__view_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                view_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViewBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_matching_view_api_v1_matching_views__view_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+                "if-match"?: string | null;
+            };
+            path: {
+                view_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingViewRemoved"];
                 };
             };
             /** @description Validation Error */

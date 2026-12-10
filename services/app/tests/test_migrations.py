@@ -36,6 +36,7 @@ TABLES = {
     "matching_commands",  # Stage 15b-2
     "matching_comments",  # Stage 15b-3
     "matching_exceptions",
+    "matching_views",  # Stage 15d
 }  # fmt: skip
 
 
@@ -129,6 +130,7 @@ def test_up_down_up_is_clean_and_keeps_the_privilege_rules(engine: Engine, admin
         "DELETE FROM matching_comments",
         "TRUNCATE matching_comments",
         "DELETE FROM matching_exceptions",  # ...and an exception is resolved, never deleted
+        "TRUNCATE matching_views",  # Stage 15d: one person removes one view, never everyone's at once
     ):
         with pytest.raises(ProgrammingError, match="permission denied"), engine.begin() as tx:
             tx.execute(text(statement))

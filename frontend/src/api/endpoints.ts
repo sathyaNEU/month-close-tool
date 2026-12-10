@@ -7,6 +7,7 @@ import type {
   Attachment,
   AuditEventList,
   Balances,
+  BatchedCommand,
   Batch,
   BatchList,
   BatchStatus,
@@ -38,6 +39,7 @@ import type {
   MatchSetLibrary,
   MatchingCatalog,
   MatchingCommand,
+  MatchingCommandBatch,
   MatchingCommandList,
   MatchingComment,
   MatchingCommentList,
@@ -47,8 +49,11 @@ import type {
   MatchingGroupPage,
   MatchingItemHistory,
   MatchingItemPage,
+  MatchingMembers,
   MatchingRun,
   MatchingRunList,
+  MatchingView,
+  MatchingViewList,
   Notification,
   Page,
   Period,
@@ -68,6 +73,7 @@ import type {
   SupportingRun,
   SupportingRunList,
   UserRoles,
+  ViewSpec,
   WhoAmI,
   WorkspaceDirectory,
 } from "./types";
@@ -146,6 +152,17 @@ export type ExceptionVerb = "assign" | "investigate" | "resolve" | "reopen";
 
 /** A comment's target: an item or a group of the results. */
 export type CommentOn = { item_id: string } | { group_id: string };
+
+/** A view of the matching workspace (Stage 15d): its name, whether it is shared, and what it keeps. */
+export interface ViewChange {
+  name: string;
+  shared: boolean;
+  spec: ViewSpec;
+}
+
+export interface NewView extends ViewChange {
+  entity_id: string;
+}
 
 export const api = {
   whoami: (signal?: AbortSignal) => data(request<WhoAmI>("/api/v1/whoami", { signal })),
@@ -321,6 +338,53 @@ export const api = {
         method: "POST",
         ...(body === null ? {} : { body }),
         idempotencyKey: key,
+      }),
+    ),
+  // Stage 15d: commands in bulk, the members of the groups they act on, and the workspace's saved views.
+  matchingMembers: (matchSetId: string, entityId: string, groupIds: readonly string[], signal?: AbortSignal) =>
+    data(
+      request<MatchingMembers>(`/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/members`, {
+        query: { entity_id: entityId, group_id: groupIds },
+        signal,
+      }),
+    ),
+  createMatchingCommands: (matchSetId: string, entityId: string, commands: BatchedCommand[], key: string) =>
+    data(
+      request<MatchingCommandBatch>(`/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/commands:batch`, {
+        method: "POST",
+        body: { entity_id: entityId, commands },
+        idempotencyKey: key,
+      }),
+    ),
+  matchingViews: (matchSetId: string, entityId: string, signal?: AbortSignal) =>
+    data(
+      request<MatchingViewList>(`/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/views`, {
+        query: { entity_id: entityId },
+        signal,
+      }),
+    ),
+  saveMatchingView: (matchSetId: string, view: NewView, key: string) =>
+    data(
+      request<MatchingView>(`/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/views`, {
+        method: "POST",
+        body: view,
+        idempotencyKey: key,
+      }),
+    ),
+  changeMatchingView: (view: MatchingView, change: ViewChange) =>
+    data(
+      request<MatchingView>(`/api/v1/matching/views/${encodeURIComponent(view.view_id)}`, {
+        method: "PUT",
+        body: change,
+        ifMatch: view.etag,
+      }),
+    ),
+  removeMatchingView: (view: MatchingView, key: string) =>
+    data(
+      request<{ view_id: string; removed: boolean }>(`/api/v1/matching/views/${encodeURIComponent(view.view_id)}:remove`, {
+        method: "POST",
+        idempotencyKey: key,
+        ifMatch: view.etag,
       }),
     ),
   // Stage 8c-2: supporting-balances runs.

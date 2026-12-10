@@ -92,6 +92,10 @@ export const routes: RouteObject[] = [
             lazy: async () => ({ Component: (await import("../pages/matching/MatchSetBuilder")).EditMatchSetVersion }),
           },
           {
+            path: "matching/sets/:configId/workspace",
+            lazy: async () => ({ Component: (await import("../pages/matching/WorkspacePage")).WorkspacePage }),
+          },
+          {
             path: "matching/sets/:configId/groups/:groupId",
             lazy: async () => ({ Component: (await import("../pages/matching/MatchResultPages")).MatchGroupPage }),
           },

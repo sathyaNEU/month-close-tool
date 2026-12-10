@@ -15,6 +15,47 @@ import { Empty, RecordTable } from "../../ui/page";
 import { ConfigStatusTag } from "../admin/ConfigurationsPage";
 import { MATCHING, RunStatus } from "./shared";
 
+/** What waits for people in a match set in the entity: the latest run's suggestions, the open exceptions, and the
+ * commands waiting for a second person. */
+function Waiting({ card, entity }: { card: MatchSetCard; entity: string | undefined }) {
+  if (entity === undefined) return null;
+  const run = card.last_runs.find((r) => r.entity_id === entity);
+  const counts = card.waiting.find((w) => w.entity_id === entity);
+  const suggested = run?.suggested ?? 0;
+  const lines = [
+    { key: "suggested", count: suggested, label: t("matching.sets.waitingSuggestions", { count: suggested }) },
+    {
+      key: "exceptions",
+      count: counts?.open_exceptions ?? 0,
+      label: t("matching.sets.waitingExceptions", { count: counts?.open_exceptions ?? 0 }),
+    },
+    {
+      key: "approvals",
+      count: counts?.awaiting_approval ?? 0,
+      label: t("matching.sets.waitingApprovals", { count: counts?.awaiting_approval ?? 0 }),
+    },
+  ].filter((line) => line.count > 0);
+  if (lines.length === 0) {
+    return (
+      <Text size="sm" c="dimmed">
+        {t("matching.sets.nothingWaits")}
+      </Text>
+    );
+  }
+  return (
+    <Stack gap={2}>
+      {lines.map((line) => (
+        <Text key={line.key} size="sm">
+          {line.label}
+        </Text>
+      ))}
+      <Anchor component={Link} to={`/matching/sets/${card.match_set_id}/workspace`} size="xs">
+        {t("matching.set.workspace")}
+      </Anchor>
+    </Stack>
+  );
+}
+
 export function MatchSetsPage() {
   const workspace = useWorkspace();
   const navigate = useNavigate();
@@ -118,6 +159,11 @@ export function MatchSetsPage() {
                     </Stack>
                   );
                 },
+              },
+              {
+                key: "waiting", // Stage 15d: what waits for people in the working entity
+                header: t("matching.sets.waiting", { entity: entity ?? "–" }),
+                cell: (card) => <Waiting card={card} entity={entity} />,
               },
             ]}
           />

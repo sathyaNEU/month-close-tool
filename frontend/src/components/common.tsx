@@ -25,6 +25,7 @@ export function ProblemNotice({ error, onRetry, issues = false }: {
   const said = describe(error);
   const reference = said.reference === undefined ? "" : ` ${t("app.reference", { reference: said.reference })}`;
   const listed = issues && isApiError(error) ? (error.problem.issues ?? []) : [];
+  const refused = isApiError(error) ? (error.problem.refusals ?? []) : []; // Stage 15d: a batch's commands
   return (
     <Alert
       color="red"
@@ -42,6 +43,15 @@ export function ProblemNotice({ error, onRetry, issues = false }: {
               <List.Item key={`${issue.path}-${String(i)}`}>
                 {issue.path !== "" && issue.path !== "/" && <code className="column-name">{issue.path}</code>}{" "}
                 {issue.message}
+              </List.Item>
+            ))}
+          </List>
+        )}
+        {refused.length > 0 && (
+          <List size="sm" spacing={4}>
+            {refused.map((r) => (
+              <List.Item key={r.index}>
+                {t("app.refusal", { n: r.index + 1, title: r.title, detail: r.detail ?? "" })}
               </List.Item>
             ))}
           </List>

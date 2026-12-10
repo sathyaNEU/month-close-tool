@@ -4990,6 +4990,72 @@ def _gate_15b3() -> Gate:
 
 GATES["15b3"] = _gate_15b3()
 
+# ---------------------------------------------------------------------------------------------- Stage 15d
+
+
+def _adr_15d(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0036-matching-workspace.md"
+    recorded = adr.exists() and "Status: proposed with Stage 15d" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0036 {'records' if recorded else 'does not record'} 15d's decisions"
+
+
+_15D_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The match set's contract: the workspace's columns name each bound side once at most, each column a field the "
+        "results carry, once",
+        lambda _: _tests("unit", "test_matching_workspace_contract::", at_least=2),
+    ),
+    (
+        "The API: a batch of up to 100 commands, its groups' items read in one call, checked against one read and "
+        "made together or not at all, naming each refused command; views their owners', a shared one read in the "
+        "entity and sharing held to those who work on matching, changed with their ETag, 50 a person; the library's "
+        "counts of what waits; every POST replays, the authorization matrix holds, every list is bounded, migration "
+        "0024 goes down and up again",
+        lambda _: _combine(
+            _tests("app", "test_matching_workspace::", at_least=3),
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("app", "test_every_list_is_paged_or_bounded_by_its_parent"),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "On the stack: three suggestions confirmed in one batch, which the run it starts applies, and the same batch "
+        "refused whole again; a view shared, read by another person, changed and removed",
+        lambda _: _tests("e2e", "test_suggestions_confirmed_in_one_batch_and_a_shared_view_on_the_stack"),
+    ),
+    (
+        "In the browser with axe: suggestions confirmed and rejected in bulk, each batch applied by the next run; the "
+        "workspace's two grids, a match by hand picked across them with each side's picks and the difference shown, "
+        "and a view saved, shared and applied again",
+        lambda _: _browser_tests(
+            "the workspace: suggestions worked in bulk, a match by hand across both grids, and a view saved and applied"
+        ),
+    ),
+    (
+        "The UI's unit tests: a side's query from its filters, its columns, each side's picks, a view kept and opened "
+        "again, and commands on picked groups naming their items",
+        lambda r: _combine(_vitest(r, at_least=101), _vitest_file(r, "src/matching/workspace.test.ts")),
+    ),
+    ("ADR-0036 records 15d's decisions", _adr_15d),
+]
+
+
+def _gate_15d() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (15b-3): {name}", check)
+        for name, check in GATES["15b3"].criteria
+    ]
+    return Gate(
+        number="15d",
+        title="Stage 15d: the matching workspace",
+        steps=_12a_steps("15d"),
+        criteria=[*_15D_CRITERIA, *regression],
+    )
+
+
+GATES["15d"] = _gate_15d()
+
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""

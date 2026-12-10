@@ -12,6 +12,9 @@
 7. Stage 15b-3, on a copy of the payouts template that leaves items open: the run finds them past a day's threshold
    as exceptions; alice takes one, looks into it, comments on its item and resolves it, and the next run leaves the
    resolution as it is; a hold must give one of the match set's reason codes.
+8. Stage 15d, on a copy of the bank template whose first rule suggests: alice reads the three suggestions' items in one
+   call and confirms them in one batch, which the run it starts applies; the same batch again is refused whole. A
+   view she shares is read by dave, then changed with its ETag and removed.
 6. Stage 15b-2, on a match set of its own: alice unmatches two matches, and each command starts the run that applies
    it (or waits for the one in progress); their items are held, and the waterfall doesn't match them again. She
    matches them across by hand, which leaves a difference: dave, a controller, approves one and declines the other,
@@ -284,3 +287,47 @@ def test_exceptions_reasons_and_comments_on_the_stack() -> None:
     assert _match(alice, ms)["status"] == "succeeded"
     again = {e["item_id"]: e for e in alice.http.get(url).json()["items"]}
     assert again[first["item_id"]]["status"] == "resolved"
+
+
+def test_suggestions_confirmed_in_one_batch_and_a_shared_view_on_the_stack() -> None:
+    alice, dave = User("alice"), User("dave")
+    rules = [r.model_dump(mode="json") for r in BY_ID[TEMPLATE].pass_rules]
+    rules[0]["outcome"] = "suggested"
+    match_set, _ = _own_match_set(alice, dave, pass_rules=rules)
+    ms = match_set.match_set_id
+    assert _match(alice, ms)["status"] == "succeeded"
+    pending = alice.http.get(f"/api/v1/matching/sets/{ms}/groups?entity_id=US01&status=pending").json()["items"]
+    assert len(pending) == 3, pending  # tiny's three payouts, each with its bank line, wait for a person
+    ids = sorted(g["group_id"] for g in pending)
+    asked = "&".join(f"group_id={g}" for g in ids)
+    members = alice.http.get(f"/api/v1/matching/sets/{ms}/members?entity_id=US01&{asked}").json()["items"]
+    named: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
+    for m in members:
+        named[m["group_id"]].append({"item_id": m["item_id"], "item_version": m["item_version"]})
+    assert sorted(named) == ids
+    assert all(len(items) == 2 for items in named.values())  # a payout and its bank line
+    batch = {"entity_id": "US01", "commands": [{"kind": "confirm", "group_id": g, "items": named[g]} for g in ids]}
+    made = _post(alice, f"/api/v1/matching/sets/{ms}/commands:batch", batch)
+    assert made.status_code == 201, made.text
+    for command in made.json()["items"]:
+        _applied(alice, command["command_id"])
+    confirmed = alice.http.get(f"/api/v1/matching/sets/{ms}/groups?entity_id=US01&status=confirmed").json()["items"]
+    assert sorted(g["group_id"] for g in confirmed) == ids
+    again = _post(alice, f"/api/v1/matching/sets/{ms}/commands:batch", batch)  # the groups are confirmed now
+    assert again.status_code == 409, again.text
+    assert [r["index"] for r in again.json()["refusals"]] == [0, 1, 2]
+
+    views = f"/api/v1/matching/sets/{ms}/views"
+    spec = {"sides": [{"role": "a"}, {"role": "b", "sort": "amount_minor", "descending": True}]}
+    saved = _post(alice, views, {"entity_id": "US01", "name": "Largest lines first", "shared": True, "spec": spec})
+    assert saved.status_code == 201, saved.text
+    view = saved.json()
+    assert [v["name"] for v in dave.http.get(f"{views}?entity_id=US01").json()["items"]] == ["Largest lines first"]
+    url = f"/api/v1/matching/views/{view['view_id']}"
+    change = {"name": "Largest lines first", "shared": False, "spec": spec}
+    assert dave.http.put(url, json=change, headers={"If-Match": view["etag"]}).status_code == 403  # not his
+    changed = alice.http.put(url, json=change, headers={"If-Match": view["etag"]})
+    assert changed.status_code == 200, changed.text
+    assert dave.http.get(f"{views}?entity_id=US01").json()["items"] == []  # no longer shared
+    removed = _post(alice, url + ":remove", etag=changed.json()["etag"])
+    assert removed.status_code == 200, removed.text

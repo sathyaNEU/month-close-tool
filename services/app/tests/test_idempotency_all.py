@@ -424,7 +424,8 @@ def _matching_commands(r: Replayer, lake: ReferenceBackend, run_id: str) -> None
     lake.load(
         MATCH_ITEMS.key,
         [*held, item("r-a3", "a", 50, "matched", "g-replay"), item("r-b3", "b", 50, "matched", "g-replay"),
-         item("r-a4", "a", 7, "held"), item("r-a6", "a", 8, "open")],
+         item("r-a4", "a", 7, "held"), item("r-a6", "a", 8, "open"), item("r-a7", "a", 9, "open"),
+         item("r-b7", "b", 9, "open")],
     )  # fmt: skip
     lake.load(
         MATCH_GROUPS.key,
@@ -478,6 +479,22 @@ def _matching_commands(r: Replayer, lake: ReferenceBackend, run_id: str) -> None
     resolved = r.post(steps + ":resolve", one + ":resolve", RUNNER, {"resolution": "a bank error"})
     assert resolved["status"] == "resolved"
     assert r.post(steps + ":reopen", one + ":reopen", RUNNER)["status"] == "open"
+
+    # Stage 15d: a batch of two holds, made together (two audit events); a view saved, then removed.
+    holds = [{"kind": "hold", "items": [{"item_id": i, "item_version": 1}]} for i in ("r-a7", "r-b7")]
+    batch = r.post(
+        "/api/v1/matching/sets/{match_set_id}/commands:batch",
+        "/api/v1/matching/sets/t1_orders_stripe/commands:batch",
+        RUNNER,
+        {"entity_id": "US01", "commands": holds},
+        writes=2,
+    )
+    assert [c["status"] for c in batch["items"]] == ["queued", "queued"]
+    views = "/api/v1/matching/sets/{match_set_id}/views"
+    saved = {"entity_id": "US01", "name": "replayed", "spec": {"sides": [{"role": "a"}]}}
+    view = r.post(views, "/api/v1/matching/sets/t1_orders_stripe/views", RUNNER, saved)
+    removed = f"/api/v1/matching/views/{view['view_id']}:remove"
+    assert r.post("/api/v1/matching/views/{view_id}:remove", removed, RUNNER, None, view["etag"])["removed"] is True
 
 
 def _retire_workflow(r: Replayer, active: dict[str, dict[str, Any]]) -> None:

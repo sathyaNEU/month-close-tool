@@ -8,7 +8,7 @@ import { Link, useParams } from "react-router";
 import { useConfigVersion, useConfigVersions, useMatchingRuns, useStartMatchingRun } from "../../api/queries";
 import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, ProblemNotice } from "../../components/common";
-import { t } from "../../i18n/i18n";
+import { type MessageKey, t } from "../../i18n/i18n";
 import { printExpr } from "../../matching/expr";
 import { asMatchSet, DEFAULT_MANUAL, type MatchSetSpec, type PassRule } from "../../matching/spec";
 import { conditionInWords, ruleInWords, timingInWords } from "../../matching/words";
@@ -107,6 +107,15 @@ function Definition({ spec }: { spec: MatchSetSpec }) {
                   : t("matching.set.exceptionsAfter", { days: spec.exception_after_days }),
             },
             {
+              label: t("matching.set.workspaceColumns"),
+              value:
+                (spec.workspace_columns ?? []).length === 0
+                  ? t("matching.set.defaultColumns")
+                  : (spec.workspace_columns ?? [])
+                      .map((c) => `${c.role}: ${c.fields.map((f) => t(`matching.field.${f}` as MessageKey)).join(", ")}`)
+                      .join("; "),
+            },
+            {
               label: t("matching.builder.byHand"),
               value: t("matching.set.byHand", {
                 limit: String((spec.manual_match ?? DEFAULT_MANUAL).max_difference_minor),
@@ -203,6 +212,11 @@ export function MatchSetPage() {
         status={<ConfigStatusTag status={shown.status} />}
         actions={
           <>
+            {active !== undefined && workspace.entity !== undefined && workspace.can("matching.read", workspace.entity) && (
+              <Button component={Link} to={`/matching/sets/${configId}/workspace`}>
+                {t("matching.set.workspace")}
+              </Button>
+            )}
             <VersionActions resource="match-sets" configId={configId} latest={latest} />
             {workspace.can("config.read") && (
               <Button variant="default" component={Link} to={`/admin/configurations/match-sets/${configId}`}>

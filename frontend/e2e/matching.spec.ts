@@ -7,6 +7,8 @@
 // person on the approvals page.
 // Stage 15b-3: the items a match set leaves open past its threshold, as exceptions: one taken, looked into, commented
 // on and resolved, which the next run leaves as it is; and a hold that must give one of the match set's reasons.
+// Stage 15d: suggestions confirmed and rejected in bulk, each batch applied by the next run; then the workspace, both
+// sides side by side, a match by hand picked across them with the difference shown, and a view saved and applied.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import { apiAs, choose, expect, expectAccessible, navigate, signIn, test, unique, workIn } from "./kit";
@@ -446,5 +448,105 @@ test("exceptions past the threshold: one taken, looked into, commented on and re
   await results.getByRole("tab", { name: "Exceptions" }).click();
   await results.getByText("Resolved", { exact: true }).click();
   await expect(exceptions.getByRole("row").filter({ hasText: reference })).toContainText("A payout Stripe reversed; written off");
+  await expectAccessible(page);
+});
+
+test("the workspace: suggestions worked in bulk, a match by hand across both grids, and a view saved and applied", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(900_000); // three runs of the stand-in job on the stack
+  // A copy of the bank template whose first rule suggests its matches, so three pairs wait; side b shows its own columns.
+  await apiAs(request, "alice");
+  const template = await activeSpec(request, "match-sets", TEMPLATE);
+  const id = `t3_ws_${Date.now().toString(36)}`;
+  const rules = (template.pass_rules as Record<string, unknown>[]).map((r, i) => (i === 0 ? { ...r, outcome: "suggested" } : r));
+  await activated(request, "match-sets", {
+    ...template,
+    match_set_id: id,
+    name: unique("Bank credits in the workspace"),
+    pass_rules: rules,
+    workspace_columns: [{ role: "b", fields: ["value_date", "reference", "description", "amount_minor", "status"] }],
+  });
+  await settledRun(request, id);
+
+  await signIn(page, "alice");
+  await page.goto("/");
+  await workIn(page, "US01");
+  await navigate(page, "Transaction Matching", "Match sets");
+  await expect(page.getByRole("row").filter({ hasText: id })).toContainText("Suggestions: 3"); // what waits for people
+  await expectAccessible(page);
+
+  // Two suggestions confirmed together, then the third rejected: each batch is applied by the run it starts.
+  await page.goto(`/matching/sets/${id}`);
+  const results = page.getByRole("region", { name: "Results in US01" });
+  const suggestions = page.getByRole("table", { name: "Suggestions" });
+  await expect(suggestions.getByRole("row")).toHaveCount(4); // the header and three pairs
+  const boxes = suggestions.getByRole("checkbox", { name: /^Select group / });
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  const picked = results.getByRole("group", { name: "Picked groups" });
+  await expect(picked).toContainText("2 picked");
+  await picked.getByRole("button", { name: "Confirm" }).click();
+  const confirm = page.getByRole("dialog", { name: "Confirm 2 suggestions" });
+  await confirm.getByLabel("Comment").fill("the same payouts");
+  await expectAccessible(page);
+  await confirm.getByRole("button", { name: "Send" }).click();
+  await expect(confirm).toBeHidden();
+  await allApplied(results);
+  await results.getByRole("tab", { name: "Suggestions" }).click();
+  await expect(suggestions.getByRole("row")).toHaveCount(2);
+  await suggestions.getByRole("checkbox", { name: "Select every group on this page" }).check();
+  await picked.getByRole("button", { name: "Reject" }).click();
+  const reject = page.getByRole("dialog", { name: "Reject 1 suggestions" });
+  await reject.getByRole("button", { name: "Send" }).click();
+  await expect(reject).toBeHidden();
+  await allApplied(results);
+  await results.getByRole("tab", { name: "Matches" }).click();
+  await expect(page.getByRole("table", { name: "Matches" }).getByRole("row").filter({ hasText: "Confirmed" })).toHaveCount(2);
+
+  // In the workspace, the rejected pair's items are held, one on each side: picked across the grids, matched by hand.
+  await page.getByRole("link", { name: "Open the workspace" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Matching workspace" })).toBeVisible();
+  const a = page.getByRole("region", { name: "Side a" });
+  const b = page.getByRole("region", { name: "Side b" });
+  await expect(b.getByRole("columnheader", { name: "Value date" })).toBeVisible(); // the match set's columns for b
+  await expect(a.getByRole("grid", { name: "Side a items" }).getByRole("checkbox")).toHaveCount(1);
+  await expect(b.getByRole("grid", { name: "Side b items" }).getByRole("checkbox")).toHaveCount(1);
+  await expectAccessible(page);
+  await a.getByRole("grid").getByRole("checkbox").check();
+  await b.getByRole("grid").getByRole("checkbox").check();
+  const picks = page.getByRole("group", { name: "Picked" });
+  await expect(picks).toContainText("Side a: 1 picked");
+  await expect(picks).toContainText("Side b: 1 picked");
+  await expect(page.getByText("Difference")).toBeVisible();
+  await page.getByRole("button", { name: "Match by hand" }).click();
+  const byHand = page.getByRole("dialog", { name: "Match 2 items by hand" });
+  await expectAccessible(page);
+  await byHand.getByRole("button", { name: "Send" }).click();
+  await expect(byHand).toBeHidden();
+
+  // A view of side b's filters, saved, shared and applied again.
+  await b.getByRole("button", { name: "Filters" }).click();
+  await b.getByLabel("Reference starts with").fill("STRIPE");
+  await b.getByLabel("Reference starts with").press("Enter");
+  await expect(b.getByRole("button", { name: "Filters (1)" })).toBeVisible();
+  await page.getByRole("button", { name: "Save as a view" }).click();
+  const save = page.getByRole("dialog", { name: "Save the workspace as a view" });
+  const view = unique("Stripe lines");
+  await save.getByLabel("Name").fill(view);
+  await save.getByLabel("Share it with everyone who reads this match set's results here").check();
+  await save.getByRole("button", { name: "Save the view" }).click();
+  await expect(save).toBeHidden();
+  await page.getByRole("combobox", { name: "View" }).click();
+  await page.getByRole("option", { name: view }).click(); // it is listed; applied again, it opens side b filtered
+  await expect(b.getByRole("button", { name: "Filters (1)" })).toBeVisible();
+  await expectAccessible(page);
+
+  // The match by hand applied by the run it started: the two items matched, so neither grid lists them now.
+  await page.goto(`/matching/sets/${id}`);
+  await allApplied(results);
+  await results.getByRole("tab", { name: "Matches" }).click();
+  await expect(page.getByRole("table", { name: "Matches" }).getByRole("row").filter({ hasText: "By hand" })).toHaveCount(1);
   await expectAccessible(page);
 });

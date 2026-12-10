@@ -19,12 +19,19 @@
     GET  /matching/exceptions?entity_id=&match_set_id=&status=&owner=   items left open too long, the oldest first
     GET  /matching/exceptions/{exception_id}        one exception
     POST /matching/exceptions/{exception_id}:assign  (and :investigate, :resolve, :reopen)
+    POST /matching/sets/{id}/commands:batch         up to 100 commands, made together or not at all (Stage 15d)
+    GET  /matching/sets/{id}/members?entity_id=&group_id=   the items of up to 100 groups, for commands in bulk
+    GET  /matching/sets/{id}/views?entity_id=       the workspace's saved views: one's own and the shared ones
+    POST /matching/sets/{id}/views                  save a view
+    PUT  /matching/views/{view_id}                  change one's view (If-Match)
+    POST /matching/views/{view_id}:remove           remove one's view (If-Match)
 
 Starting a run needs ``matching.run`` in the entity (a match preparer or a controller); it is idempotent and audited.
 Reading runs and results needs ``matching.read``, and a list covers only the caller's entities. A command needs
 ``matching.command`` (a match preparer or a controller); approving or declining one needs ``matching.approve`` (a
 match approver or a controller), never the person who asked. A comment needs either; working on exceptions needs
-``matching.command``.
+``matching.command``. A reader of matching saves views of their own; sharing one needs ``matching.command`` or
+``matching.approve``.
 """
 
 from __future__ import annotations
@@ -34,12 +41,14 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Path, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import Connection, text
 
 from close_app import idempotency, paging
 from close_app.api_models import (
     MatchingCatalog,
+    MatchingCommandBatch,
     MatchingCommandList,
     MatchingComment,
     MatchingCommentList,
@@ -49,9 +58,14 @@ from close_app.api_models import (
     MatchingGroupPage,
     MatchingItemHistory,
     MatchingItemPage,
+    MatchingMembers,
     MatchingRun,
     MatchingRunList,
+    MatchingView,
+    MatchingViewList,
+    MatchingViewRemoved,
     MatchSetLibrary,
+    ViewSpec,
     described,
 )
 from close_app.api_models import MatchingCommand as MatchingCommandOut
@@ -60,10 +74,10 @@ from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, not_found, require, require_anywhere
 from close_app.logs import request_id_var
-from close_app.matching import commands, results, review, runs
+from close_app.matching import commands, results, review, runs, views
 from close_app.matching.catalog import catalog
 from close_app.matching.library import library
-from close_app.routers.journals import readable_entities
+from close_app.routers.journals import check_if_match, readable_entities
 from close_contracts.config.envelope import SLUG
 from close_contracts.config.journaling import ENTITY
 from close_contracts.matching_commands import RESULT_ID, CommandKind, ItemRef, MatchingCommand
@@ -742,3 +756,232 @@ def reopen_matching_exception(
 ) -> Any:
     """Open a resolved exception again."""
     return _exception_step(request, p, exception_id, {}, "reopen")
+
+
+# ---------------------------------------------------------------------------------------------- the workspace (15d)
+
+
+class BatchedCommand(BaseModel):
+    """One command of a batch: a command's body, in the batch's entity."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: CommandKind
+    group_id: str | None = Field(default=None, pattern=RESULT_ID)
+    items: list[ItemRef] = Field(min_length=1, max_length=200)
+    reason_code: str | None = Field(default=None, pattern=SLUG)
+    comment: str = Field(default="", max_length=2000)
+
+
+class CommandBatchBody(BaseModel):
+    """Commands on the match set's results in one entity, made together or not at all."""
+
+    model_config = ConfigDict(extra="forbid")
+    entity_id: str = Field(pattern=ENTITY)
+    commands: list[BatchedCommand] = Field(min_length=1, max_length=commands.BATCH)
+
+
+def _batched(match_set_id: str, body: CommandBatchBody) -> list[MatchingCommand]:
+    made, issues = [], []
+    for i, one in enumerate(body.commands):
+        try:
+            made.append(
+                MatchingCommand.model_validate(
+                    {**one.model_dump(mode="json"), "entity_id": body.entity_id, "match_set_id": match_set_id}
+                )
+            )
+        except ValidationError as exc:
+            issues += [
+                {"code": e["type"], "path": f"/commands/{i}/" + "/".join(map(str, e["loc"])), "message": e["msg"]}
+                for e in exc.errors()
+            ]
+    if issues:
+        raise Problem(422, "A command is invalid", kind="validation-failed", issues=issues)
+    return made
+
+
+@router.post(
+    "/matching/sets/{match_set_id}/commands:batch",
+    status_code=201,
+    openapi_extra=access(Action.MATCHING_COMMAND),
+    name="create_matching_commands",
+    responses=described(MatchingCommandBatch, status=201),
+)
+def create_matching_commands(
+    request: Request,
+    p: Caller,
+    match_set_id: MatchSetId,
+    body: CommandBatchBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Up to 100 commands in one entity, checked together against the results as they are now, and made together: if
+    one doesn't hold, none is made, and the answer names each that doesn't and why (``refusals``). Each is then what a
+    single command is: approved first where it must be, and applied by the next run, which the batch starts once."""
+    where = f"matching:{match_set_id}.{body.entity_id}"
+    require(p, Action.MATCHING_COMMAND, [body.entity_id], target=where)
+    batch = _batched(match_set_id, body)
+    ctx = _ctx(request)
+    payload = body.model_dump(mode="json")
+    if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
+        return stored
+    try:
+        with ctx.engine.connect() as conn:
+            match_set = commands.active_match_set(conn, match_set_id, body.entity_id)
+        seen = commands.check_batch(ctx, p, batch, match_set)
+    except Problem:  # the first of two duplicates may have committed since: answer as its replay
+        if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
+            return stored
+        raise
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        rows = commands.create_batch(tx, ctx.coordinator, batch, seen, p=p, request_id=request_id_var.get())
+        return 201, {"items": [commands.plain(r) for r in rows]}, where
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
+
+
+@router.get(
+    "/matching/sets/{match_set_id}/members",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="matching_members",
+    responses=described(MatchingMembers),
+)
+def matching_members(
+    request: Request,
+    p: Caller,
+    match_set_id: MatchSetId,
+    entity_id: EntityId,
+    group_id: Annotated[list[Annotated[str, Field(pattern=RESULT_ID)]], Query(min_length=1, max_length=100)],
+) -> dict[str, Any]:
+    """The items of up to 100 of the match set's groups in the entity, each with its version now: what commands on
+    those groups name, made in bulk."""
+    readable_entities(p, Action.MATCHING_READ, entity_id)
+    return {"items": results.members_of(_ctx(request), p, entity_id, match_set_id, group_id)}
+
+
+class ViewBody(BaseModel):
+    """A view of the workspace: its name, whether everyone who reads the match set's results sees it, and what it
+    keeps."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=100)
+    shared: bool = False
+    spec: ViewSpec
+
+
+class NewViewBody(ViewBody):
+    entity_id: str = Field(pattern=ENTITY)
+
+
+def _may_share(p: Caller, entity_id: str, target: str) -> None:
+    """Sharing a view needs ``matching.command`` or ``matching.approve`` in its entity."""
+    if not (
+        allowed(p.assignments, Action.MATCHING_COMMAND, [entity_id])
+        or allowed(p.assignments, Action.MATCHING_APPROVE, [entity_id])
+    ):
+        require(p, Action.MATCHING_COMMAND, [entity_id], target=target)  # refused, and audited as such
+
+
+@router.get(
+    "/matching/sets/{match_set_id}/views",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="matching_views",
+    responses=described(MatchingViewList),
+)
+def matching_views(request: Request, p: Caller, match_set_id: MatchSetId, entity_id: EntityId) -> dict[str, Any]:
+    """The caller's own views of the match set's workspace in the entity, and the shared ones, by name."""
+    readable_entities(p, Action.MATCHING_READ, entity_id)
+    with _ctx(request).engine.connect() as conn:
+        rows = views.listed(conn, match_set_id, entity_id, p)
+    return {"items": [views.plain(r) for r in rows]}
+
+
+@router.post(
+    "/matching/sets/{match_set_id}/views",
+    status_code=201,
+    openapi_extra=access(Action.MATCHING_READ),
+    name="save_matching_view",
+    responses=described(MatchingView, status=201),
+)
+def save_matching_view(
+    request: Request,
+    p: Caller,
+    match_set_id: MatchSetId,
+    body: NewViewBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Save a view of the workspace: the caller's own, which they may share with everyone who reads the match set's
+    results in the entity. A person keeps 50 at most, each with a name of its own."""
+    where = f"matching_views:{match_set_id}.{body.entity_id}"
+    require(p, Action.MATCHING_READ, [body.entity_id], target=where)
+    if body.shared:
+        _may_share(p, body.entity_id, where)
+    ctx = _ctx(request)
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = views.save(
+            tx,
+            p=p,
+            match_set_id=match_set_id,
+            entity_id=body.entity_id,
+            name=body.name,
+            shared=body.shared,
+            spec=body.spec,
+            request_id=request_id_var.get(),
+        )
+        return 201, views.plain(row), views.target(row["view_id"])
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, body.model_dump(mode="json"), effect)
+
+
+@router.put(
+    "/matching/views/{view_id:uuid}",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="change_matching_view",
+    responses=described(MatchingView),
+)
+def change_matching_view(
+    request: Request,
+    p: Caller,
+    view_id: UUID,
+    body: ViewBody,
+    if_match: Annotated[str | None, Header()] = None,  # noqa: ARG001 (read by check_if_match)
+) -> JSONResponse:
+    """Change one of the caller's views: its name, whether it is shared, and what it keeps."""
+    with _ctx(request).engine.begin() as tx:
+        row = views.one(tx, view_id, p, lock=True)
+        require(p, Action.MATCHING_READ, [row["entity_id"]], target=views.target(view_id))
+        views.owned(row, p)
+        if body.shared and not row["shared"]:
+            _may_share(p, row["entity_id"], views.target(view_id))
+        check_if_match(request, views.etag(row))
+        new = views.change(
+            tx, row, p=p, name=body.name, shared=body.shared, spec=body.spec, request_id=request_id_var.get()
+        )
+        out = views.plain(new)
+    return JSONResponse(out, headers={"ETag": views.etag(new)})
+
+
+@router.post(
+    "/matching/views/{view_id:uuid}:remove",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="remove_matching_view",
+    responses=described(MatchingViewRemoved),
+)
+def remove_matching_view(
+    request: Request,
+    p: Caller,
+    view_id: UUID,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+    if_match: Annotated[str | None, Header()] = None,  # noqa: ARG001 (read by check_if_match)
+) -> Any:
+    """Remove one of the caller's views."""
+    ctx = _ctx(request)
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = views.one(tx, view_id, p, lock=True)
+        require(p, Action.MATCHING_READ, [row["entity_id"]], target=views.target(view_id))
+        views.owned(row, p)
+        check_if_match(request, views.etag(row))
+        return 200, views.remove(tx, row, p=p, request_id=request_id_var.get()), views.target(view_id)
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, {}, effect)
