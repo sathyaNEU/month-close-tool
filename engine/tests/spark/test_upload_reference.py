@@ -33,6 +33,8 @@ from close_engine.runctx import RunContext
 
 from .test_match_reference import AT, ENTITY, SOURCES, _lake
 
+pytestmark = pytest.mark.spark
+
 UPLOAD = DataSource.model_validate(
     {
         "source_id": "payout_credits",
@@ -133,7 +135,7 @@ def test_the_upload_stand_in_writes_an_uploads_rows_once_and_refuses_or_is_fence
     )  # fmt: skip
     written = _uploaded(spark, root)
     assert [(r["upload_id"], r["row_number"], r["entity_id"], r["uploaded_at"]) for r in written] == [
-        (U1, 2, ENTITY, at.replace(tzinfo=None)), (U1, 3, ENTITY, at.replace(tzinfo=None))
+        (U1, 2, ENTITY, at), (U1, 3, ENTITY, at)
     ]  # fmt: skip
     assert written[1]["row_values"] == '{"amount":"-7.5","credited_on":"2026-10-02","currency":"USD","payout":"po_2"}'
     version = current_version(spark, _resolver(root), UPLOADS)
