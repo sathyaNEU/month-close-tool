@@ -176,6 +176,14 @@ export function MatrixBuilder({ start, effective: startEffective, configId, edit
               set({ bypass: { ...spec.bypass, reversals: event.currentTarget.checked } });
             }}
           />
+          <Switch
+            id="matrix-bypass-rules"
+            label={t("matrixBuilder.bypassRules")}
+            checked={spec.bypass.rules}
+            onChange={(event) => {
+              set({ bypass: { ...spec.bypass, rules: event.currentTarget.checked } });
+            }}
+          />
           <CurrencyAmounts
             id="matrix-bypass-cap"
             label="matrixBuilder.bypassCaps"

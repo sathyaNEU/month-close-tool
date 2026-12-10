@@ -152,7 +152,8 @@
         "recurring_journal",
         "close_checklist",
         "flux_rules",
-        "reconciliation_profiles"
+        "reconciliation_profiles",
+        "journal_rule"
       ],
       "title": "ConfigKind",
       "type": "string"

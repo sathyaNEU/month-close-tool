@@ -6,8 +6,8 @@ The entities come from the generator's world, and the accounts from the sample c
 - **Entities:** US01 (USD), EU01 (EUR) and UK01 (GBP).
 - **Templates:** a standard journal, an accrual that reverses into the next period, and an expense reclass.
 - **The approval matrix:** level 2 from 10,000 and level 3 from 100,000 (8,000 and 80,000 in GBP), cash postings
-  always at two levels, the AS 2401.61 risk score, and small recurring journals and automatic reversals allowed to
-  bypass approval (flagged).
+  always at two levels, the AS 2401.61 risk score, and small recurring journals, automatic reversals and journal
+  rules' direct postings allowed to bypass approval (flagged).
 - **Recurring journals:** a monthly chargeback-reserve top-up in US01 that bypasses approval, and a quarterly
   dispute-fee accrual in EU01 that goes through it.
 """
@@ -122,6 +122,7 @@ SAMPLE_APPROVAL_MATRIX: Final = ApprovalMatrix(
     bypass=Bypass(
         recurring=True,
         reversals=True,
+        rules=True,  # Stage 16b: a journal rule's journal, when the rule posts directly
         up_to_minor={"USD": 500_000, "EUR": 500_000, "GBP": 400_000},
     ),
 )

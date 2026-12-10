@@ -12,6 +12,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from close_app import audit
+from close_contracts.default_sources import BY_ID as SOURCES
+from close_contracts.templates import BY_ID as TEMPLATES
 
 pytestmark = pytest.mark.pg
 
@@ -62,11 +64,26 @@ def samples(resource: str) -> list[dict[str, Any]]:
     return [body for res, body in journal_samples() if res == resource]
 
 
+def activate_samples(client: TestClient) -> dict[tuple[str, str], dict[str, Any]]:
+    """Every sample, active, in order. Stage 16b: the sample fee-difference rule reads the orders-to-Stripe match
+    set in US01, so its data sources and it are activated first."""
+    for source_id in ("orders", "stripe_balance_transactions"):
+        activate(
+            client, "data-sources", {"effective_from": "2026-06-01", "spec": SOURCES[source_id].model_dump(mode="json")}
+        )
+    spec = TEMPLATES["t1_orders_stripe"].model_dump(mode="json") | {"entity_ids": ["US01"]}
+    activate(client, "match-sets", {"effective_from": "2026-06-01", "spec": spec})
+    active = {}
+    for resource, body in journal_samples():
+        v = activate(client, resource, body)
+        active[(resource, v["config_id"])] = v
+    return active
+
+
 def test_every_sample_goes_from_draft_to_active(client: TestClient, engine: Engine, people: None) -> None:
     published = journal_samples()
-    assert len(published) == 48  # 7c added the foreign-currency template, 8b the checklist and flux rules, 8c profiles
-    for resource, body in published:
-        assert activate(client, resource, body)["status"] == "active"
+    assert len(published) == 50  # 7c the foreign-currency template, 8b the checklist and flux rules, 8c profiles, 16b
+    assert {v["status"] for v in activate_samples(client).values()} == {"active"}
     with engine.connect() as conn:
         kinds = dict(
             conn.execute(text("SELECT kind, count(*) FROM config_versions WHERE status = 'active' GROUP BY kind")).all()
@@ -86,6 +103,9 @@ def test_every_sample_goes_from_draft_to_active(client: TestClient, engine: Engi
         "close_checklist": 1,  # Stage 8b
         "flux_rules": 1,
         "reconciliation_profiles": 1,  # Stage 8c
+        "journal_rule": 2,  # Stage 16b
+        "data_source": 2,  # the sample rule's match set, and its sources
+        "match_set": 1,
     }
 
 
@@ -123,8 +143,7 @@ def test_a_mapping_needs_an_active_chart(client: TestClient, people: None) -> No
 
 
 def test_a_chart_version_cannot_retire_an_account_in_use(client: TestClient, people: None) -> None:
-    for resource, body in journal_samples():
-        activate(client, resource, body)
+    activate_samples(client)
     chart = samples("accounts")[0]
     spec = chart["spec"] | {
         "accounts": [a | {"status": "inactive"} if a["code"] == "4010" else a for a in chart["spec"]["accounts"]]
@@ -168,11 +187,7 @@ def test_a_definition_naming_an_unknown_mapping_is_refused_on_save(client: TestC
 
 
 def _activate_all(client: TestClient) -> dict[tuple[str, str], dict[str, Any]]:
-    active = {}
-    for resource, body in journal_samples():
-        v = activate(client, resource, body)
-        active[(resource, v["config_id"])] = v
-    return active
+    return activate_samples(client)
 
 
 def test_nothing_an_active_configuration_uses_can_be_retired(client: TestClient, people: None) -> None:

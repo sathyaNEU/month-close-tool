@@ -34,7 +34,7 @@ const MATRIX = parseJson(`{
     "level_3_from": 70, "seldom_used_days": 90, "infrequent_preparer_below": 3, "infrequent_preparer_days": 90,
     "period_end_days": 3, "thin_description_below": 20, "round_amount_minor": 100000, "sensitive_accounts": ["9999"]},
   "reminders": {"first_after_hours": 24, "repeat_every_hours": 24, "escalate_after": 2},
-  "bypass": {"recurring": true, "reversals": true, "up_to_minor": {"USD": 500000}}
+  "bypass": {"recurring": true, "reversals": true, "rules": false, "up_to_minor": {"USD": 500000}}
 }`);
 
 // Every template and matrix published as a sample (docs/samples/journaling), as the server sends them.

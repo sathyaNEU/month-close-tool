@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from close_contracts.samples import close
+from close_contracts.samples import journal_rules as rules
 from close_contracts.samples import journal_workflow as workflow
 from close_contracts.samples import journaling as sample
 from close_contracts.samples import reconciliation as recs
@@ -44,6 +45,7 @@ def bodies() -> dict[str, dict[str, Any]]:
         ("close-checklists", close.SAMPLE_CHECKLIST.checklist_id, close.SAMPLE_CHECKLIST),  # Stage 8b
         ("flux-rules", close.SAMPLE_FLUX_RULES.rules_id, close.SAMPLE_FLUX_RULES),
         ("reconciliation-profiles", recs.SAMPLE_RECON_PROFILES.profiles_id, recs.SAMPLE_RECON_PROFILES),  # Stage 8c
+        *(("journal-rules", r.rule_id, r) for r in rules.SAMPLE_RULES),  # Stage 16b
     ]
     out = {}
     for n, (resource, config_id, model) in enumerate(items, start=1):

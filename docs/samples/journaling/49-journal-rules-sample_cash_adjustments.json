@@ -1,0 +1,34 @@
+{
+  "_sample": "SAMPLE configuration for testing, not your company's accounting (docs/domain/sample-journal-rules.md)",
+  "body": {
+    "effective_from": "2026-06-01",
+    "spec": {
+      "amount_line": {
+        "account": "1010",
+        "dimensions": {},
+        "values": {}
+      },
+      "balancing_line": {
+        "account": "9999",
+        "dimensions": {},
+        "values": {}
+      },
+      "description": "Cash reconciliation adjustment",
+      "entity_id": "US01",
+      "header": {
+        "reference": "RECON-ADJ"
+      },
+      "name": "Cash reconciliation adjustments",
+      "owner": "1001",
+      "period": "reconciliation_period",
+      "posting": "review",
+      "rule_id": "sample_cash_adjustments",
+      "source": {
+        "kind": "reconciliation_adjustments",
+        "profile_id": "cash_operating"
+      },
+      "template_id": "sample_standard_journal"
+    }
+  },
+  "resource": "journal-rules"
+}

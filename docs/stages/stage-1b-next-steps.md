@@ -1,5 +1,17 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, late night: 16b-1 built)
+
+- **16b-1 built** ([stage-16b1-summary.md](stage-16b1-summary.md), [ADR-0041](../adr/0041-journal-rules.md)): journal rules as configuration, the first of 16b's three parts ([stage-16-plan.md](stage-16-plan.md), 16b detailed).
+  - A rule in an entity reads a match set's differences, its open items past some days, or a reconciliation profile's adjustments; it names the template, owner, two lines, period and posting (reviewed, or direct where the matrix's new `bypass.rules` allows it).
+  - Saving and activating check it; what an active rule uses can't be retired or dropped. Migration 0028, two samples, T73 and T74, gate 16b-1.
+- **A fix:** generating a period's reconciliations carried an adjustment whose journal the ERP had confirmed, as if it were still to book (edfbf50).
+- **Next:**
+  1. the shared run finishes; commit its reports, fixing anything that fails but step 44;
+  2. gates 15e-2, 15e-3, 16a and 16b-1 on a fresh stack (`make gates GATES="15e2 15e3 16a 16b1"`);
+  3. 16b-2, running rules: migration 0029, reading sources at one version, one journal per source, periods, review or direct posting, and the due list after matching runs.
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, late night: 16a built; gate step 35 again)
 
 - **16a built** ([stage-16a-summary.md](stage-16a-summary.md), [ADR-0040](../adr/0040-journal-builders-and-configuration-bundles.md)): the first part of Stage 16, Journal Entry.

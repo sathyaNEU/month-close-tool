@@ -14,6 +14,11 @@
           "title": "Reversals",
           "type": "boolean"
         },
+        "rules": {
+          "default": false,
+          "title": "Rules",
+          "type": "boolean"
+        },
         "up_to_minor": {
           "additionalProperties": {
             "type": "integer"
@@ -252,6 +257,7 @@
       "default": {
         "recurring": false,
         "reversals": false,
+        "rules": false,
         "up_to_minor": {}
       }
     },

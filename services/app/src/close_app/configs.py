@@ -59,9 +59,10 @@ RESOURCES: Final = {
     "close-checklists": ConfigKind.CLOSE_CHECKLIST,  # Stage 8b
     "flux-rules": ConfigKind.FLUX_RULES,
     "reconciliation-profiles": ConfigKind.RECONCILIATION_PROFILES,  # Stage 8c
+    "journal-rules": ConfigKind.JOURNAL_RULE,  # Stage 16b
 }
 # Configurations that belong to entities; every other kind is global.
-ENTITY_SCOPED: Final = frozenset({ConfigKind.MATCH_SET, ConfigKind.RECURRING_JOURNAL})
+ENTITY_SCOPED: Final = frozenset({ConfigKind.MATCH_SET, ConfigKind.RECURRING_JOURNAL, ConfigKind.JOURNAL_RULE})
 IN_PROGRESS: Final = frozenset({ConfigStatus.DRAFT, ConfigStatus.SUBMITTED, ConfigStatus.APPROVED})
 FIELDS: Final = (
     "kind", "config_id", "version", "status", "effective_from", "effective_to", "content_hash", "entity_ids",

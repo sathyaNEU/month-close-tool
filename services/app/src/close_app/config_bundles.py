@@ -52,6 +52,7 @@ ORDER: Final[tuple[ConfigKind, ...]] = (
     ConfigKind.DATA_SOURCE,
     ConfigKind.MATCH_SET,
     ConfigKind.RECONCILIATION_PROFILES,
+    ConfigKind.JOURNAL_RULE,  # reads templates, match sets and reconciliation profiles
 )
 _ACTIVE_OF: Final = text(
     "SELECT * FROM config_versions WHERE status = 'active' AND kind = ANY (:kinds) ORDER BY kind, config_id"

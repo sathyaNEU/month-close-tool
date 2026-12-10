@@ -84,7 +84,7 @@ def _chart(tx: Connection, statuses: tuple[str, ...]) -> ChartOfAccounts | None:
     return ChartOfAccounts.model_validate(spec) if spec is not None else None
 
 
-def _match_sets(tx: Connection, statuses: tuple[str, ...]) -> dict[str, set[str]]:
+def match_sets(tx: Connection, statuses: tuple[str, ...]) -> dict[str, set[str]]:
     """Each match set in a version of ``statuses``, and the entities those versions match in."""
     found: dict[str, set[str]] = {}
     for config_id, entity_ids in tx.execute(_MATCH_SETS, {"statuses": list(statuses)}):
@@ -151,7 +151,7 @@ def _recon_issues(
     if entities is None:
         return [Issue("no_entities", "/", "no entity set exists")]
     known = {e.entity_id for e in entities.entities}
-    match_sets = _match_sets(tx, ("active",) if roles else LIVE)
+    matching = match_sets(tx, ("active",) if roles else LIVE)
     issues: list[Issue] = []
     for n, profile in enumerate(model.profiles):
         where = f"/profiles/{n}"
@@ -165,9 +165,9 @@ def _recon_issues(
         if profile.matching is not None:
             match_set_id, at = profile.matching.match_set_id, f"{where}/matching/match_set_id"
             outside = sorted(
-                (set(profile.entities) & known if profile.entities else known) - match_sets.get(match_set_id, set())
+                (set(profile.entities) & known if profile.entities else known) - matching.get(match_set_id, set())
             )
-            if match_set_id not in match_sets:
+            if match_set_id not in matching:
                 state = "active" if roles else "saved"
                 issues.append(Issue("unknown_match_set", at, f"no match set {match_set_id} is {state}"))
             elif outside:

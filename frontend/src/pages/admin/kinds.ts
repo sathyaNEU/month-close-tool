@@ -1,4 +1,4 @@
-// Every kind of configuration the platform keeps (Stage 9c), by the API resource that serves it. Two belong to
+// Every kind of configuration the platform keeps (Stage 9c), by the API resource that serves it. Three belong to
 // entities; the rest are global (close_app/configs.py).
 
 import type { MessageKey } from "../../i18n/i18n";
@@ -20,6 +20,7 @@ export const KINDS: Kind[] = [
   { resource: "journal-templates", configKind: "journal_template", label: "kind.journal-templates", entityScoped: false },
   { resource: "approval-matrices", configKind: "approval_matrix", label: "kind.approval-matrices", entityScoped: false },
   { resource: "recurring-journals", configKind: "recurring_journal", label: "kind.recurring-journals", entityScoped: true },
+  { resource: "journal-rules", configKind: "journal_rule", label: "kind.journal-rules", entityScoped: true },
   { resource: "close-checklists", configKind: "close_checklist", label: "kind.close-checklists", entityScoped: false },
   { resource: "flux-rules", configKind: "flux_rules", label: "kind.flux-rules", entityScoped: false },
   { resource: "reconciliation-profiles", configKind: "reconciliation_profiles", label: "kind.reconciliation-profiles", entityScoped: false },

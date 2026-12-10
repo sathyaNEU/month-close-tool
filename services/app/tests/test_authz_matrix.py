@@ -127,6 +127,7 @@ GLOBAL_RESOURCES: dict[str, tuple[str, str]] = {
 ENTITY_RESOURCES: dict[str, tuple[str, str]] = {
     "match-sets": ("match_set", "t1_orders_stripe"),
     "recurring-journals": ("recurring_journal", "sample_reserve_top_up"),
+    "journal-rules": ("journal_rule", "sample_cash_adjustments"),  # Stage 16b
 }
 
 
@@ -150,7 +151,7 @@ def _global_rows(resource: str) -> list[tuple[str, str, Rule, Any]]:
 
 
 def _entity_rows(resource: str, body: str) -> list[tuple[str, str, Rule, Any]]:
-    """Configurations that belong to entities (US01 here): match sets and recurring journals."""
+    """Configurations that belong to entities (US01 here): match sets, recurring journals and journal rules."""
     base = f"/api/v1/{resource}"
     version = base + "/{config_id}/versions/{version}"
     return [
@@ -415,6 +416,7 @@ PERSONAL_DATA_ROWS: list[tuple[str, str, Rule, Any]] = [
 MATRIX: list[tuple[str, str, Rule, Any]] = [
     *(row for resource in GLOBAL_RESOURCES for row in _global_rows(resource)),
     *_entity_rows("recurring-journals", "rj"),
+    *_entity_rows("journal-rules", "jr"),  # Stage 16b
     *JOURNAL_ROWS,
     *POSTING_ROWS,
     *CLOSE_ROWS,
@@ -460,9 +462,9 @@ def _ms_spec() -> dict[str, Any]:
     return TEMPLATES[MS_ID].model_dump(mode="json") | {"entity_ids": ["US01"]}
 
 
-_IDS = (
-    "recurring_id", "type_id", "definition_id", "mapping_id", "chart_id", "dimension_set_id", "entity_set_id",
-    "matrix_id", "template_id", "checklist_id", "rules_id", "profiles_id",
+_IDS = (  # a journal rule's or recurring journal's id before the template it names
+    "rule_id", "recurring_id", "type_id", "definition_id", "mapping_id", "chart_id", "dimension_set_id",
+    "entity_set_id", "matrix_id", "template_id", "checklist_id", "rules_id", "profiles_id",
 )  # fmt: skip
 SAMPLE_BODIES = {
     (res, next((body["spec"][k] for k in _IDS if k in body["spec"]), "accounting_policy")): body
@@ -482,6 +484,8 @@ def _body(kind: Any) -> Any:
         return {"effective_from": "2026-10-01", "spec": _ms_spec()}
     if kind == "rj":
         return SAMPLE_BODIES[("recurring-journals", "sample_reserve_top_up")]
+    if kind == "jr":  # Stage 16b: a rule reading the sample profiles' cash reconciliations
+        return SAMPLE_BODIES[("journal-rules", "sample_cash_adjustments")]
     if kind == "journal":
         return journal_body()
     if kind == "attachment":
@@ -831,7 +835,11 @@ def world(client: TestClient, engine: Engine, lake: ReferenceBackend, ctx: AppCo
         key = {"Idempotency-Key": f"setup-{uuid.uuid4()}"}
         r = client.post(f"/api/v1/{resource}", json=_body(f"body:{resource}"), headers=_headers(SETUP_AUTHOR, **key))
         assert r.status_code == 201, r.text
-    for resource, spec in ((MS, _body("ms")), ("/api/v1/recurring-journals", _body("rj"))):
+    for resource, spec in (
+        (MS, _body("ms")),
+        ("/api/v1/recurring-journals", _body("rj")),
+        ("/api/v1/journal-rules", _body("jr")),  # Stage 16b
+    ):
         key = {"Idempotency-Key": f"setup-{uuid.uuid4()}"}
         created = client.post(resource, json=spec, headers=_headers(SETUP_AUTHOR, **key))
         assert created.status_code == 201, created.text
@@ -964,7 +972,7 @@ def _call(
         response = client.post(url, json={"entries": entries}, headers=headers)
     else:
         response = client.request(method, url, json=_body(body), headers=headers)
-    if method == "GET" and path in (MS, "/api/v1/recurring-journals"):  # filtered: allowed means it is listed
+    if method == "GET" and path in (MS, "/api/v1/recurring-journals", "/api/v1/journal-rules"):  # filtered: listed
         listed = [i["config_id"] for i in response.json()["items"]]
         return 200 if config_id in listed else 403
     if method == "GET" and path in LISTED:

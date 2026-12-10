@@ -132,6 +132,8 @@ Changes from the outline above:
 - Journals gain `original_period`.
 - An open-items rule may cap the amount it books per currency.
 
+> **16b-1 as built (2026-12-10):** [ADR-0041](../adr/0041-journal-rules.md) records the rule as configuration, with the four changes above. A match set's or profile set's new version that drops what an active rule reads can't be activated, as well as retired.
+
 ## 16c decisions
 
 1. **An ERP adapter** behind three calls: check journals, post them, and reverse one. The adapter is chosen per install. The stack's is a stand-in ERP that keeps what it is sent, refuses what its rules refuse, and answers as an ERP would. Workday's is Stage 22.

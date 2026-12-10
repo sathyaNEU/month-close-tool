@@ -6,6 +6,7 @@
       "bypass": {
         "recurring": true,
         "reversals": true,
+        "rules": true,
         "up_to_minor": {
           "EUR": 500000,
           "GBP": 400000,

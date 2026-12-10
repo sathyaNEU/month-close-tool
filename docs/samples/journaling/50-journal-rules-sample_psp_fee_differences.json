@@ -1,0 +1,36 @@
+{
+  "_sample": "SAMPLE configuration for testing, not your company's accounting (docs/domain/sample-journal-rules.md)",
+  "body": {
+    "effective_from": "2026-06-01",
+    "spec": {
+      "amount_line": {
+        "account": "5030",
+        "dimensions": {},
+        "values": {}
+      },
+      "balancing_line": {
+        "account": "1110",
+        "dimensions": {
+          "psp": "stripe"
+        },
+        "values": {}
+      },
+      "description": "Payment provider fee on a matched order",
+      "entity_id": "US01",
+      "header": {
+        "reference": "PSP-FEES"
+      },
+      "name": "Payment provider fee differences",
+      "owner": "1001",
+      "period": "source_date",
+      "posting": "direct",
+      "rule_id": "sample_psp_fee_differences",
+      "source": {
+        "kind": "match_differences",
+        "match_set_id": "t1_orders_stripe"
+      },
+      "template_id": "sample_standard_journal"
+    }
+  },
+  "resource": "journal-rules"
+}

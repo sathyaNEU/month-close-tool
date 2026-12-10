@@ -316,6 +316,7 @@ class Bypass(_Strict):
 
     recurring: bool = False  # a recurring journal marked auto_approve
     reversals: bool = False  # the automatic reversal of an approved auto-reversing journal
+    rules: bool = False  # Stage 16b: a journal rule's journal, when the rule posts directly
     up_to_minor: dict[str, int] = {}  # per functional currency; a journal above its cap is routed normally
 
 

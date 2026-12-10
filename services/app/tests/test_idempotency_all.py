@@ -144,8 +144,8 @@ def _flow(r: Replayer, base: str, config_id: str, spec: dict[str, Any], day: str
 
 
 def _journaling_body(resource: str, config_id: str) -> dict[str, Any]:
-    ids = ("recurring_id", "type_id", "definition_id", "mapping_id", "chart_id", "dimension_set_id", "entity_set_id",
-           "matrix_id", "template_id", "checklist_id", "rules_id", "profiles_id")  # fmt: skip
+    ids = ("rule_id", "recurring_id", "type_id", "definition_id", "mapping_id", "chart_id", "dimension_set_id",
+           "entity_set_id", "matrix_id", "template_id", "checklist_id", "rules_id", "profiles_id")  # fmt: skip
     for res, body in journal_samples():
         spec_id = next((body["spec"][k] for k in ids if k in body["spec"]), "accounting_policy")
         if res == resource and spec_id == config_id:
@@ -422,6 +422,18 @@ def _reconciliations(r: Replayer, client: TestClient, ctx: AppContext, fake: Fak
     assert move("cash_operating", "approve", "1005")["status"] == "certified"
     move("psp_clearing", "reassign", ADMIN, {"approver": APPROVER})
     _handoffs(r)
+    _journal_rule(r)  # before the profiles it reads are retired
+    retire = {"effective_to": "2027-01-01"}
+    r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active["etag"])
+
+
+def _journal_rule(r: Replayer) -> None:
+    """Stage 16b: the sample cash-adjustments rule through maker-checker, a second version rejected, and the first
+    retired."""
+    base, config_id = "/api/v1/journal-rules", "sample_cash_adjustments"
+    body = _journaling_body("journal-rules", config_id)
+    active = _flow(r, base, config_id, body["spec"], body["effective_from"])
+    _versions_and_rejection(r, "journal-rules", config_id, body, 2)
     retire = {"effective_to": "2027-01-01"}
     r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active["etag"])
 

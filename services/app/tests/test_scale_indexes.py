@@ -56,12 +56,6 @@ QUERIES: list[tuple[str, TextClause | str, dict[str, Any]]] = [
     ),
     ("audit_events_by_actor", "SELECT seq FROM audit_events WHERE actor = :a ORDER BY seq LIMIT 100", {"a": U}),
     ("audit_events_by_action", "SELECT seq FROM audit_events WHERE action = :a ORDER BY seq LIMIT 100", {"a": "x"}),
-    (
-        "audit_events_entities",
-        "SELECT seq FROM audit_events WHERE entity_ids @> ARRAY[CAST(:e AS text)] AND recorded_at >= :since "
-        "AND recorded_at <= :until ORDER BY seq",
-        {"e": E, "since": "2026-09-01", "until": "2026-10-01"},
-    ),
     ("close_tasks_due", checklists._DUE, {"today": date(2026, 12, 9)}),
     ("posting_runs_posting", posting._FINISHED, {}),
     ("supporting_runs_running", supporting._FINISHED, {}),
@@ -160,6 +154,35 @@ def test_the_planner_can_serve_each_hot_query_from_an_index(
         (plan,) = tx.execute(text(f"EXPLAIN (FORMAT JSON) {sql}"), params).scalar_one()
     assert not _seq_scans(plan), json.dumps(plan)[:1500]  # no table is read whole
     assert ({index} | ALSO.get(index, set())) & _indexes_used(plan), json.dumps(plan)[:1500]
+
+
+_AUDIT_BY_ENTITY = (
+    "SELECT seq FROM audit_events WHERE entity_ids @> ARRAY[CAST(:e AS text)] AND recorded_at >= :since "
+    "AND recorded_at <= :until ORDER BY seq"
+)
+
+
+def test_an_entitys_audit_events_in_a_window_read_the_entity_index(admin_engine: Engine) -> None:
+    """Judged at volume, as the role holders are: on a small table the planner reads the primary key in ``seq`` order
+    and filters, and which it picks then depends on what the suite's earlier tests left. 20,000 events in 100
+    entities over a year, analysed in a transaction that is rolled back."""
+    seed = text(
+        "INSERT INTO audit_events (seq, recorded_at, actor, action, outcome, entity_ids, payload, prev_hash, hash) "
+        "SELECT 1000000000 + n, TIMESTAMPTZ '2026-01-01' + n * INTERVAL '26 minutes', 'load', 'load.test', 'ok', "
+        "ARRAY['E' || lpad((n % 100)::text, 3, '0')], '{}', decode(md5(n::text) || md5(n::text), 'hex'), "
+        "decode(md5('h' || n) || md5('i' || n), 'hex') FROM generate_series(1, 20000) AS n"
+    )
+    with admin_engine.connect() as conn, conn.begin() as tx:
+        conn.execute(seed)
+        conn.execute(text("ANALYZE audit_events"))
+        conn.execute(text("SET LOCAL enable_seqscan = off"))
+        (plan,) = conn.execute(
+            text(f"EXPLAIN (FORMAT JSON) {_AUDIT_BY_ENTITY}"),
+            {"e": "E007", "since": "2026-09-01", "until": "2026-10-01"},
+        ).scalar_one()
+        tx.rollback()
+    assert not _seq_scans(plan), json.dumps(plan)[:1500]
+    assert "audit_events_entities" in _indexes_used(plan), json.dumps(plan)[:1500]
 
 
 def test_who_holds_a_role_in_an_entity_reads_that_entitys_assignments_only(admin_engine: Engine) -> None:

@@ -85,7 +85,7 @@ export interface MatrixSpec {
     sensitive_accounts: string[];
   };
   reminders: { first_after_hours: number; repeat_every_hours: number; escalate_after: number };
-  bypass: { recurring: boolean; reversals: boolean; up_to_minor: Record<string, number> };
+  bypass: { recurring: boolean; reversals: boolean; rules: boolean; up_to_minor: Record<string, number> };
 }
 
 // ---------------------------------------------------------------------------------------------- reading a version
@@ -206,6 +206,7 @@ export function asMatrix(value: unknown): MatrixSpec {
     bypass: {
       recurring: flag(bypass.recurring),
       reversals: flag(bypass.reversals),
+      rules: flag(bypass.rules), // Stage 16b: a journal rule's journal, when the rule posts directly
       up_to_minor: amounts(bypass.up_to_minor),
     },
   };

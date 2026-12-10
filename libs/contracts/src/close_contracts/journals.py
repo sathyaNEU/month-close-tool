@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from close_contracts.canonical_json import MAX_SAFE_INTEGER, content_sha256
 from close_contracts.config.envelope import SLUG
+from close_contracts.config.journal_rules import JournalRule, RuleLine
 from close_contracts.config.journal_workflow import (
     RISK_FACTORS,
     ApprovalMatrix,
@@ -100,6 +101,38 @@ def from_recurring(recurring: RecurringJournal, accounting_date: date) -> Journa
             )
             for ln in recurring.lines
         ),
+    )
+
+
+def from_rule(
+    rule: JournalRule, *, accounting_date: date, amount_minor: int, currency: str | None, reference: str
+) -> JournalDraft:
+    """A journal rule's journal for one source: its amount to the rule's amount line (a debit when it is positive)
+    and the balancing line opposite, each line described by the source's reference."""
+    if amount_minor == 0:
+        raise ValueError("a source of no amount makes no journal")
+    side: Literal["DR", "CR"] = "DR" if amount_minor > 0 else "CR"
+    other: Literal["DR", "CR"] = "CR" if side == "DR" else "DR"
+    described = reference[:500]
+
+    def line(rule_line: RuleLine, on: Literal["DR", "CR"]) -> JournalLineIn:
+        return JournalLineIn(
+            account=rule_line.account,
+            side=on,
+            amount_minor=abs(amount_minor),
+            dimensions=rule_line.dimensions,
+            description=described,
+            values=rule_line.values,
+        )
+
+    return JournalDraft(
+        entity_id=rule.entity_id,
+        template_id=rule.template_id,
+        accounting_date=accounting_date,
+        description=f"{rule.description} ({reference})"[:1000],
+        header=rule.header,
+        currency=currency,
+        lines=(line(rule.amount_line, side), line(rule.balancing_line, other)),
     )
 
 
@@ -378,9 +411,12 @@ def route(draft: JournalDraft, *, currency: str, total_minor: int, matrix: Appro
     )
 
 
-def may_bypass(kind: Literal["recurring", "reversal"], total_minor: int, currency: str, matrix: ApprovalMatrix) -> bool:
+def may_bypass(
+    kind: Literal["recurring", "reversal", "rule"], total_minor: int, currency: str, matrix: ApprovalMatrix
+) -> bool:
     """Whether the matrix lets this journal skip approval: its kind is allowed, and it is within the cap."""
-    allowed = matrix.bypass.recurring if kind == "recurring" else matrix.bypass.reversals
+    kinds = {"recurring": matrix.bypass.recurring, "reversal": matrix.bypass.reversals, "rule": matrix.bypass.rules}
+    allowed = kinds[kind]
     cap = matrix.bypass.up_to_minor.get(currency)
     return allowed and cap is not None and total_minor <= cap
 

@@ -3937,7 +3937,7 @@ _12A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
     (
         "Each new index serves its query, shown by the planner (sequential scans priced out); who holds a role reads "
         "its entity's assignments only, on 20,000 seeded",
-        lambda _: _tests("app", "test_scale_indexes::", at_least=33),  # 32 hot queries, and who holds a role
+        lambda _: _tests("app", "test_scale_indexes::", at_least=33),  # 31 hot queries, an audit window, role holders
     ),
     (
         "Backpressure: an exhausted pool answers 503 with Retry-After within its wait, a busy or unreachable read path "
@@ -5401,6 +5401,62 @@ def _gate_16a() -> Gate:
 
 
 GATES["16a"] = _gate_16a()
+
+
+def _adr_16b1(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0041-journal-rules.md"
+    recorded = adr.exists() and "Status: proposed with Stage 16b-1" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0041 {'records' if recorded else 'does not record'} 16b-1's decisions"
+
+
+_16B1_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A journal rule reads a match set's differences, its open items past some days (capped per currency, if it "
+        "says) or a reconciliation profile's adjustments; it is refused when it contradicts itself; a source becomes "
+        "a two-line journal sided by the sign of its amount; a rule journal skips approval only where the matrix "
+        "lets it, within its cap",
+        lambda _: _tests("unit", "test_journal_rules::", at_least=13),
+    ),
+    (
+        "Saving a rule checks its journal against its template, the chart and the dimensions, and its source covers "
+        "its entity; activating it also needs an owner who prepares journals there and, to post directly, a matrix "
+        "that allows it; nothing an active rule reads or books through can be retired, or dropped by a new version",
+        lambda _: _tests("app", "test_journal_rule_configs::", at_least=3),
+    ),
+    (
+        "Every sample (50, with the two rules) goes from draft to active; every POST replays, the rule's maker-checker "
+        "included; the authorization matrix covers the rules' routes in their entity; the UI offers every kind of "
+        "configuration the API serves; migration 0028 goes down and up again",
+        lambda _: _combine(
+            _tests("app", "test_journaling_configs_api::test_every_sample_goes_from_draft_to_active"),
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("unit", "test_ui_configuration_kinds::test_the_ui_offers_every_kind_the_api_serves"),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "The UI's unit tests: the matrix builder reads the sample matrix back as it is, rule journals' bypass included",
+        lambda r: _combine(_vitest(r, at_least=118), _vitest_file(r, "src/journals/specs.test.ts")),
+    ),
+    ("ADR-0041 records 16b-1's decisions", _adr_16b1),
+]
+
+
+def _gate_16b1() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (16a): {name}", check)
+        for name, check in GATES["16a"].criteria
+    ]
+    return Gate(
+        number="16b1",
+        title="Stage 16b-1: journal rules as configuration",
+        steps=_12a_steps("16b1"),
+        criteria=[*_16B1_CRITERIA, *regression],
+    )
+
+
+GATES["16b1"] = _gate_16b1()
 
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:

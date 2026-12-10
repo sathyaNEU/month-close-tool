@@ -28,6 +28,7 @@ from close_contracts.config.accounting_policy import AccountingPolicy
 from close_contracts.config.close import CloseChecklist, FluxRules
 from close_contracts.config.data_source import DataSource
 from close_contracts.config.envelope import Envelope
+from close_contracts.config.journal_rules import JournalRule
 from close_contracts.config.journal_workflow import ApprovalMatrix, EntitySet, JournalTemplate, RecurringJournal
 from close_contracts.config.journaling import (
     AccountMapping,
@@ -69,6 +70,7 @@ def schemas() -> dict[str, dict[str, Any]]:
         "close_checklist": CloseChecklist,  # Stage 8b
         "flux_rules": FluxRules,
         "reconciliation_profiles": ReconProfiles,  # Stage 8c
+        "journal_rule": JournalRule,  # Stage 16b
     }
     out = {name: model.model_json_schema(mode="validation") for name, model in models.items()}
     out["dsl_expression"] = TypeAdapter(Expr).json_schema(mode="validation")
