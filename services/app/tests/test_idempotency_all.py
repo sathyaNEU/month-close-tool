@@ -431,6 +431,14 @@ def test_every_post_replays_byte_identically_without_a_second_effect(
     for source_id in ("orders", "stripe_balance_transactions"):
         _flow(r, DS, source_id, SOURCES[source_id].model_dump(mode="json"), "2026-10-01")
     active = _flow(r, MS, "t1_orders_stripe", ms_spec, "2026-10-01")
+    # Stage 15a: a matching run of the match set now active, by a match preparer in US01
+    started = r.post(
+        "/api/v1/matching/runs",
+        "/api/v1/matching/runs",
+        RUNNER,
+        {"match_set_id": "t1_orders_stripe", "entity_id": "US01"},
+    )
+    assert (started["status"], started["match_set_version"]) == ("running", 1)
     for base, config_id, spec in (
         (DS, "orders", SOURCES["orders"].model_dump(mode="json")),
         (MS, "t1_orders_stripe", ms_spec),

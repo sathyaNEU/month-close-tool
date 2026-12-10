@@ -92,7 +92,7 @@ def test_the_migration_job_installs_our_wheels_and_nothing_else() -> None:
 
 def test_every_engine_job_becomes_a_serverless_wheel_job_without_retries() -> None:
     jobs = {j.key: j for j in engine_jobs()}
-    assert {"smoke", "ddl_apply", "datagen", "post_journals", "journal_ref", "supporting_ref"} <= set(jobs)
+    assert {"smoke", "ddl_apply", "datagen", "post_journals", "journal_ref", "supporting_ref", "match_ref"} <= set(jobs)
     wheels = ["/Workspace/Users/me/close-dev/engine/close_engine-0.1.0-py3-none-any.whl"]
     overrides = {"root_uri": "uc://close_dev", "lakebase_endpoint": "projects/p/branches/b/endpoints/e", "rows": "9"}
     for key, job in jobs.items():
@@ -110,7 +110,7 @@ def test_every_engine_job_becomes_a_serverless_wheel_job_without_retries() -> No
         assert defaults["root_uri"] == "uc://close_dev"  # every job takes the catalog root
         assert "lakebase_endpoint" not in defaults or defaults["lakebase_endpoint"] == overrides["lakebase_endpoint"]
     reader_jobs = {k for k, j in jobs.items() if "lakebase_endpoint" in j.defaults()}
-    assert reader_jobs == {"journal_ref", "post_journals"}  # the jobs that read Postgres take the Lakebase target
+    assert reader_jobs == {"journal_ref", "post_journals", "match_ref"}  # the jobs that read Postgres take Lakebase
 
 
 def test_the_app_yaml_gives_the_app_its_lake_root_and_job_ids_from_its_resources() -> None:
@@ -122,8 +122,9 @@ def test_the_app_yaml_gives_the_app_its_lake_root_and_job_ids_from_its_resources
     )  # fmt: skip
     assert '  - name: CLOSE_LAKE_ROOT\n    value: "uc://close_dev"\n' in rendered
     assert '  - name: CLOSE_JOB_ID_JOURNAL_REF\n    valueFrom: "job-journal-ref"\n' in rendered
-    assert rendered.count("valueFrom:") == len(APP_JOBS) == 5  # Stage 11d: the erase job
+    assert rendered.count("valueFrom:") == len(APP_JOBS) == 6  # Stage 11d: the erase job; 15a: matching
     assert '  - name: CLOSE_JOB_ID_PII_ERASE\n    valueFrom: "job-pii-erase"\n' in rendered
+    assert '  - name: CLOSE_JOB_ID_MATCH_REF\n    valueFrom: "job-match-ref"\n' in rendered
     assert "{" not in rendered.replace('["python", "-m", "close_app"]', "")
 
 

@@ -42,6 +42,7 @@ def settings() -> Settings:
         job_id_post_journals=1004,
         job_id_journal_ref=1005,
         job_id_supporting_ref=1006,
+        job_id_match_ref=1008,
         job_id_pii_erase=1007,
         scheduler_enabled=False,
         instance_id="test-app",

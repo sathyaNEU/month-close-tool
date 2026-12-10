@@ -69,6 +69,8 @@ class Action(StrEnum):
     ACCESS_REVIEW = "access.review"  # Stage 11a: decide access review items in one's scope (never one's own)
     PII_READ = "pii.read"  # Stage 11d: turn tokens back into values, in one scope; every request is audited
     PII_ERASE = "pii.erase"  # Stage 11d: erase people's tokens from the vault (at GLOBAL: every scope's rows go)
+    MATCHING_READ = "matching.read"  # Stage 15a: matching runs in an entity, and from 15b their results
+    MATCHING_RUN = "matching.run"  # Stage 15a: run a match set for an entity with the stand-in job
 
 
 READ_ACTIONS: Final = frozenset(
@@ -80,6 +82,7 @@ READ_ACTIONS: Final = frozenset(
         Action.JOURNAL_EXPORT,
         Action.LEDGER_FEED,
         Action.EVIDENCE_EXPORT,
+        Action.MATCHING_READ,
     }
 )
 APPROVE_LEVEL: Final = {1: Action.JOURNAL_APPROVE_L1, 2: Action.JOURNAL_APPROVE_L2, 3: Action.JOURNAL_APPROVE_L3}
@@ -95,8 +98,8 @@ POLICY: Final[dict[Role, frozenset[Action]]] = {
     ),
     Role.CONFIG_AUTHOR: frozenset({Action.CONFIG_READ, Action.CONFIG_AUTHOR}),
     Role.CONFIG_APPROVER: frozenset({Action.CONFIG_READ, Action.CONFIG_APPROVE, Action.CONFIG_ACTIVATE}),
-    Role.MATCH_PREPARER: frozenset({Action.CONFIG_READ, Action.SMOKE_RUN}),
-    Role.MATCH_APPROVER: _READ,
+    Role.MATCH_PREPARER: frozenset({Action.CONFIG_READ, Action.SMOKE_RUN, Action.MATCHING_READ, Action.MATCHING_RUN}),
+    Role.MATCH_APPROVER: _READ | {Action.MATCHING_READ},
     Role.JOURNAL_PREPARER: _JOURNALS | {Action.JOURNAL_PREPARE, Action.CLOSE_PREPARE},
     Role.JOURNAL_APPROVER_L1: _L1,
     Role.JOURNAL_APPROVER_L2: _L2,
@@ -113,8 +116,11 @@ POLICY: Final[dict[Role, frozenset[Action]]] = {
         Action.CLOSE_REVIEW,
         Action.EVIDENCE_EXPORT,
         Action.ACCESS_REVIEW,
+        Action.MATCHING_READ,
+        Action.MATCHING_RUN,
     },
-    Role.AUDITOR: _JOURNALS | {Action.AUDIT_READ, Action.ACCESS_READ, Action.JOURNAL_EXPORT, Action.EVIDENCE_EXPORT},
+    Role.AUDITOR: _JOURNALS
+    | {Action.AUDIT_READ, Action.ACCESS_READ, Action.JOURNAL_EXPORT, Action.EVIDENCE_EXPORT, Action.MATCHING_READ},
     Role.INTEGRATION_CLIENT: frozenset(
         {Action.CONFIG_READ, Action.SMOKE_RUN, Action.LEDGER_FEED, Action.JOURNAL_CONFIRM, Action.ERP_EXTRACT}
     ),

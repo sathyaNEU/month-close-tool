@@ -1,5 +1,28 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, evening: your answers; 15a built)
+
+- **Your answers** (recorded in [docs/plan/blackline-parity.md](../plan/blackline-parity.md), "Decided on 2026-12-10", the roadmap's changelog and CLAUDE.md rule 3):
+  - a data source for matching is an uploaded file or a table in Databricks, and rows aren't pushed one by one through the API (15e);
+  - Workday is the first ERP connector (Stages 16 and 22);
+  - BlackLine's other products aren't required;
+  - the Inter typeface and the Tabler icons may be added where the work needs them.
+- **15a built** ([stage-15a-summary.md](stage-15a-summary.md), [ADR-0031](../adr/0031-matching-runs.md)): matching runs.
+  - The `match_ref` stand-in runs one match set for one entity with the reference matcher, continued from the match set's state. It applies source corrections, pins its inputs per run, and commits its items last.
+  - The app starts, settles and lists runs (`/api/v1/matching/runs`), with `matching.run` and `matching.read`, audit events and the evidence pack.
+  - It runs on the stack, in the Databricks bundle and through both installers.
+  - Gate 15a is defined.
+- **The shared run (9c to 13c)** was stopped by the session's two-hour limit on a background command, at step 29. It resumed at step 27 on the same commit, detached from the session.
+- **Next:**
+  1. the shared run finishes; commit its reports;
+  2. `make gates GATES="14a 14b 14c 15a"` on a fresh stack: the browser suite on the redesign, and the first matching run on the stack;
+  3. 14d, the typeface and icons (Carbon's icons are the last Carbon package);
+  4. 15b, matching results and the people's commands.
+- **Waiting for you:**
+  - AI assistance (in scope, and which provider);
+  - how `close-dev` gets the current sample (a new catalog, you deleting the old ledger, or leaving it);
+  - the earlier items below.
+
 ## Progress checkpoint (2026-12-10, later: the new direction, Closewise; the parity analysis; 14a built)
 
 - **Your new direction** (2026-12-10): the platform replaces BlackLine, so it needs every BlackLine feature, on screen and through an API, and the UI gets a complete redesign under a new brand. You chose **Closewise**, **Mantine and AG Grid Community** (approved, CLAUDE.md rule 3), and the order: the design system and shell first (Stage 14), then each module to parity (Stage 15 on).

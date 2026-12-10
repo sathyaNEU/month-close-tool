@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     job_id_post_journals: int | None = None  # Stage 7b; the app's job resource in production
     job_id_journal_ref: int | None = None  # Stage 8a: the journaling stand-in
     job_id_supporting_ref: int | None = None  # Stage 8c-2: the supporting-balances stand-in
+    job_id_match_ref: int | None = None  # Stage 15a: the matching stand-in
     job_id_pii_erase: int | None = None  # Stage 11d: erases people from the vault
     lake_root: str = "s3a://close-lake/local"
     # Stage 9a: the built UI. None means the copy packaged with the app (close_app/ui_dist), if there is one.

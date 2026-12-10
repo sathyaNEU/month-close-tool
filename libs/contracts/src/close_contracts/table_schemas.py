@@ -46,7 +46,9 @@ class TableSchema:
     append_only: bool = False
     comment: str = ""
     extra: dict[str, str] = field(default_factory=dict)  # further table properties
-    natural_key: tuple[str, ...] = ()  # for append-only reference data: rows are inserted only if absent
+    # The key rows are merged on: an insert-only MERGE skips rows already present (append-only and reference
+    # tables), and an upsert updates them (the current-state tables, match.items and match.groups).
+    natural_key: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         names = [c.name for c in self.columns]
@@ -157,6 +159,7 @@ OPS_TABLES: Final = (
         ),
         append_only=True,
         comment="Control totals, per-rule metrics, invariants and digests of every job run (long format).",
+        natural_key=("run_id", "metric", "dimension"),  # Stage 15a: a run's input pins and totals, once per run
     ),
 )
 
@@ -567,12 +570,13 @@ MATCH_TABLES: Final = (
             _c("source_version", "bigint", comment="the landing table's Delta version read"),
             _c("source_key", "string", comment="canonical JSON of the identity key values"),
             _c("row_hash", "string", comment="sha256 of the landing row"),
-            _c("is_void", "boolean", comment="the source row was deleted"),
+            _c("is_void", "boolean", comment="the source row was deleted, or the source's filter no longer keeps it"),
             _c("run_id", "string"),
             _c("created_at", "timestamp"),
         ),
         partitioned_by=("data_source_id",),
         append_only=True,
+        natural_key=("data_source_id", "item_id", "item_version"),  # Stage 15a: versions written insert-only
     ),
     TableSchema(
         _t(MATCH, "items"),
@@ -590,6 +594,7 @@ MATCH_TABLES: Final = (
         ),
         partitioned_by=("match_set_id",),
         comment="Current state per item and match set (MERGE on the literal match_set_id partition).",
+        natural_key=("match_set_id", "item_id"),
     ),
     TableSchema(
         _t(MATCH, "groups"),
@@ -609,6 +614,7 @@ MATCH_TABLES: Final = (
             _c("updated_at", "timestamp"),
         ),
         partitioned_by=("match_set_id",),
+        natural_key=("match_set_id", "group_id"),
     ),
     TableSchema(
         _t(MATCH, "group_items"),
@@ -622,6 +628,7 @@ MATCH_TABLES: Final = (
         ),
         partitioned_by=("match_set_id",),
         append_only=True,
+        natural_key=("match_set_id", "group_id", "item_id"),
     ),
     TableSchema(
         _t(MATCH, "adjustment_requests"),
@@ -639,6 +646,7 @@ MATCH_TABLES: Final = (
         ),
         partitioned_by=("match_set_id",),
         append_only=True,
+        natural_key=("match_set_id", "request_id"),
     ),
     TableSchema(
         _t(MATCH, "item_state_log"),
@@ -655,6 +663,7 @@ MATCH_TABLES: Final = (
         ),
         partitioned_by=("match_set_id",),
         append_only=True,
+        natural_key=("match_set_id", "item_id", "run_id", "seq"),
     ),
     TableSchema(
         _t(MATCH, "timing_classifications"),
@@ -668,6 +677,7 @@ MATCH_TABLES: Final = (
         ),
         partitioned_by=("match_set_id",),
         append_only=True,
+        natural_key=("match_set_id", "item_id", "run_id"),
     ),
 )
 

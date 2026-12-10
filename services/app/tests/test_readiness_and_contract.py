@@ -190,6 +190,7 @@ def test_a_deployment_without_jobs_is_ready_and_answers_503_for_runs(engine: Any
             "job_id_post_journals": None,
             "job_id_journal_ref": None,
             "job_id_supporting_ref": None,
+            "job_id_match_ref": None,
         }
     )
     for user_id, entity in GRANTS:

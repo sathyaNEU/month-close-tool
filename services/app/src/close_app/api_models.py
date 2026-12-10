@@ -1079,6 +1079,40 @@ class JournalingRunList(_Described):
     next_cursor: str | None = None  # Stage 12a: send it back as ``cursor`` for the next page; None on the last
 
 
+class MatchingRun(_Described):
+    """A matching run (Stage 15a): the stand-in ran one match set's active version for one entity, continuing from
+    what earlier runs left. The counts are this run's: of the items in its pool, how many it matched, put in
+    suggestions, classified in transit or left open. ``totals`` has the rest: the items held as they were, new,
+    corrected and voided, the entity's items by status after the run, the groups made, kept, superseded and broken,
+    each rule's counts, and the rows written."""
+
+    run_id: str
+    match_set_id: str
+    match_set_version: int
+    entity_id: str
+    requested_by: str
+    requested_at: str
+    snapshot_hash: str
+    configuration_hash: str
+    status: Literal["running", "succeeded", "refused", "failed"]
+    items: int | None
+    matched: int | None
+    suggested: int | None
+    in_transit: int | None
+    open: int | None
+    digest: str | None  # what the run decided, by source identity (the reference matcher's digest)
+    totals: dict[str, Any] | None
+    reason: str | None
+    result: dict[str, Any] | None
+    settled_at: str | None
+    row_version: int
+
+
+class MatchingRunList(_Described):
+    items: list[MatchingRun]
+    next_cursor: str | None = None  # send it back as ``cursor`` for the next page; None on the last
+
+
 class PostingRun(_Described):
     """A posting run (Stage 7b): an entity's approved journals written to the Delta ledger, whole batches only."""
 

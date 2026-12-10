@@ -14,7 +14,7 @@ The parts follow the parity analysis's matching table ([docs/plan/blackline-pari
 - **15b, results and commands:** the groups, the open items and the suggestions, read through the read path. People match by hand within the match set's manual-match criteria, unmatch, and accept or reject suggestions, with separation of duties. Reason codes, setting items aside and back, comments, and exceptions with an owner and a resolution.
 - **15c, the builders:** data sources (columns, enrichment rules), match sets (sources and their scopes, owners, schedule, the columns the workspace shows, reason codes, manual-match criteria) and pass rules (keys, tolerances, grouping, order, switched on or off), all built on screen in the new design, under the same maker-checker control as today.
 - **15d, the matching workspace:** both sides in grids, with live sums of what is selected and saved views. Matching and unmatching by hand, and suggestions worked in bulk. The match set library, with each set's counts and runs. In the browser suite with axe.
-- **15e, data in and results out:** files and rows pushed through the API into a data source, if you approve it (the parity analysis's decision 1). A data source mapped to a reconciliation account, its open items carried as supporting items, and in-transit items carried into the period. A reconciliation item or a journal made from selected items.
+- **15e, data in and results out:** a data source from an uploaded file (on screen, or a file sent through the API) or from a table already in Databricks, as you decided on 2026-12-10; an uploaded file lands in a table Closewise owns, with its import record and rejects. A data source mapped to a reconciliation account, its open items carried as supporting items, and in-transit items carried into the period. A reconciliation item or a journal made from selected items.
 
 ## What 15a starts from
 
@@ -24,6 +24,8 @@ The parts follow the parity analysis's matching table ([docs/plan/blackline-pari
 - **The roles** `match_preparer` and `match_approver` exist, with nothing to do beyond reading configuration.
 
 ## 15a decisions
+
+> **As built (2026-12-10):** [ADR-0031](../adr/0031-matching-runs.md) records these, with four changes the build made. Suggestions are worked out again by each run, so one nobody has confirmed never decides an automatic match. The items are committed last, as the run's commit point. The inputs are pinned for the run, so a retry decides the same rows. Source corrections are applied (new versions, broken groups, voids), not refused ([stage-15a-summary.md](stage-15a-summary.md)).
 
 1. **A stand-in job for one match set and one entity.** `match_ref` reads the landing rows of the match set's data sources for the entity, runs the reference matcher, and writes the outcome to the matching tables. It is on the stack's jobs, the emulator's job list and the Databricks bundle, as `journal_ref` is.
 2. **The run's configuration is a snapshot** (ADR-0019's mechanism): the match set's active version, the active versions of the data sources it binds, and the entity. Starting the run writes it; the job reads it through `job_config_snapshots`, only while its run is in progress.

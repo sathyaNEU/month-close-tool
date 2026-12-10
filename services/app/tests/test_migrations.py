@@ -32,6 +32,7 @@ TABLES = {
     "pii_erasures",  # Stage 11d
     "group_role_assignments", "group_memberships", "access_review_group_items",  # Stage 13a
     "workspace_directory",  # Stage 13c
+    "matching_runs",  # Stage 15a
 }  # fmt: skip
 
 
@@ -119,6 +120,7 @@ def test_up_down_up_is_clean_and_keeps_the_privilege_rules(engine: Engine, admin
         "UPDATE supporting_balances SET balance_minor = 0",  # ...and its balances never change
         "DELETE FROM access_reviews",  # Stage 11a: a review is closed, never deleted...
         "TRUNCATE access_review_items",  # ...and its decisions are kept
+        "DELETE FROM matching_runs",  # Stage 15a: a matching run is kept
     ):
         with pytest.raises(ProgrammingError, match="permission denied"), engine.begin() as tx:
             tx.execute(text(statement))

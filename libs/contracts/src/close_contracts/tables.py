@@ -48,6 +48,13 @@ class Tables:
     LEDGER_SUBLEDGER_LINES: Final = LogicalTable(Schema.LEDGER, "subledger_lines")  # Stage 8a: the journaling stand-in
     LEDGER_GL_ROLLUP_LINES: Final = LogicalTable(Schema.LEDGER, "gl_rollup_lines")
     PII_VAULT: Final = LogicalTable(Schema.PII, "vault")  # Stage 11d: read only by the narrow reveal lookup
+    OPS_RUN_METRICS: Final = LogicalTable(Schema.OPS, "run_metrics")  # Stage 15a: a run's input pins and totals
+    MATCH_ITEMS: Final = LogicalTable(Schema.MATCH, "items")  # Stage 15a: the matching stand-in
+    MATCH_ITEM_VERSIONS: Final = LogicalTable(Schema.MATCH, "item_versions")
+    MATCH_GROUPS: Final = LogicalTable(Schema.MATCH, "groups")
+    MATCH_GROUP_ITEMS: Final = LogicalTable(Schema.MATCH, "group_items")
+    MATCH_ITEM_STATE_LOG: Final = LogicalTable(Schema.MATCH, "item_state_log")
+    MATCH_TIMING_CLASSIFICATIONS: Final = LogicalTable(Schema.MATCH, "timing_classifications")
 
     @classmethod
     def all(cls) -> tuple[LogicalTable, ...]:

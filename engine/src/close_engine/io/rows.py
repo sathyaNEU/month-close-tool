@@ -113,3 +113,31 @@ def insert_missing(
         target = delta_table(spark, resolver, schema.table).alias("t")
         target.merge(source, condition).whenNotMatchedInsertAll().execute()
     return recorded
+
+
+def upsert(
+    spark: SparkSession,
+    resolver: TableResolver,
+    schema: TableSchema,
+    rows: list[dict[str, Any]],
+    *,
+    within: Column | None = None,
+    metadata: str | None = None,
+) -> bool:
+    """MERGE on the natural key for current-state tables (Stage 15a): a row present is updated only where a value
+    differs, and a missing one is inserted, so a retry that writes what is already there commits no change.
+
+    ``within`` and ``metadata`` as for :func:`insert_missing`. Returns False only when metadata was given and couldn't
+    be recorded."""
+    if not schema.natural_key:
+        raise ValueError(f"{schema.table.key} has no natural key")
+    condition = reduce(lambda a, b: a & b, [F.col(f"t.{k}") == F.col(f"s.{k}") for k in schema.natural_key])
+    if within is not None:
+        condition = condition & within
+    others = [c.name for c in schema.columns if c.name not in schema.natural_key]
+    differs = reduce(lambda a, b: a | b, [~F.col(f"t.{c}").eqNullSafe(F.col(f"s.{c}")) for c in others])
+    source = frame(spark, schema, rows).alias("s")
+    with commit_metadata(spark, metadata) as recorded:
+        target = delta_table(spark, resolver, schema.table).alias("t")
+        target.merge(source, condition).whenMatchedUpdateAll(condition=differs).whenNotMatchedInsertAll().execute()
+    return recorded

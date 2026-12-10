@@ -84,6 +84,9 @@ _RECENT: Final = {
     "posting_runs": "SELECT * FROM posting_runs WHERE entity_id = ANY (:e)",
     "journaling_runs": "SELECT * FROM journaling_runs WHERE entity_id = ANY (:e)",
     "supporting_runs": "SELECT * FROM supporting_runs WHERE entity_id = ANY (:e)",
+    "matching_runs": (  # Stage 15a: of one match set, or of every one
+        "SELECT * FROM matching_runs WHERE entity_id = ANY (:e) AND (CAST(:ms AS text) IS NULL OR match_set_id = :ms)"
+    ),
     "pii_erasures": "SELECT * FROM pii_erasures WHERE true",
 }
 _AFTER_RECENT: Final = (

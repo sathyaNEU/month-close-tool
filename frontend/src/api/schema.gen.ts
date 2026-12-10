@@ -2764,6 +2764,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/matching/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Matching Runs
+         * @description Matching runs, newest first, a page at a time.
+         */
+        get: operations["list_matching_runs_api_v1_matching_runs_get"];
+        put?: never;
+        /**
+         * Start Matching
+         * @description Run the match set's active version for the entity: new items, open ones, those in transit and pending
+         *     suggestions go through its pass rules; matched items stay as they are.
+         */
+        post: operations["start_matching_api_v1_matching_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Matching Run */
+        get: operations["get_matching_run_api_v1_matching_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications": {
         parameters: {
             query?: never;
@@ -6054,6 +6096,73 @@ export interface components {
              * Format: uuid
              */
             journal_id: string;
+        };
+        /**
+         * MatchingRun
+         * @description A matching run (Stage 15a): the stand-in ran one match set's active version for one entity, continuing from
+         *     what earlier runs left. The counts are this run's: of the items in its pool, how many it matched, put in
+         *     suggestions, classified in transit or left open. ``totals`` has the rest: the items held as they were, new,
+         *     corrected and voided, the entity's items by status after the run, the groups made, kept, superseded and broken,
+         *     each rule's counts, and the rows written.
+         */
+        MatchingRun: {
+            /** Configuration Hash */
+            configuration_hash: string;
+            /** Digest */
+            digest: string | null;
+            /** Entity Id */
+            entity_id: string;
+            /** In Transit */
+            in_transit: number | null;
+            /** Items */
+            items: number | null;
+            /** Match Set Id */
+            match_set_id: string;
+            /** Match Set Version */
+            match_set_version: number;
+            /** Matched */
+            matched: number | null;
+            /** Open */
+            open: number | null;
+            /** Reason */
+            reason: string | null;
+            /** Requested At */
+            requested_at: string;
+            /** Requested By */
+            requested_by: string;
+            /** Result */
+            result: Record<string, never> | null;
+            /** Row Version */
+            row_version: number;
+            /** Run Id */
+            run_id: string;
+            /** Settled At */
+            settled_at: string | null;
+            /** Snapshot Hash */
+            snapshot_hash: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "succeeded" | "refused" | "failed";
+            /** Suggested */
+            suggested: number | null;
+            /** Totals */
+            totals: Record<string, never> | null;
+        };
+        /** MatchingRunBody */
+        MatchingRunBody: {
+            /** Entity Id */
+            entity_id: string;
+            /** Match Set Id */
+            match_set_id: string;
+        };
+        /** MatchingRunList */
+        MatchingRunList: {
+            /** Items */
+            items: components["schemas"]["MatchingRun"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
         };
         /** MemberBody */
         MemberBody: {
@@ -14348,6 +14457,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConfigVersion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_matching_runs_api_v1_matching_runs_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                entity_id?: string | null;
+                limit?: number;
+                match_set_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingRunList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_matching_api_v1_matching_runs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchingRunBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingRun"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_matching_run_api_v1_matching_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchingRun"];
                 };
             };
             /** @description Validation Error */

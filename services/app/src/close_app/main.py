@@ -25,6 +25,7 @@ from close_app.routers import (
     health,
     journals,
     ledger,
+    matching,
     people,
     periods,
     personal_data,
@@ -52,6 +53,7 @@ ROUTERS: Final = (
     people.router,
     posting.router,
     ledger.router,
+    matching.router,  # Stage 15a
     rates.router,
     personal_data.router,
     configs.router,

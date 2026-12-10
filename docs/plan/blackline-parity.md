@@ -32,7 +32,7 @@ The gaps are what a person does with the model: building it on screen, running i
 |---|---|---|
 | Data sources: a typed table per feed, with its columns, a unique key, and designations (date, amount, account) | **Partly.** A data source maps a landing table's columns to the canonical item through expressions, with an identity key, a filter, a sign convention and incremental reads. Written as JSON; no builder. | 15c |
 | Data source rules: ordered filter-and-set rules that enrich rows | **Missing.** Mappings can compute columns, but there are no ordered conditional assignments. | 15c |
-| Getting data in: file uploads, an API that pushes rows (with an import record and its rejects), scheduled imports | **Missing.** Data lands in Databricks landing tables only, by the platform's founding constraint. | 15e (needs your decision 1) |
+| Getting data in: file uploads, an API that pushes rows (with an import record and its rejects), scheduled imports | **Missing.** Data lands in Databricks landing tables only, by the platform's founding constraint. You decided on 2026-12-10: a data source is an uploaded file or a table in Databricks; rows aren't pushed one by one through the API. | 15e |
 | Match sets: sources, scope, entity, account, owners, schedule | **Partly.** In the model: up to three sources, each with a scope, entities, preparer and reviewer, manual or daily schedule. JSON only; nothing runs it. | 15a, 15c |
 | The match set library: counts by status, last and next run, clone, export, groups of match sets | **Missing.** | 15d |
 | Pass rules: match keys, tolerances, grouping, order, automatic or suggested | **Partly.** The model covers all of it, and more (fuzzy text, business-day windows, currency conversion, chains). No builder; a rule can't be switched off or cloned on its own (a new match set version changes it). | 15c |
@@ -65,7 +65,7 @@ The gaps are what a person does with the model: building it on screen, running i
 | Batches: related journals approved and posted together, never partly | **Built.** | 14a |
 | Approval levels, rejection with a reason, recall, reversal, automatic reversal | **Built.** | 14a |
 | Comments and hyperlinks on a journal; email to the next approver | **Partly.** Attachments and in-app notifications; no comments, links or email. | 16 |
-| Posting to the ERP: check before posting, post, reverse, through a web-service connector or a file extract | **Partly.** Journals post to the ledger in Databricks; an ERP confirms through `POST /posting/status`. No connector and no extract. | 16, then 22 (needs your decision 2) |
+| Posting to the ERP: check before posting, post, reverse, through a web-service connector or a file extract | **Partly.** Journals post to the ledger in Databricks; an ERP confirms through `POST /posting/status`. No connector and no extract. | 16, then 22 (Workday first, decided on 2026-12-10) |
 
 ## 3. Account Reconciliations (Stage 17)
 
@@ -133,7 +133,7 @@ The gaps are what a person does with the model: building it on screen, running i
 | Segregation of duties, delegation, access reviews, leavers | **Built.** | 14c |
 | An audit trail no one can change | **Built.** A hash chain, verified on demand. | 14c |
 | Locks on closed periods | **Built.** | 14b |
-| Connectors to ERPs (SAP, NetSuite, Oracle, Workday), and SFTP | **Missing.** | 22 (needs your decision 2) |
+| Connectors to ERPs (SAP, NetSuite, Oracle, Workday), and SFTP | **Missing.** | 22: Workday first (decided on 2026-12-10) |
 | AI agents (preparing reconciliations, explaining variances, suggesting matches) | **Missing.** | Needs your decision 3 |
 
 ## 9. The public API
@@ -147,7 +147,7 @@ Closewise's API is the product's own API: every screen is built on it, so everyt
 | REST and JSON under `/api/v1`, described by OpenAPI | **Built.** 229 paths. | Each stage adds its module's |
 | Paging, problem details for errors, idempotency keys, ETags for concurrency, correlation ids | **Built.** | |
 | Access for integrations: a service account with its own token (OAuth client credentials) | **Missing.** People sign in through the Apps proxy; machine clients were planned for Stage 13 and not built. | 22 |
-| Bulk ingestion of rows into a data source, with an import record and its rejects | **Missing.** | 15e (needs your decision 1) |
+| Bulk ingestion of rows into a data source, with an import record and its rejects | **Missing.** | 15e: a file uploaded through the API, with its import record and rejects (decided on 2026-12-10) |
 | Webhooks: events sent to subscribers (a match run finished, a journal posted) | **Missing.** The outbox already records events. | 22 |
 | Report exports through short-lived download links | **Missing.** | 21 |
 | Published rate limits and a deprecation policy | **Partly.** The app sheds load under pressure; no published limits or policy. | 22 |
@@ -163,13 +163,25 @@ Closewise's API is the product's own API: every screen is built on it, so everyt
 | **19, Variance Analysis** | Comparison bases (prior year, budget), variance groups, routing |
 | **20, Intercompany** | Create, balance and resolve, net and settle |
 | **21, Reports and dashboards** | Dashboards with drill-down, statements, scheduled reports, exports |
-| **22, The API for integrations** | Service accounts, webhooks, published limits and deprecation policy, teams; ERP connectors, once you choose them |
+| **22, The API for integrations** | Service accounts, webhooks, published limits and deprecation policy, teams; the Workday connector first |
 
 Each stage builds its screens in the new design and its API together, with the browser suite and axe, as Stage 14 does.
 
+## Decided on 2026-12-10
+
+1. **Getting data into matching.** A data source is either a file uploaded to Closewise (on screen, or through the API
+   as a file) or a table already in Databricks. Rows are not pushed one by one through the API. An uploaded file lands
+   in a table Closewise owns in Databricks, so the platform's founding constraint holds, and each upload gets its own
+   import record, with its rows and its rejects. Built in 15e.
+2. **ERP connectors.** Workday first. Until the real inputs arrive (rule 14), Stage 16 builds the posting adapter
+   (check, post, reverse) against a stand-in, and the file extract; Stage 22 the Workday connector.
+3. **The rest of BlackLine's suite** (consolidation, compliance testing, invoice-to-cash) is not required: the stages
+   above, the close's modules, are the scope.
+4. **New packages for the design:** the Inter typeface and the Tabler icons may be added where the work needs them
+   (CLAUDE.md rule 3).
+
 ## Needs your decision
 
-1. **Getting data into matching.** The platform's founding constraint is that source data lands in Databricks landing tables. BlackLine also takes file uploads and rows pushed through its API. My recommendation: take both, written into a landing table Closewise owns in Databricks, so the constraint still holds. Each import gets its own record, with its rows and its rejects. Until you say, Stage 15 reads landing tables only.
-2. **ERP connectors.** Which ERP first: SAP S/4HANA, NetSuite, Oracle Fusion or Workday? Until the real inputs arrive (rule 14), Stage 16 builds the adapter (check, post, reverse) against a stand-in, and the file extract.
-3. **AI assistance.** BlackLine's agents suggest matches, draft reconciliations and explain variances, each with a confidence score and its reasoning. Building them needs a model provider, which means a new service and new packages. Should it be in scope, and if so, which provider?
-4. **The rest of BlackLine's suite.** Beyond the close, BlackLine sells consolidation, compliance (SOX testing), and invoice-to-cash (cash application, collections, disputes). The stages above cover the close. Should these follow, and in what order?
+1. **AI assistance.** BlackLine's agents suggest matches, draft reconciliations and explain variances, each with a
+   confidence score and its reasoning. Building them needs a model provider, which means a new service and new
+   packages. Should it be in scope, and if so, which provider?

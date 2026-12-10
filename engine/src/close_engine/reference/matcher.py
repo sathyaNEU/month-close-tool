@@ -55,6 +55,7 @@ class Result:
     groups: list[Group] = field(default_factory=list)
     flags: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
     expected_clear: dict[str, date] = field(default_factory=dict)  # in-transit items
+    timing_rule: dict[str, str] = field(default_factory=dict)  # in-transit items: the timing rule that classified each
     metrics: dict[str, dict[str, int]] = field(default_factory=dict)
     status: dict[str, str] = field(default_factory=dict)  # open, matched, suggested or in_transit
 
@@ -156,6 +157,7 @@ class _Waterfall:
                     continue  # the calendar cannot say when it clears: it stays open, and the run goes on
                 if as_of <= expected:
                     self.result.expected_clear[i] = expected
+                    self.result.timing_rule[i] = rule.rule_id
                     count += 1
             self.result.metrics[rule.rule_id] = {"in_transit": count}
 

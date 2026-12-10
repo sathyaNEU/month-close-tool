@@ -4560,6 +4560,135 @@ def _gate_14c() -> Gate:
 GATES["14c"] = _gate_14c()
 
 
+# ---------------------------------------------------------------------------------------------- Stage 14d
+def _typeface_and_icons_14d(_: dict[str, StepResult]) -> tuple[bool, str]:
+    """14d: Tabler's icons through one module, Carbon's icon package gone, and Inter self-hosted and named first."""
+    front = REPO / "frontend"
+    users = [
+        str(path.relative_to(front))
+        for path in sorted((front / "src").rglob("*.ts*"))
+        if "@carbon/" in path.read_text(encoding="utf-8")
+    ]
+    manifest = json.loads((front / "package.json").read_text(encoding="utf-8"))
+    packages = {**manifest.get("dependencies", {}), **manifest.get("devDependencies", {})}
+    carbon = sorted(name for name in packages if name.startswith("@carbon/"))
+    icons = (front / "src/ui/icons.tsx").read_text(encoding="utf-8")
+    brand = (front / "src/app/brand.ts").read_text(encoding="utf-8")
+    fonts = sorted(p.name for p in (front / "dist/assets").glob("inter-latin-*.woff2"))
+    ok = (
+        not users
+        and not carbon
+        and "@tabler/icons-react" in icons
+        and "aria-hidden" in icons
+        and '"Inter Variable"' in brand
+        and "@fontsource-variable/inter" in packages
+        and bool(fonts)
+    )
+    detail = (
+        f"no file imports Carbon, no Carbon package; the icons through src/ui/icons.tsx; Inter named first, "
+        f"its fonts built ({', '.join(fonts)})"
+        if ok
+        else f"Carbon in {users or '-'}, packages {carbon or '-'}; Inter's fonts built: {fonts or 'none'}"
+    )
+    return ok, detail
+
+
+_14D_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "Carbon is gone, its icons too: the screens use Tabler's icons through one module, decorative unless "
+        "labelled; Inter is self-hosted (font-src 'self'), named first in the theme, and built into the UI",
+        _typeface_and_icons_14d,
+    ),
+    (
+        "The shell's JavaScript stays within its budget with the new icons, and every UI unit test passes",
+        lambda r: _combine(_budget(r), _vitest(r)),
+    ),
+]
+
+
+def _gate_14d() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (14c): {name}", check)
+        for name, check in GATES["14c"].criteria
+    ]
+    return Gate(
+        number="14d",
+        title="Stage 14d: the Inter typeface and Tabler's icons",
+        steps=_12a_steps("14d"),
+        criteria=[*_14D_CRITERIA, *regression],
+    )
+
+
+GATES["14d"] = _gate_14d()
+
+
+# ---------------------------------------------------------------------------------------------- Stage 15a
+def _adr_15a(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0031-matching-runs.md"
+    recorded = adr.exists() and "Status: proposed with Stage 15a" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0031 {'records' if recorded else 'does not record'} 15a's decisions"
+
+
+_15A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A run continues from the match set's state: every template's first run on tiny, for each entity it covers, "
+        "decides what the reference matcher decides (groups, statuses, digest); a rerun of the same inputs writes "
+        "nothing; a corrected row breaks its group and is matched again; rows out of scope, gone and put back are "
+        "voided and restored; suggestions are kept, or superseded; orphans of an incomplete run are superseded; "
+        "items in transit lapse; an item that moved entity, a rejected row and a match set the stand-in can't run "
+        "are refused",
+        lambda _: _tests("reference", "test_match_run", at_least=60),
+    ),
+    (
+        "The match_ref job on a local lake: its Delta rows equal the plan and its digest the reference matcher's; a "
+        "rerun commits nothing to the match set's tables; a correction in Delta is matched again; a run that dies "
+        "before its items is completed by the retry from the inputs its first attempt pinned; refusals and a fenced "
+        "writer commit no items",
+        lambda _: _tests("spark", "test_match_reference", at_least=3),
+    ),
+    (
+        "The app: a run snapshots the match set's and its data sources' active versions, starts the job under "
+        "match:<match set>.<entity>, one at a time, and settles with its totals; refusals and failures keep their "
+        "reasons; runs are refused before they start without an active version, the entity or matching.run; lists "
+        "cover only the caller's entities, by page; the job's parameters render through the bundle",
+        lambda _: _tests("app", "test_matching::", at_least=5),
+    ),
+    (
+        "matching.run and matching.read in the authorization matrix (match preparers and controllers run; match "
+        "approvers and auditors read), every write replayed by its idempotency key, the migration's runs kept",
+        lambda _: _tests(
+            "app",
+            "test_authorization_matrix",
+            "test_every_post_replays_byte_identically",
+            "test_up_down_up_is_clean_and_keeps_the_privilege_rules",
+            at_least=3,
+        ),
+    ),
+    (
+        "On the stack: a match set authored, approved and activated, run through the coordinator and the jobs "
+        "emulator, its digest the plan's on the same rows, and a rerun writing nothing",
+        lambda _: _tests("e2e", "test_20_matching"),
+    ),
+    ("ADR-0031 records 15a's decisions", _adr_15a),
+]
+
+
+def _gate_15a() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (14d): {name}", check)
+        for name, check in GATES["14d"].criteria
+    ]
+    return Gate(
+        number="15a",
+        title="Stage 15a: matching runs, with the stand-in job",
+        steps=_12a_steps("15a"),
+        criteria=[*_15A_CRITERIA, *regression],
+    )
+
+
+GATES["15a"] = _gate_15a()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

@@ -65,6 +65,8 @@ CLOSE_PREPARERS = frozenset({"journal_preparer", "controller"})  # Stage 8b: clo
 CLOSE_REVIEWERS = APPROVE_ANY | {"controller"}  # close.review
 PII_READERS = frozenset({"pii_viewer", "privacy_officer"})  # Stage 11d: pii.read
 PRIVACY = frozenset({"privacy_officer"})  # pii.erase
+MATCH_RUNNERS = frozenset({"match_preparer", "controller"})  # Stage 15a: matching.run
+MATCH_READERS = MATCH_RUNNERS | {"match_approver", "auditor"}  # matching.read
 
 Rule = Callable[[str, str], bool]
 
@@ -164,7 +166,8 @@ T = "/api/v1/close/tasks/{entity_id}/{period}/{task_id}"  # Stage 8b
 RC = "/api/v1/reconciliations"  # Stage 8c
 RCO = RC + "/{entity_id}/{period}/{profile_id}"
 SR = "/api/v1/supporting/runs"  # Stage 8c-2
-LISTED = {J: "journal_id", B: "batch_id", P: "period", R: "run_id", JR: "run_id"}  # filtered: allowed means listed
+MR = "/api/v1/matching/runs"  # Stage 15a
+LISTED = {J: "journal_id", B: "batch_id", P: "period", R: "run_id", JR: "run_id", MR: "run_id"}  # allowed: listed
 QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need their entity and period
     "/api/v1/close/checklists": "entity_id=US01&period=2026-09",
     "/api/v1/flux": "entity_id=US01&period=2026-09",
@@ -244,6 +247,10 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("POST", JR, in_us01(CONTROLLERS), {"entity_id": "US01"}),
     ("GET", JR, in_us01(READERS), None),
     ("GET", JR + "/{run_id}", in_us01(READERS), None),
+    # Stage 15a: matching runs; an allowed caller's start is a 202, or a 409 once a run is in progress
+    ("POST", MR, in_us01(MATCH_RUNNERS), {"match_set_id": "t3_stripe_bank_bai2_us01", "entity_id": "US01"}),
+    ("GET", MR, in_us01(MATCH_READERS), None),
+    ("GET", MR + "/{run_id}", in_us01(MATCH_READERS), None),
     ("GET", "/api/v1/gl/balances", in_us01(READERS), None),
     ("GET", "/api/v1/gl/roll-forward", in_us01(READERS), None),
     ("POST", "/api/v1/erp/trial-balances", in_us01(INTEGRATIONS), "erp-csv"),
@@ -524,7 +531,24 @@ def _ledger_world(engine: Engine) -> dict[str, str]:
             text("INSERT INTO erp_trial_balance_lines (extract_id, account, balance_minor) VALUES (:id, '1110', 0)"),
             {"id": extract_id},
         )
-    return {"journaling_run_id": str(run_id)}
+    matching_run = uuid.uuid4()  # Stage 15a: a settled matching run for US01
+    with engine.begin() as tx:
+        tx.execute(
+            text(
+                "INSERT INTO config_snapshots (snapshot_hash, purpose, configuration_hash, entity_id, content, "
+                "created_by) VALUES (:h, 'matching', :h, 'US01', '{}'::jsonb, 'matrix') ON CONFLICT DO NOTHING"
+            ),
+            {"h": "f" * 64},
+        )
+        tx.execute(
+            text(
+                "INSERT INTO matching_runs (run_id, match_set_id, match_set_version, entity_id, requested_by, "
+                "snapshot_hash, configuration_hash, status, reason, settled_at) VALUES (:id, "
+                "'t3_stripe_bank_bai2_us01', 1, 'US01', 'matrix', :h, :h, 'refused', 'a sample', clock_timestamp())"
+            ),
+            {"id": matching_run, "h": "f" * 64},
+        )
+    return {"journaling_run_id": str(run_id), "matching_run_id": str(matching_run)}
 
 
 def _close_world(engine: Engine) -> dict[str, str]:
@@ -645,6 +669,8 @@ def _call(
         values["run_id"] = world["posting_run_id"]
     if path.startswith(JR):
         values["run_id"] = world["journaling_run_id"]
+    if path.startswith(MR):
+        values["run_id"] = world["matching_run_id"]
     if path.startswith(SR):
         values["run_id"] = world["supporting_run_id"]
     if path.startswith(PD):

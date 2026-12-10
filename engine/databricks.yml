@@ -248,6 +248,78 @@ resources:
               - --through
               - "{{job.parameters.through}}"
 
+    match_ref:
+      name: close-match-ref
+      description: >-
+        Sample stand-in for the Spark matching job (Stage 15a): one match set's run for one entity with the reference
+        matcher, continued from the match set's state and written to the Delta matching tables. Sample volumes only;
+        replaced by the Spark job when the rule compiler exists.
+      max_concurrent_runs: 1
+      timeout_seconds: 1800
+      queue:
+        enabled: true
+      parameters:
+        - name: run_id
+          default: ""
+        - name: attempt
+          default: "1"
+        - name: lease_resource
+          default: "match:default"
+        - name: fencing_token
+          default: "1"
+        - name: requested_at
+          default: "2000-01-01T00:00:00+00:00"
+        - name: request_id
+          default: "none"
+        - name: root_uri
+          default: ${var.lake_root}
+        - name: match_set_id
+          default: ""
+        - name: entity_id
+          default: ""
+        - name: snapshot_hash
+          default: ""
+        - name: lakebase_endpoint
+          default: ""
+        - name: lakebase_host
+          default: ""
+        - name: lakebase_database
+          default: ""
+      tasks:
+        - task_key: main
+          max_retries: 0   # retries belong to the control plane (new attempt, new fencing token)
+          python_wheel_task:
+            package_name: close_engine
+            entry_point: close-job
+            parameters:
+              - match_ref
+              - --run-id
+              - "{{job.parameters.run_id}}"
+              - --attempt
+              - "{{job.parameters.attempt}}"
+              - --lease-resource
+              - "{{job.parameters.lease_resource}}"
+              - --fencing-token
+              - "{{job.parameters.fencing_token}}"
+              - --requested-at
+              - "{{job.parameters.requested_at}}"
+              - --request-id
+              - "{{job.parameters.request_id}}"
+              - --root-uri
+              - "{{job.parameters.root_uri}}"
+              - --match-set-id
+              - "{{job.parameters.match_set_id}}"
+              - --entity-id
+              - "{{job.parameters.entity_id}}"
+              - --snapshot-hash
+              - "{{job.parameters.snapshot_hash}}"
+              - --lakebase-endpoint
+              - "{{job.parameters.lakebase_endpoint}}"
+              - --lakebase-host
+              - "{{job.parameters.lakebase_host}}"
+              - --lakebase-database
+              - "{{job.parameters.lakebase_database}}"
+
     pii_erase:
       name: close-pii-erase
       description: >-

@@ -18,6 +18,8 @@
   its author, submitter, approver and activator (the specifications themselves by their SHA-256).
 - **Access reviews** that covered the entity or global roles in that window, with every decision on their items,
   a person's and a group's.
+- **Matching runs** (Stage 15a) of the entity asked for in that window: which match set's version ran, its outcome,
+  and its totals.
 - **The writer check** (``ledger_writers.csv``): every commit to the engine's match and ledger tables from a day before
   the period's first day to the pack's generation, who made it and whether it was the engine's jobs, read from the
   tables' Delta history after the snapshot (``close.ledger_writers``); its summary is in the manifest.
@@ -91,6 +93,11 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
     (
         "erp_trial_balances.csv",
         "SELECT * FROM erp_trial_balances WHERE entity_id = :e AND period = :p ORDER BY version",
+    ),
+    (  # Stage 15a: the entity's matching runs asked for in the window, with their outcomes and totals
+        "matching_runs.csv",
+        "SELECT * FROM matching_runs WHERE entity_id = :e AND requested_at >= :since AND requested_at <= :until "
+        "ORDER BY requested_at, run_id",
     ),
     (
         "access.csv",
