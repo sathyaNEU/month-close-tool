@@ -45,6 +45,7 @@ from close_app.api_models import (
     AttachmentList,
     Batch,
     BatchList,
+    ErpPostingList,
     History,
     Journal,
     JournalCount,
@@ -604,6 +605,53 @@ def reverse_journal(
         return 201, _for(tx, p, new), store.target(new)
 
     return idempotency.run_once(_ctx(request).engine, request, p.user_id, payload, effect)
+
+
+@router.post(
+    "/journals/{journal_id:uuid}:copy",
+    status_code=201,
+    openapi_extra=access(Action.JOURNAL_PREPARE),
+    name="copy_journal",
+    responses=described(Journal, status=201),
+)
+def copy_journal(
+    request: Request,
+    p: Caller,
+    journal_id: UUID,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """A new draft with the journal's content, prepared by the caller (Stage 16c): a rejected journal's correction,
+    after its reversal, or any journal's next one."""
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = _journal(tx, p, journal_id, Action.JOURNAL_PREPARE)
+        new = workflow.copy(tx, active(tx), row, p=p, request_id=_rid())
+        return 201, _for(tx, p, new), store.target(new)
+
+    return idempotency.run_once(_ctx(request).engine, request, p.user_id, {"journal_id": str(journal_id)}, effect)
+
+
+@router.get(
+    "/journals/{journal_id:uuid}/erp-answers",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="journal_erp_answers",
+    responses=described(ErpPostingList),
+)
+def journal_erp_answers(request: Request, p: Caller, journal_id: UUID) -> dict[str, Any]:
+    """The ERP's answers for the journal (Stage 16c), oldest first: its checks, its post and any reversal."""
+    with _ctx(request).engine.connect() as conn:
+        row = _journal(conn, p, journal_id, Action.JOURNAL_READ)
+        rows = conn.execute(_ERP_ANSWERS, {"id": row["journal_id"]}).mappings().all()
+    return {"items": [{k: _plain_value(v) for k, v in r.items()} for r in reversed(rows)]}
+
+
+_ERP_ANSWERS: Final = text(  # the newest 200, shown oldest first
+    "SELECT * FROM erp_postings WHERE journal_id = :id ORDER BY at DESC, posting_id LIMIT 200"
+)
+
+
+def _plain_value(value: Any) -> Any:
+    return value.isoformat() if isinstance(value, datetime) else str(value) if isinstance(value, UUID) else value
 
 
 @router.get(

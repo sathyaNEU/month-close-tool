@@ -395,6 +395,7 @@ export const en = {
   "status.posting": "Posting",
   "status.posted": "Posted",
   "status.erp_confirmed": "Confirmed by the ERP",
+  "status.erp_rejected": "Rejected by the ERP",
   "status.cancelled": "Cancelled",
   "period.open": "Open",
   "period.soft_closed": "Soft-closed",

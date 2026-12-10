@@ -248,6 +248,8 @@ JOURNAL_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("POST", JID + ":recall", in_us01(PREPARERS), None),
     ("POST", JID + ":cancel", in_us01(PREPARERS | CONTROLLERS), None),
     ("POST", JID + ":reverse", in_us01(PREPARERS), None),
+    ("POST", JID + ":copy", in_us01(PREPARERS), None),  # Stage 16c: a new draft with its content
+    ("GET", JID + "/erp-answers", in_us01(READERS), None),  # and the ERP's answers for it
     ("GET", JID + "/history", in_us01(READERS), None),
     ("GET", JID + "/attachments", in_us01(READERS), None),
     ("POST", JID + "/attachments", in_us01(PREPARERS), "attachment"),

@@ -5567,6 +5567,60 @@ def _gate_16b3() -> Gate:
 GATES["16b3"] = _gate_16b3()
 
 
+def _adr_16c1(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0042-erp-adapter.md"
+    recorded = adr.exists() and "Status: proposed with Stage 16c-1" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0042 {'records' if recorded else 'does not record'} 16c-1's decisions"
+
+
+_16C1_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "With an ERP adapter, a posting run checks its journals first: one the ERP refuses stays approved with the "
+        "ERP's reason, the rest post, a batch waits whole, and an ERP that can't be asked posts nothing and says why; "
+        "posted journals are sent and confirmed or rejected, and sent again after an outage; a rejected journal's "
+        "reversal is never sent and its copy is a new draft; a confirmed one's reversal reverses its document; the "
+        "write-back takes a rejection beside a confirmation; without an adapter nothing is checked or sent",
+        lambda _: _tests("app", "test_erp::", at_least=5),
+    ),
+    (
+        "The stand-in ERP takes its rules from its environment, refuses an unknown account or a closed period, "
+        "answers a journal and revision once, rejects above its limit, reverses a document once, and won't run "
+        "outside local; the adapter's client maps its answers, keeps only http or https links, and answers failed "
+        "for an ERP it can't reach",
+        lambda _: _tests("app", "test_erp_standin::", at_least=8),
+    ),
+    (
+        "Every POST replays, a copy included; the authorization matrix covers the copy and a journal's ERP answers; "
+        "every route declares its access and bounds its lists; migration 0030 goes down and up again, and the app "
+        "can't change or delete the ERP's answers; the evidence pack holds every table, the answers included",
+        lambda _: _combine(
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("app", "test_route_inventory", at_least=5),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+            _tests("app", "test_the_pack_holds_the_period_of_its_entity_and_its_manifest_checks_every_file"),
+        ),
+    ),
+    ("ADR-0042 records 16c-1's decisions", _adr_16c1),
+]
+
+
+def _gate_16c1() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (16b-3): {name}", check)
+        for name, check in GATES["16b3"].criteria
+    ]
+    return Gate(
+        number="16c1",
+        title="Stage 16c-1: the ERP adapter",
+        steps=_12a_steps("16c1"),
+        criteria=[*_16C1_CRITERIA, *regression],
+    )
+
+
+GATES["16c1"] = _gate_16c1()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

@@ -198,6 +198,8 @@ Changes from the outline above:
     - on the stack, a run where the ERP refuses one journal and posts the rest, a rejection after posting, and its correction;
     - in the browser with axe, a rejected journal corrected, and an extract made and downloaded.
 
+> **16c-1 as built (2026-12-10):** [ADR-0042](../adr/0042-erp-adapter.md) records the adapter ([stage-16c1-summary.md](stage-16c1-summary.md)). The adapter covers named entities (`CLOSE_ERP_ENTITIES`): on the stack EU01 goes through the stand-in and US01 keeps the outside feed. The stand-in keeps its documents in memory. Correcting a rejection uses a new copy route (`POST /journals/{id}:copy`).
+
 ## 16d decisions
 
 1. **Comments on a journal,** from anyone who may read it: 1 to 4,000 characters, never changed or removed (the app's role can't), shown on the journal's page with who wrote them and when, and in the period's evidence pack.

@@ -497,7 +497,9 @@ def allowed_actions(tx: Connection, p: Principal, row: RowMapping) -> list[str]:
             earlier = {x for a in store.approvals(tx, row) for x in (a["approver"], a["on_behalf_of"]) if x}
             if row["created_by"] not in who.people() and not (who.people() & earlier):
                 out += ["approve", "reject"]
-    elif status in ("approved", "posted", "erp_confirmed") and holds(p.assignments, Action.JOURNAL_PREPARE, entity_id):
+    elif status in ("approved", "posted", "erp_confirmed", "erp_rejected") and holds(
+        p.assignments, Action.JOURNAL_PREPARE, entity_id
+    ):
         if tx.execute(_LIVE_REVERSAL, {"id": row["journal_id"]}).first() is None:
             out.append("reverse")
     return out
@@ -713,6 +715,24 @@ def _reversal_draft(tx: Connection, row: RowMapping, day: date, prefix: str) -> 
     return reversal_of(store.draft_of(tx, row), day, description)
 
 
+_SKIP_ERP: Final = text("UPDATE journals SET erp_skip = true WHERE journal_id = :id")
+
+
+def copy(tx: Connection, setup: Setup, row: RowMapping, *, p: Principal, request_id: str | None) -> RowMapping:
+    """A new draft with the journal's content as it stands, prepared by the caller (Stage 16c): how a journal the ERP
+    rejected is corrected after its reversal. It is checked as any draft is when it is saved and submitted."""
+    draft = store.draft_of(tx, row)
+    description = f"Copy of {row['entity_id']}-{row['number']}: {row['description']}"[:1000]
+    return create(
+        tx,
+        setup,
+        draft.model_copy(update={"description": description}),
+        created_by=p.user_id,
+        actor=p.user_id,
+        request_id=request_id,
+    )
+
+
 def reverse(
     tx: Connection,
     setup: Setup,
@@ -722,11 +742,11 @@ def reverse(
     accounting_date: date | None,
     request_id: str | None,
 ) -> RowMapping:
-    need_status(row, "approved", "posted", "erp_confirmed", verb="reverse")
+    need_status(row, "approved", "posted", "erp_confirmed", "erp_rejected", verb="reverse")
     if tx.execute(_LIVE_REVERSAL, {"id": row["journal_id"]}).first() is not None:
         raise conflict("The journal already has a reversal", "cancel that reversal first")
     day = accounting_date or open_period(tx, row["entity_id"], next_period(row["period"]))["starts_on"]
-    return create(
+    made = create(
         tx,
         setup,
         _reversal_draft(tx, row, day, "Reversal of"),
@@ -737,6 +757,10 @@ def reverse(
         reverses=row["journal_id"],
         auto_reverse=False,
     )
+    if row["status"] == "erp_rejected":  # Stage 16c: the ERP never took the original, so it never gets the reversal
+        tx.execute(_SKIP_ERP, {"id": made["journal_id"]})
+        made = store.reload(tx, made)
+    return made
 
 
 def bypass(

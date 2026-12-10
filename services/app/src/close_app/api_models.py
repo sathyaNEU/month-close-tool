@@ -56,7 +56,9 @@ class PersonList(_Described):
 # ---------------------------------------------------------------------------------------------- journals
 
 
-JournalStatus = Literal["draft", "pending_approval", "approved", "posting", "posted", "erp_confirmed", "cancelled"]
+JournalStatus = Literal[
+    "draft", "pending_approval", "approved", "posting", "posted", "erp_confirmed", "erp_rejected", "cancelled"
+]  # fmt: skip
 
 
 class JournalSummary(_Described):
@@ -118,7 +120,35 @@ class JournalSummary(_Described):
     rule_id: str | None  # Stage 16b: the journal rule that made it, and its version
     rule_version: int | None
     original_period: str | None  # a prior-period adjustment: the period it belongs to, booked in a later one
+    erp_document_url: str | None  # Stage 16c: the ERP's link to its document
+    erp_message: str | None  # the ERP's message when it rejected the journal
+    erp_rejected_at: str | None
+    erp_check_reason: str | None  # why the ERP's check last refused it: a posting run leaves it approved
+    erp_checked_at: str | None
+    erp_skip: bool  # never sent to the ERP: the reversal of a journal the ERP rejected
     etag: str
+
+
+class ErpPosting(_Described):
+    """One of the ERP's answers for a journal (Stage 16c): to a check before posting, a post after the GL took it, or a
+    reversal; accepted, refused, rejected, or failed when the ERP couldn't be asked."""
+
+    posting_id: str
+    journal_id: str
+    revision: int
+    call: Literal["check", "post", "reverse"]
+    adapter: str
+    outcome: Literal["accepted", "refused", "rejected", "failed"]
+    code: str | None
+    message: str | None
+    document_id: str | None
+    url: str | None
+    requested_by: str
+    at: str
+
+
+class ErpPostingList(_Described):
+    items: list[ErpPosting]  # oldest first: the journal's last 200
 
 
 class JournalLine(_Described):

@@ -1,5 +1,24 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, night: 16c-1 built; the shared run recorded)
+
+- **16c-1 built** ([stage-16c1-summary.md](stage-16c1-summary.md), [ADR-0042](../adr/0042-erp-adapter.md)): the ERP adapter, the first of 16c's three parts.
+  - A posting run checks its journals with the ERP first: one it refuses stays approved, with why, and the rest post.
+  - Posted journals are sent; the ERP confirms each with its document and link, or rejects it ("Rejected by the ERP").
+  - A rejected journal is reversed (never sent) and copied into a new draft.
+  - The write-back takes rejections too, and every answer is kept and in the evidence pack.
+  - On the stack, EU01 goes through a stand-in ERP and US01 keeps the outside feed.
+  - Migration 0030, T79 to T81, gate 16c1.
+- **The shared run of every gate from 9c to 15e-1** at 1f5ab0c finished, and its 24 reports are committed (5e8fe4e). It failed only for reasons already fixed or waiting for you:
+  - step 35's timing;
+  - three matching browser tests;
+  - step 44, close-dev's sample.
+
+  close-dev's app and the SQL warehouse are stopped. The reports had quoted the deploying user's workspace folder: they are redacted, and the installer no longer prints it.
+- **Running now:** gates 15e-2 to 16b-3 on a fresh stack at 5e8fe4e (`make gates GATES="15e2 15e3 16a 16b1 16b2 16b3"`).
+- **Next:** 16c-2, file extracts; then 16c-3, the screens and the stack and browser tests.
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, late night: 16b-3 built, so 16b is complete)
 
 - **16b-3 built** ([stage-16b3-summary.md](stage-16b3-summary.md), [ADR-0041](../adr/0041-journal-rules.md)): journal rules on screen, the last of 16b's three parts.

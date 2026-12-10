@@ -18,6 +18,8 @@ from sqlalchemy import Engine, text
 from close_app import housekeeping, idempotency, leavers, pii
 from close_app.close import checklists as close_checklists
 from close_app.close import supporting as close_supporting
+from close_app.erp import ErpAdapter, adapter_for
+from close_app.erp import flow as erp_flow
 from close_app.groups import DatabricksGroups, GroupSource, Memberships
 from close_app.journals import posting as journal_posting
 from close_app.journals import rules as journal_rules
@@ -54,7 +56,7 @@ from close_platform.query.writers import DataFrameHistory, HistoryReader
 from close_platform.runs import Attempt, Run
 from close_platform.scheduler import PeriodicTask, Scheduler
 
-SCHEMA_HEAD = "0029"  # must equal the Alembic head; asserted by tests/test_migrations.py
+SCHEMA_HEAD = "0030"  # must equal the Alembic head; asserted by tests/test_migrations.py
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 CREDENTIAL_REFRESH_S: Final = 60  # each instance checks its Lakebase token this often; it renews 10 min before expiry
 
@@ -188,11 +190,21 @@ class AppContext:
     tables: TableLookup | None = None  # Stage 15e-2: a registered table's columns, read when it is registered
     memberships: Memberships | None = None  # Stage 13a: people's groups, read with their own tokens
     directory: Directory | None = None  # Stage 13c: the workspace's users, read with the app's own identity
+    erp: ErpAdapter | None = None  # Stage 16c: the install's ERP adapter; None when an outside feed writes back
     readiness: list[tuple[str, ReadinessCheck]] = field(default_factory=list)
     credentials: PgCredentialProvider | None = None  # renewed on every instance, whatever the scheduler does
     _stop: threading.Event = field(default_factory=threading.Event)
     _thread: threading.Thread | None = None
     _refresher: threading.Thread | None = None
+
+    def _erp_tasks(self) -> list[PeriodicTask]:
+        """Stage 16c: with an adapter, journals the GL took are sent to the ERP."""
+        erp = self.erp
+        if erp is None:
+            return []
+        every = timedelta(seconds=self.settings.poll_interval_s)
+        entities = self.settings.erp_entity_ids
+        return [PeriodicTask("erp-send", every, lambda: erp_flow.send_posted(erp, self.engine, entities))]
 
     def start_background(self) -> None:
         if isinstance(self.credentials, LakebaseOAuthProvider):
@@ -244,6 +256,7 @@ class AppContext:
                     timedelta(seconds=self.settings.poll_interval_s),
                     lambda: matching_runs.reconcile(self.engine, self.coordinator),
                 ),
+                *self._erp_tasks(),
                 PeriodicTask(  # Stage 16b: journal rules' queued runs (a person's, or a settled matching run's)
                     "journal-rules",
                     timedelta(seconds=self.settings.poll_interval_s),
@@ -402,6 +415,7 @@ def build_context(
     tables: TableLookup | None = None,
     groups: GroupSource | None = None,
     directory: Directory | None = None,
+    erp: ErpAdapter | None = None,
 ) -> AppContext:
     credentials = None
     if engine is None:
@@ -463,6 +477,7 @@ def build_context(
             engine, groups or _workspace_groups(settings), ttl_s=settings.groups_ttl_s, stale_s=settings.groups_stale_s
         ),
         directory=directory or _workspace_directory(settings),
+        erp=erp or adapter_for(settings),
         credentials=credentials,
     )
 

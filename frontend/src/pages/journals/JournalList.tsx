@@ -14,7 +14,9 @@ import { t } from "../../i18n/i18n";
 import { Empty, PageHeader } from "../../ui/page";
 import { JournalTable } from "./JournalTable";
 
-const STATUSES: JournalStatus[] = ["draft", "pending_approval", "approved", "posting", "posted", "erp_confirmed", "cancelled"];
+const STATUSES: JournalStatus[] = [
+  "draft", "pending_approval", "approved", "posting", "posted", "erp_confirmed", "erp_rejected", "cancelled",
+];
 const PAGE = 50;
 
 export function JournalList() {

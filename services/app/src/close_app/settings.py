@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import socket
-from typing import Final
+from typing import Final, Literal
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -79,6 +79,16 @@ class Settings(BaseSettings):
     leavers_dormant_days: int = 45
     leavers_interval_s: float = 86_400.0
     leavers_directory_enabled: bool = True
+    # Stage 16c (ADR-0042): the install's ERP adapter, and the entities whose journals go through it, comma-separated
+    # (none listed: every entity's). Without an adapter, an outside feed writes documents back (POST /posting/status).
+    erp_adapter: Literal["none", "standin"] = "none"
+    erp_url: str | None = None
+    erp_entities: str = ""
+    erp_timeout_s: float = 10.0
+
+    @property
+    def erp_entity_ids(self) -> frozenset[str]:
+        return frozenset(e.strip() for e in self.erp_entities.split(",") if e.strip())
 
     @model_validator(mode="after")
     def _local_only_on_a_workstation(self) -> Settings:
@@ -99,4 +109,10 @@ class Settings(BaseSettings):
             raise ValueError("CLOSE_LEAVERS_DORMANT_DAYS is 1 to 3650, and CLOSE_LEAVERS_INTERVAL_S at least 10")
         if not 0 < self.groups_timeout_s <= GROUPS_TIMEOUT_MAX_S:
             raise ValueError(f"CLOSE_GROUPS_TIMEOUT_S must be positive and at most {GROUPS_TIMEOUT_MAX_S:.0f}")
+        if self.erp_adapter != "none" and not self.erp_url:
+            raise ValueError("CLOSE_ERP_URL is required with an ERP adapter")
+        if self.erp_adapter == "standin" and self.env != Env.LOCAL:
+            raise ValueError("the stand-in ERP is the local stack's only: choose the install's own adapter")
+        if not 0 < self.erp_timeout_s <= 120:
+            raise ValueError("CLOSE_ERP_TIMEOUT_S must be positive and at most 120")
         return self

@@ -27,9 +27,15 @@ x-app: &app
     CLOSE_JOB_ID_PII_ERASE: "1007"  # Stage 11d: erases people from the vault
     DATABRICKS_APP_PORT: "8000"
     CLOSE_SPARK_REMOTE: sc://spark-connect:15002  # the read path (Stage 1b)
+    # Stage 16c (ADR-0042): EU01's journals go through the stand-in ERP; US01's keep the outside feed (the erp user).
+    CLOSE_ERP_ADAPTER: standin
+    CLOSE_ERP_URL: http://erp-standin:8090
+    CLOSE_ERP_ENTITIES: EU01
   depends_on:
     migrate:
       condition: service_completed_successfully
+    erp-standin:
+      condition: service_healthy
     jobs:
       condition: service_healthy
     spark-connect:
@@ -214,6 +220,28 @@ services:
     environment:
       <<: *app-env
       CLOSE_INSTANCE_ID: app2
+
+  erp-standin:
+    # Stage 16c (ADR-0042): the stand-in ERP the app's adapter checks and posts EU01's journals with. It keeps what it is
+    # sent in memory. Its chart lacks 5021, and it rejects an EU01 journal above 30,000.00 after its check passed.
+    image: close-app:local
+    build:
+      context: .
+      dockerfile: deploy/docker/close-app/Dockerfile
+    command: ["python", "-m", "close_app.erp.standin"]
+    environment:
+      CLOSE_ENV: local
+      ERP_STANDIN_UNKNOWN_ACCOUNTS: "5021"
+      ERP_STANDIN_REJECT_ABOVE_MINOR: "EU01:3000000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8090/health', timeout=4)"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    mem_limit: 128m
+    security_opt: ["no-new-privileges:true"]  # Stage 11b: nothing gains privileges
+    cap_drop: [ALL]  # and it needs no capability
+    networks: [backend]
 
   devproxy:
     # Databricks Apps proxy stand-in, the only published service. Log in: /__dev/login/<alice|bob|...|frank>.

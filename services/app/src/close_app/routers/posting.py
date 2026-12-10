@@ -16,17 +16,18 @@ and audited.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, text
 
-from close_app import idempotency, paging
+from close_app import erp, idempotency, paging
 from close_app.api_models import LedgerLines, PostingRun, PostingRunList, PostingTieOut, described
 from close_app.authz import Action, access, holds
 from close_app.context import AppContext
+from close_app.erp import flow as erp_flow
 from close_app.errors import Problem
 from close_app.guard import Caller, deny, not_found, require
 from close_app.identity import Principal
@@ -58,9 +59,24 @@ class RunBody(BaseModel):
 
 
 class Confirmation(BaseModel):
+    """The ERP's answer for one posted journal, as BlackLine's write-back has it (Stage 16c): confirmed with its
+    document (``documentId``) and a link to it (``erpDocUrl``), or rejected with the ERP's message (``statusMessage``).
+    The link is shown as one, so it may only be http or https."""
+
     model_config = ConfigDict(extra="forbid")
     journal_id: UUID
-    document_id: str = Field(min_length=1, max_length=50)
+    status: Literal["confirmed", "rejected"] = "confirmed"
+    document_id: str | None = Field(default=None, min_length=1, max_length=50)
+    message: str | None = Field(default=None, min_length=1, max_length=2000)
+    url: str | None = Field(default=None, max_length=2000, pattern=r"^https?://\S+$")
+
+    @model_validator(mode="after")
+    def _answer(self) -> Confirmation:
+        if self.status == "confirmed" and self.document_id is None:
+            raise ValueError("a confirmation names the ERP's document")
+        if self.status == "rejected" and (self.message is None or self.document_id is not None):
+            raise ValueError("a rejection gives the ERP's message, and no document")
+        return self
 
 
 class StatusBody(BaseModel):
@@ -106,10 +122,17 @@ def start_posting(
 ) -> Any:
     require(p, Action.JOURNAL_POST, [body.entity_id], target=f"posting:{body.entity_id}")
     ctx = _ctx(request)
+    checked = None  # Stage 16c: the ERP checks what the run would take, before the run's transaction
+    if ctx.erp is not None and erp.covers(ctx.settings, ctx.erp, body.entity_id):
+        checked = erp_flow.check_candidates(
+            ctx.erp, ctx.engine, posting.candidates(ctx.engine, body.entity_id, p.user_id)
+        )
 
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         try:
-            run = posting.start(tx, ctx.coordinator, body.entity_id, p=p, request_id=request_id_var.get())
+            run = posting.start(
+                tx, ctx.coordinator, body.entity_id, p=p, request_id=request_id_var.get(), checked=checked
+            )
         except KeyError:
             raise Problem(503, "Posting isn't configured", "the post_journals job id is not set") from None
         return 202, posting.run_json(run), f"posting_run:{run['run_id']}"
@@ -163,7 +186,7 @@ def confirm_postings(
     allowed = {e for e in p.entities if holds(p.assignments, Action.JOURNAL_CONFIRM, e)}
     if not allowed:
         raise deny(p, Action.JOURNAL_CONFIRM, "posting:status")
-    entries = [{"journal_id": str(e.journal_id), "document_id": e.document_id} for e in body.entries]
+    entries = [e.model_dump(mode="json") for e in body.entries]
 
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         confirmed = posting.confirm(tx, entries, p=p, entity_ids=allowed, request_id=request_id_var.get())
@@ -191,7 +214,8 @@ def posting_tie_out(request: Request, p: Caller, entity_id: EntityFilter = None)
                 text(
                     "SELECT entity_id, period, sum(ledger_line_count) AS lines, sum(functional_debit_minor) AS debits, "
                     "sum(functional_credit_minor) AS credits FROM journals "
-                    "WHERE entity_id = ANY (:e) AND status IN ('posted', 'erp_confirmed') GROUP BY entity_id, period"
+                    "WHERE entity_id = ANY (:e) AND status IN ('posted', 'erp_confirmed', 'erp_rejected') "
+                    "GROUP BY entity_id, period"
                 ),
                 {"e": entities},
             )

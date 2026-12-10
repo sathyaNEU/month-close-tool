@@ -260,6 +260,7 @@ def _journals(r: Replayer, engine: Engine) -> None:
         j = r.post(f"{one}:{verb}", f"{url}:{verb}", user, extra, j["etag"])
     back = r.post(one + ":reverse", url + ":reverse", AUTHOR, {"accounting_date": "2026-09-30"})
     r.post(one + ":cancel", f"{j_}/{back['journal_id']}:cancel", AUTHOR, None, back["etag"])
+    r.post(one + ":copy", url + ":copy", AUTHOR)  # Stage 16c: a new draft with its content
     csv = (
         "journal_key,template_id,accounting_date,description,account,side,amount\n"
         "J1,sample_standard_journal,2026-09-10,Imported carrier accrual,5020,DR,12.34\n"

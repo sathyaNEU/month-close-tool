@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Final
 from uuid import UUID
@@ -25,6 +26,7 @@ from uuid import UUID
 from sqlalchemy import Connection, Engine, RowMapping, text
 
 from close_app import audit
+from close_app.erp import flow as erp_flow
 from close_app.errors import Problem
 from close_app.identity import Principal
 from close_app.journals import store, workflow
@@ -35,6 +37,9 @@ MAX_JOURNALS: Final = 500
 JOB: Final = "post_journals"
 _APPROVED: Final = text(
     "SELECT * FROM journals WHERE entity_id = :e AND status = 'approved' ORDER BY journal_id FOR UPDATE"
+)
+_APPROVED_READ: Final = text(  # Stage 16c: what a run would take now, read for the ERP's check outside the run's lock
+    "SELECT * FROM journals WHERE entity_id = :e AND status = 'approved' ORDER BY journal_id"
 )
 _RUN: Final = text("SELECT * FROM posting_runs WHERE run_id = :id")
 _RUN_LOCKED: Final = text("SELECT * FROM posting_runs WHERE run_id = :id FOR UPDATE")
@@ -66,8 +71,13 @@ _FINISHED: Final = text(
     "ORDER BY p.requested_at"
 )
 _CONFIRM: Final = text(
-    "UPDATE journals SET status = 'erp_confirmed', erp_document_id = :doc, erp_confirmed_at = clock_timestamp(), "
-    "erp_confirmed_by = :by, row_version = row_version + 1 WHERE journal_id = :id"
+    "UPDATE journals SET status = 'erp_confirmed', erp_document_id = :doc, erp_document_url = :url, "
+    "erp_confirmed_at = clock_timestamp(), erp_confirmed_by = :by, row_version = row_version + 1 "
+    "WHERE journal_id = :id"
+)
+_REJECT: Final = text(  # Stage 16c: the ERP rejected what the GL took; a reversal and a new journal correct it
+    "UPDATE journals SET status = 'erp_rejected', erp_message = :message, erp_document_url = :url, "
+    "erp_rejected_at = clock_timestamp(), row_version = row_version + 1 WHERE journal_id = :id"
 )
 
 
@@ -101,11 +111,49 @@ def _pick(rows: list[RowMapping], requester: str) -> tuple[list[RowMapping], lis
     return picked, skipped
 
 
+def candidates(engine: Engine, entity_id: str, requester: str) -> list[RowMapping]:
+    """The journals a run by ``requester`` would take now, read without locks: what the ERP is asked to check."""
+    with engine.connect() as conn:
+        return _pick(list(conn.execute(_APPROVED_READ, {"e": entity_id}).mappings()), requester)[0]
+
+
+def _checked_out(
+    tx: Connection, picked: list[RowMapping], checked: erp_flow.Checked, by: str
+) -> tuple[list[RowMapping], list[dict[str, Any]]]:
+    """Stage 16c: the picked journals the ERP accepted as they are, and the others skipped with why. A batch posts
+    whole or not at all."""
+    erp_flow.settle_check(tx, checked, by)
+    groups: dict[str, list[RowMapping]] = {}
+    for row in picked:
+        key = f"batch:{row['batch_id']}" if row["batch_id"] is not None else f"journal:{row['journal_id']}"
+        groups.setdefault(key, []).append(row)
+    kept: list[RowMapping] = []
+    skipped: list[dict[str, Any]] = []
+    for group in groups.values():
+        why = {str(r["journal_id"]): erp_flow.why_not(checked, r) for r in group}
+        if not any(why.values()):
+            kept += group
+            continue
+        for r in group:
+            reason = why[str(r["journal_id"])] or "another journal in its batch can't post yet"
+            skipped.append({"number": r["number"], "journal_id": str(r["journal_id"]), "reason": reason[:500]})
+    return sorted(kept, key=lambda r: str(r["journal_id"])), skipped
+
+
 def start(
-    tx: Connection, coordinator: RunCoordinator, entity_id: str, *, p: Principal, request_id: str | None
+    tx: Connection,
+    coordinator: RunCoordinator,
+    entity_id: str,
+    *,
+    p: Principal,
+    request_id: str | None,
+    checked: erp_flow.Checked | None = None,
 ) -> RowMapping:
     candidates = list(tx.execute(_APPROVED, {"e": entity_id}).mappings())
     picked, skipped = _pick(candidates, p.user_id)
+    if checked is not None:  # Stage 16c: only what the ERP accepted as it is
+        picked, refused = _checked_out(tx, picked, checked, p.user_id)
+        skipped += refused
     if not picked:
         detail = f"{len(skipped)} approved journals are yours or don't fit" if skipped else "no journal is approved"
         raise Problem(409, "Nothing to post", detail, kind="conflict", skipped=skipped)
@@ -206,12 +254,32 @@ def reconcile(engine: Engine) -> int:
     return posted
 
 
+def _refusal(row: RowMapping, entry: Mapping[str, Any]) -> tuple[str, str] | None:
+    """Why the ERP's answer can't be recorded on this journal (None: it can; ("", "") : it is already recorded)."""
+    if entry.get("status", "confirmed") == "confirmed":
+        if row["status"] == "erp_confirmed":
+            same = row["erp_document_id"] == entry["document_id"]
+            return ("", "") if same else ("different_document", f"already confirmed as {row['erp_document_id']}")
+        if row["status"] == "erp_rejected":
+            return "already_rejected", "the ERP rejected it: a reversal and a new journal correct it"
+    else:
+        if row["status"] == "erp_rejected":
+            return ("", "") if row["erp_message"] == entry["message"] else ("already_rejected", "already rejected")
+        if row["status"] == "erp_confirmed":
+            return "already_confirmed", f"already confirmed as {row['erp_document_id']}"
+    if row["status"] != "posted":
+        return "not_posted", f"the journal is {row['status']}"
+    return None
+
+
 def confirm(
-    tx: Connection, entries: list[dict[str, str]], *, p: Principal, entity_ids: set[str], request_id: str | None
+    tx: Connection, entries: list[dict[str, Any]], *, p: Principal, entity_ids: set[str], request_id: str | None
 ) -> list[dict[str, Any]]:
-    """Record ERP document numbers, all or nothing. ``entity_ids`` are those the caller may confirm in; a journal
-    outside them is a 404, as for any object in none of the caller's entities."""
-    rows: list[tuple[RowMapping, str]] = []
+    """Record the ERP's answers, all or nothing: a document (``erp_confirmed``) or, since Stage 16c, a rejection
+    (``erp_rejected``, with the ERP's message). The same answer again is a no-op; a different one is refused.
+    ``entity_ids`` are those the caller may confirm in; a journal outside them is a 404, as for any object in none of
+    the caller's entities."""
+    rows: list[tuple[RowMapping, Mapping[str, Any]]] = []
     problems: list[dict[str, str]] = []
     unknown: list[dict[str, str]] = []
     for i, entry in enumerate(entries):
@@ -221,18 +289,11 @@ def confirm(
                 {"code": "unknown_journal", "path": f"/{i}/journal_id", "message": "not found or not visible"}
             )
             continue
-        doc = entry["document_id"]
-        if row["status"] == "erp_confirmed":
-            if row["erp_document_id"] != doc:
-                message = f"already confirmed as {row['erp_document_id']}"
-                problems.append({"code": "different_document", "path": f"/{i}/document_id", "message": message})
-            continue
-        if row["status"] != "posted":
-            problems.append(
-                {"code": "not_posted", "path": f"/{i}/journal_id", "message": f"the journal is {row['status']}"}
-            )
-            continue
-        rows.append((row, doc))
+        refused = _refusal(row, entry)
+        if refused is None:
+            rows.append((row, entry))
+        elif refused[0]:
+            problems.append({"code": refused[0], "path": f"/{i}", "message": refused[1]})
     if unknown:
         raise Problem(
             404, "Not found", "a journal does not exist or is not visible to you", kind="not-found", issues=unknown
@@ -240,12 +301,24 @@ def confirm(
     if problems:
         raise Problem(409, "The write-back was refused", kind="conflict", issues=problems)
     out = []
-    for row, doc in rows:
-        tx.execute(_CONFIRM, {"id": row["journal_id"], "doc": doc, "by": p.user_id})
+    for row, answer in rows:
+        if answer.get("status", "confirmed") == "confirmed":
+            doc = answer["document_id"]
+            tx.execute(_CONFIRM, {"id": row["journal_id"], "doc": doc, "url": answer.get("url"), "by": p.user_id})
+            new = store.reload(tx, row)
+            store.history(
+                tx, action="erp_confirm", actor=p.user_id, journal=new, from_status="posted", to_status="erp_confirmed"
+            )
+            store.audit_event(tx, p.user_id, "erp_confirm", new, request_id, document_id=doc)
+            out.append({"journal_id": str(row["journal_id"]), "number": row["number"], "document_id": doc})
+            continue
+        message = str(answer["message"])
+        tx.execute(_REJECT, {"id": row["journal_id"], "message": message, "url": answer.get("url")})
         new = store.reload(tx, row)
         store.history(
-            tx, action="erp_confirm", actor=p.user_id, journal=new, from_status="posted", to_status="erp_confirmed"
-        )
-        store.audit_event(tx, p.user_id, "erp_confirm", new, request_id, document_id=doc)
-        out.append({"journal_id": str(row["journal_id"]), "number": row["number"], "document_id": doc})
+            tx, action="erp_reject", actor=p.user_id, journal=new, from_status="posted", to_status="erp_rejected",
+            reason=message[:500],
+        )  # fmt: skip
+        store.audit_event(tx, p.user_id, "erp_reject", new, request_id, message=message)
+        out.append({"journal_id": str(row["journal_id"]), "number": row["number"], "document_id": None})
     return out

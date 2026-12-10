@@ -2732,6 +2732,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/journals/{journal_id}:copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy Journal
+         * @description A new draft with the journal's content, prepared by the caller (Stage 16c): a rejected journal's correction,
+         *     after its reversal, or any journal's next one.
+         */
+        post: operations["copy_journal_api_v1_journals__journal_id__copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/journals/{journal_id}:recall": {
         parameters: {
             query?: never;
@@ -2846,6 +2867,26 @@ export interface paths {
         put?: never;
         /** Remove Attachment */
         post: operations["remove_attachment_api_v1_journals__journal_id__attachments__attachment_id__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/journals/{journal_id}/erp-answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Journal Erp Answers
+         * @description The ERP's answers for the journal (Stage 16c), oldest first: its checks, its post and any reversal.
+         */
+        get: operations["journal_erp_answers_api_v1_journals__journal_id__erp_answers_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6202,15 +6243,30 @@ export interface components {
             /** Version */
             version: number;
         };
-        /** Confirmation */
+        /**
+         * Confirmation
+         * @description The ERP's answer for one posted journal, as BlackLine's write-back has it (Stage 16c): confirmed with its
+         *     document (``documentId``) and a link to it (``erpDocUrl``), or rejected with the ERP's message (``statusMessage``).
+         *     The link is shown as one, so it may only be http or https.
+         */
         Confirmation: {
             /** Document Id */
-            document_id: string;
+            document_id?: string | null;
             /**
              * Journal Id
              * Format: uuid
              */
             journal_id: string;
+            /** Message */
+            message?: string | null;
+            /**
+             * Status
+             * @default confirmed
+             * @enum {string}
+             */
+            status: "confirmed" | "rejected";
+            /** Url */
+            url?: string | null;
         };
         /** DecideBody */
         DecideBody: {
@@ -6395,6 +6451,48 @@ export interface components {
             uploaded_at: string;
             /** Version */
             version: number;
+        };
+        /**
+         * ErpPosting
+         * @description One of the ERP's answers for a journal (Stage 16c): to a check before posting, a post after the GL took it, or a
+         *     reversal; accepted, refused, rejected, or failed when the ERP couldn't be asked.
+         */
+        ErpPosting: {
+            /** Adapter */
+            adapter: string;
+            /** At */
+            at: string;
+            /**
+             * Call
+             * @enum {string}
+             */
+            call: "check" | "post" | "reverse";
+            /** Code */
+            code: string | null;
+            /** Document Id */
+            document_id: string | null;
+            /** Journal Id */
+            journal_id: string;
+            /** Message */
+            message: string | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "accepted" | "refused" | "rejected" | "failed";
+            /** Posting Id */
+            posting_id: string;
+            /** Requested By */
+            requested_by: string;
+            /** Revision */
+            revision: number;
+            /** Url */
+            url: string | null;
+        };
+        /** ErpPostingList */
+        ErpPostingList: {
+            /** Items */
+            items: components["schemas"]["ErpPosting"][];
         };
         /**
          * ErpTieOut
@@ -6843,12 +6941,24 @@ export interface components {
             description: string;
             /** Entity Id */
             entity_id: string;
+            /** Erp Check Reason */
+            erp_check_reason: string | null;
+            /** Erp Checked At */
+            erp_checked_at: string | null;
             /** Erp Confirmed At */
             erp_confirmed_at: string | null;
             /** Erp Confirmed By */
             erp_confirmed_by: string | null;
             /** Erp Document Id */
             erp_document_id: string | null;
+            /** Erp Document Url */
+            erp_document_url: string | null;
+            /** Erp Message */
+            erp_message: string | null;
+            /** Erp Rejected At */
+            erp_rejected_at: string | null;
+            /** Erp Skip */
+            erp_skip: boolean;
             /** Etag */
             etag: string;
             /** Functional Credit Minor */
@@ -6920,7 +7030,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "pending_approval" | "approved" | "posting" | "posted" | "erp_confirmed" | "cancelled";
+            status: "draft" | "pending_approval" | "approved" | "posting" | "posted" | "erp_confirmed" | "erp_rejected" | "cancelled";
             /** Submission */
             submission: number;
             /** Submitted At */
@@ -7301,12 +7411,24 @@ export interface components {
             description: string;
             /** Entity Id */
             entity_id: string;
+            /** Erp Check Reason */
+            erp_check_reason: string | null;
+            /** Erp Checked At */
+            erp_checked_at: string | null;
             /** Erp Confirmed At */
             erp_confirmed_at: string | null;
             /** Erp Confirmed By */
             erp_confirmed_by: string | null;
             /** Erp Document Id */
             erp_document_id: string | null;
+            /** Erp Document Url */
+            erp_document_url: string | null;
+            /** Erp Message */
+            erp_message: string | null;
+            /** Erp Rejected At */
+            erp_rejected_at: string | null;
+            /** Erp Skip */
+            erp_skip: boolean;
             /** Etag */
             etag: string;
             /** Functional Credit Minor */
@@ -7376,7 +7498,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "pending_approval" | "approved" | "posting" | "posted" | "erp_confirmed" | "cancelled";
+            status: "draft" | "pending_approval" | "approved" | "posting" | "posted" | "erp_confirmed" | "erp_rejected" | "cancelled";
             /** Submission */
             submission: number;
             /** Submitted At */
@@ -9189,7 +9311,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "pending_approval" | "approved" | "posting" | "posted" | "erp_confirmed" | "cancelled";
+            status: "draft" | "pending_approval" | "approved" | "posting" | "posted" | "erp_confirmed" | "erp_rejected" | "cancelled";
         };
         /** RecurringSchedule */
         RecurringSchedule: {
@@ -16783,6 +16905,39 @@ export interface operations {
             };
         };
     };
+    copy_journal_api_v1_journals__journal_id__copy_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                journal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Journal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     recall_journal_api_v1_journals__journal_id__recall_post: {
         parameters: {
             query?: never;
@@ -17055,6 +17210,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    journal_erp_answers_api_v1_journals__journal_id__erp_answers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                journal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErpPostingList"];
                 };
             };
             /** @description Validation Error */

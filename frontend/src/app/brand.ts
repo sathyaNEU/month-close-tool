@@ -68,6 +68,7 @@ export const STATUS_COLOURS: Readonly<Record<string, string>> = {
   soft_closed: "cyan",
   // needs attention
   rejected: "red",
+  erp_rejected: "red", // Stage 16c: the GL took it, the ERP didn't; a reversal and a new journal correct it
   failed: "red",
   late: "red",
   exception: "orange",

@@ -23,9 +23,10 @@ FIELDS: Final = (
     "posted_version", "erp_document_id", "erp_confirmed_at", "erp_confirmed_by", "functional_currency",
     "functional_debit_minor", "functional_credit_minor", "ledger_line_count", "conversion_hash", "row_version",
     "rule_id", "rule_version", "original_period",  # Stage 16b: a rule's journal, and a prior-period adjustment's period
+    "erp_document_url", "erp_message", "erp_rejected_at", "erp_check_reason", "erp_checked_at", "erp_skip",  # 16c
 )  # fmt: skip
 SYSTEM: Final = "system:journal-workflow"  # the actor of automatic steps (reversals, recurring journals)
-APPROVED_OR_LATER: Final = ("approved", "posting", "posted", "erp_confirmed")  # approved, and since (Stage 7b)
+APPROVED_OR_LATER: Final = ("approved", "posting", "posted", "erp_confirmed", "erp_rejected")  # since (Stage 7b)
 # Stage 8b: what a period's status lets in. A soft-closed period still takes people's entries (the close review's
 # adjustments), but no automated ones (recurring journals, automatic reversals, the journaling engine).
 TAKES_MANUAL: Final = frozenset({"open", "soft_closed"})

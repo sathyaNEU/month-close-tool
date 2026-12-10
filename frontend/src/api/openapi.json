@@ -3517,22 +3517,64 @@
       },
       "Confirmation": {
         "additionalProperties": false,
+        "description": "The ERP's answer for one posted journal, as BlackLine's write-back has it (Stage 16c): confirmed with its\ndocument (``documentId``) and a link to it (``erpDocUrl``), or rejected with the ERP's message (``statusMessage``).\nThe link is shown as one, so it may only be http or https.",
         "properties": {
           "document_id": {
-            "maxLength": 50,
-            "minLength": 1,
-            "title": "Document Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
           },
           "journal_id": {
             "format": "uuid",
             "title": "Journal Id",
             "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "status": {
+            "default": "confirmed",
+            "enum": [
+              "confirmed",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "pattern": "^https?://\\S+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
           }
         },
         "required": [
-          "journal_id",
-          "document_id"
+          "journal_id"
         ],
         "title": "Confirmation",
         "type": "object"
@@ -4015,6 +4057,132 @@
           "uploaded_at"
         ],
         "title": "ErpExtractRef",
+        "type": "object"
+      },
+      "ErpPosting": {
+        "additionalProperties": false,
+        "description": "One of the ERP's answers for a journal (Stage 16c): to a check before posting, a post after the GL took it, or a\nreversal; accepted, refused, rejected, or failed when the ERP couldn't be asked.",
+        "properties": {
+          "adapter": {
+            "title": "Adapter",
+            "type": "string"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "call": {
+            "enum": [
+              "check",
+              "post",
+              "reverse"
+            ],
+            "title": "Call",
+            "type": "string"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "journal_id": {
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "outcome": {
+            "enum": [
+              "accepted",
+              "refused",
+              "rejected",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "posting_id": {
+            "title": "Posting Id",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "posting_id",
+          "journal_id",
+          "revision",
+          "call",
+          "adapter",
+          "outcome",
+          "code",
+          "message",
+          "document_id",
+          "url",
+          "requested_by",
+          "at"
+        ],
+        "title": "ErpPosting",
+        "type": "object"
+      },
+      "ErpPostingList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ErpPosting"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ErpPostingList",
         "type": "object"
       },
       "ErpTieOut": {
@@ -5457,6 +5625,28 @@
             "title": "Entity Id",
             "type": "string"
           },
+          "erp_check_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erp Check Reason"
+          },
+          "erp_checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erp Checked At"
+          },
           "erp_confirmed_at": {
             "anyOf": [
               {
@@ -5489,6 +5679,43 @@
               }
             ],
             "title": "Erp Document Id"
+          },
+          "erp_document_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erp Document Url"
+          },
+          "erp_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erp Message"
+          },
+          "erp_rejected_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erp Rejected At"
+          },
+          "erp_skip": {
+            "title": "Erp Skip",
+            "type": "boolean"
           },
           "etag": {
             "title": "Etag",
@@ -5784,6 +6011,7 @@
               "posting",
               "posted",
               "erp_confirmed",
+              "erp_rejected",
               "cancelled"
             ],
             "title": "Status",
@@ -5889,6 +6117,12 @@
           "rule_id",
           "rule_version",
           "original_period",
+          "erp_document_url",
+          "erp_message",
+          "erp_rejected_at",
+          "erp_check_reason",
+          "erp_checked_at",
+          "erp_skip",
           "etag",
           "lines",
           "approvals",
@@ -6711,6 +6945,28 @@
             "title": "Entity Id",
             "type": "string"
           },
+          "erp_check_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erp Check Reason"
+          },
+          "erp_checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erp Checked At"
+          },
           "erp_confirmed_at": {
             "anyOf": [
               {
@@ -6743,6 +6999,43 @@
               }
             ],
             "title": "Erp Document Id"
+          },
+          "erp_document_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erp Document Url"
+          },
+          "erp_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erp Message"
+          },
+          "erp_rejected_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erp Rejected At"
+          },
+          "erp_skip": {
+            "title": "Erp Skip",
+            "type": "boolean"
           },
           "etag": {
             "title": "Etag",
@@ -7031,6 +7324,7 @@
               "posting",
               "posted",
               "erp_confirmed",
+              "erp_rejected",
               "cancelled"
             ],
             "title": "Status",
@@ -7136,6 +7430,12 @@
           "rule_id",
           "rule_version",
           "original_period",
+          "erp_document_url",
+          "erp_message",
+          "erp_rejected_at",
+          "erp_check_reason",
+          "erp_checked_at",
+          "erp_skip",
           "etag"
         ],
         "title": "JournalSummary",
@@ -13277,6 +13577,7 @@
               "posting",
               "posted",
               "erp_confirmed",
+              "erp_rejected",
               "cancelled"
             ],
             "title": "Status",
@@ -29487,6 +29788,50 @@
         "x-close-access": "journal.prepare"
       }
     },
+    "/api/v1/journals/{journal_id}/erp-answers": {
+      "get": {
+        "description": "The ERP's answers for the journal (Stage 16c), oldest first: its checks, its post and any reversal.",
+        "operationId": "journal_erp_answers_api_v1_journals__journal_id__erp_answers_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErpPostingList",
+                  "title": "Response Journal Erp Answers Api V1 Journals  Journal Id  Erp Answers Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Journal Erp Answers",
+        "x-close-access": "journal.read"
+      }
+    },
     "/api/v1/journals/{journal_id}/history": {
       "get": {
         "operationId": "journal_history_api_v1_journals__journal_id__history_get",
@@ -29709,6 +30054,65 @@
           }
         },
         "summary": "Cancel Journal",
+        "x-close-access": "journal.prepare"
+      }
+    },
+    "/api/v1/journals/{journal_id}:copy": {
+      "post": {
+        "description": "A new draft with the journal's content, prepared by the caller (Stage 16c): a rejected journal's correction,\nafter its reversal, or any journal's next one.",
+        "operationId": "copy_journal_api_v1_journals__journal_id__copy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Journal",
+                  "title": "Response Copy Journal Api V1 Journals  Journal Id  Copy Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Copy Journal",
         "x-close-access": "journal.prepare"
       }
     },

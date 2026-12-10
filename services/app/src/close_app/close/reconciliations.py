@@ -114,8 +114,8 @@ _CARRY: Final = text(  # its items still listed, but not adjustments whose journ
     "i.arose_on, i.expected_clear_on, i.journal_id, i.item_id, :by FROM reconciliation_items i "
     "LEFT JOIN journals j ON j.journal_id = i.journal_id "
     "WHERE i.entity_id = :e AND i.period = :prev AND i.profile_id = :r AND i.removed_at IS NULL "
-    "AND (i.kind <> 'adjustment' OR j.journal_id IS NULL OR j.status NOT IN ('posted', 'erp_confirmed') "
-    "OR j.period > :p)"
+    "AND (i.kind <> 'adjustment' OR j.journal_id IS NULL "
+    "OR j.status NOT IN ('posted', 'erp_confirmed', 'erp_rejected') OR j.period > :p)"
 )
 _ITEMS: Final = text(
     "SELECT * FROM reconciliation_items WHERE entity_id = :e AND period = :p AND profile_id = :r "
