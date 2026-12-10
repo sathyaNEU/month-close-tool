@@ -163,6 +163,21 @@ What's missing is mostly around that core:
 - **On screen:** a grouped reconciliation names its accounts on its page, and the period's list shows the count.
 - **Tests:** the contract (limits, an account in two profiles' groups refused); the app (a group's GL balance summed, prepared within the allowance; an account the chart lacks refused); Vitest; gate 17d1.
 
+**17d-2, the profiles builder** (detailed 2026-12-10, before building it).
+
+- **Where:** Administration's configuration page for reconciliation profiles, as the other builders are: the form, with the specification beside it as JSON that can be edited and read back. Saving makes a draft, under maker-checker as now.
+- **The set:** its id (fixed once saved), its name, the date it takes effect, and the three statements.
+- **The profiles,** in a table with each one's account and group, risk, frequency, template and people. Rows can be added, edited and removed, and a new profile starts from sensible defaults.
+- **A profile's form:**
+  - its id, name, account (from the chart) and group, and the entities it applies to;
+  - its risk and frequency, and its preparer, reviewer and approver (high risk only);
+  - its supporting balance's source and template, with the match set and side for a match set's;
+  - its tolerance: an amount per currency, and a percentage of the GL balance;
+  - its rule for certifying automatically, with the matched rule's limit in days;
+  - its checklist's questions, and its instructions.
+- **Problems are shown as they are made,** by the contract's rules (people, risk and approver, the supporting source and template, the rules, the group, the checklist) and the set's (ids, and an account twice in an entity). The server checks the chart, the entities, the match sets and the people's roles on save, as it does now.
+- **Tests:** Vitest for the specification's reading, defaults and problems, and the builder on screen (a sample set laid out and written back unchanged; a profile added and edited); a browser test with axe (a profile set built on screen and saved as a draft); gate 17d2.
+
 ## Gates (outline)
 
 Each part has its own gate, `make gate-17a` and so on, with every earlier gate's steps as regression:

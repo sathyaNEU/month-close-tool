@@ -17,7 +17,17 @@ A reconciliation profile named one account. Accounts that are reconciled togethe
 - **Its account** is still the profile's own. A journal rule that books a reconciliation's adjustments books to it.
 - **On screen:** a grouped reconciliation's page names its accounts, and the period's list shows how many more it holds.
 
+### The profiles builder (17d-2)
+
+- **Where:** Administration's configuration page for reconciliation profiles, as for the other builders: the form, with the specification beside it as JSON, which can be edited and read back. Saving makes a draft, under maker-checker as before.
+- **The set:** its id (fixed once saved), its name, the date it takes effect, and the three statements (17c-2).
+- **The profiles** in a table, each with its accounts, its risk, frequency and template, its people, and how many problems it has. They are added (with the contract's defaults and an id not taken), edited in a form, and removed.
+- **A profile's form** holds every field the contract has: its id, name, account from the chart and group, entities, risk and frequency, people, template and supporting source (a match set's with its side and sign), tolerance per currency and as a percentage, rule and its limit in days, checklist, and instructions. Choosing a template sets the supporting source it needs, and choosing high risk clears the rule a high-risk profile can't have.
+- **Problems are told as they are made,** by the contract's own rules for a profile and for the set. The server still checks the chart, the entities, the match sets and the people's roles on save and activation, and the builder shows its refusals.
+- **Its messages travel with it.** A page loaded on demand may keep its own messages (`messagesOf`), so the shell, whose size is budgeted, doesn't carry them. The builder is the first to do so; the shell's catalog keeps the words other pages share.
+
 ## Consequences
 
 - Accounts reconciled together have one reconciliation, one supporting balance and one sign-off.
 - A group's accounts are reconciled only through it: each can't have a profile of its own in the same entity.
+- Profiles are built and reviewed on screen, without editing JSON, and every field a profile has is reachable from the form.

@@ -1,5 +1,12 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, late night: 17d-2 built)
+
+- **17d-2 built** ([stage-17d2-summary.md](stage-17d2-summary.md), [ADR-0047](../adr/0047-reconciliation-groups-daily-quantities-builder.md)): reconciliation profiles built on screen, every field in a form beside the JSON, problems shown as they are made. The builder's words load with it, keeping the shell within its budget. Gate 17d2.
+- **Running now:** the shared gates run of 15e-2 to 16e-1 at 21affa2.
+- **Next:** that run's reports; a shared run of 16e2 to 17d2; then 17d-3, daily reconciliations, detailed first.
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, late night: 17d ordered, 17d-1 built)
 
 - **17d ordered** ([stage-17-plan.md](stage-17-plan.md)): account groups (17d-1), the profiles builder (17d-2), daily reconciliations (17d-3), and quantity reconciliations (17d-4). Each is detailed before it is built.

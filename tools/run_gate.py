@@ -6367,6 +6367,45 @@ def _gate_17d1() -> Gate:
 GATES["17d1"] = _gate_17d1()
 
 
+def _adr_17d2(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0047-reconciliation-groups-daily-quantities-builder.md"
+    content = adr.read_text(encoding="utf-8") if adr.exists() else ""
+    recorded = "### The profiles builder (17d-2)" in content
+    return recorded, f"ADR-0047 {'records' if recorded else 'does not record'} 17d-2's decisions"
+
+
+_17D2_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The profiles builder reads the sample set and writes it back unchanged; a new profile starts with the "
+        "contract's defaults; the problems the contract would refuse in a profile and in the set are told as they are "
+        "made; the sample's profiles laid out in a table, one edited in its form, and a profile added",
+        lambda r: _combine(_vitest(r, at_least=181), _vitest_file(r, "src/pages/close/profiles.test.tsx")),
+    ),
+    (
+        "In the browser with axe: a profile set built on screen, its statement, a profile with its account, people "
+        "and a checklist question, a problem shown while a field is wrong, and the set saved as a draft",
+        lambda _: _browser_tests("@smoke a reconciliation profile set built on screen and saved as a draft"),
+    ),
+    ("ADR-0047 records 17d-2's decisions", _adr_17d2),
+]
+
+
+def _gate_17d2() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (17d-1): {name}", check)
+        for name, check in GATES["17d1"].criteria
+    ]
+    return Gate(
+        number="17d2",
+        title="Stage 17d-2: the reconciliation profiles builder",
+        steps=_12a_steps("17d2"),
+        criteria=[*_17D2_CRITERIA, *regression],
+    )
+
+
+GATES["17d2"] = _gate_17d2()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

@@ -15,6 +15,7 @@ import type { ConfigVersion } from "../../api/types";
 import { Loading, PageHeader, ProblemNotice } from "../../components/common";
 import { t } from "../../i18n/i18n";
 import type { Crumb } from "../../ui/page";
+import { ProfilesBuilder } from "../close/ProfilesBuilder";
 import { DefinitionBuilder } from "../journaling/DefinitionBuilder";
 import { EventTypeBuilder } from "../journaling/EventTypeBuilder";
 import { MappingBuilder } from "../journaling/MappingBuilder";
@@ -76,6 +77,7 @@ function Editor(props: { kind: Kind; configId: string | undefined; editing?: Con
   if (kind.resource === "event-types") return <EventTypeBuilder {...common} />; // Stage 16e-2
   if (kind.resource === "account-mappings") return <MappingBuilder {...common} />;
   if (kind.resource === "auto-journal-definitions") return <DefinitionBuilder {...common} />; // Stage 16e-3
+  if (kind.resource === "reconciliation-profiles") return <ProfilesBuilder {...common} />; // Stage 17d-2
   return <SpecEditor {...props} />;
 }
 
