@@ -1,8 +1,9 @@
 """The datagen job: ``close-job datagen --profile small --seed 11 [contract args]``.
 
 It makes sure the lake is migrated, generates the profile in memory, replaces the landing and reference
-tables, appends the run record, answer key, break log and manifest (with a digest per landing table), and
-checks the landing control totals Spark reads back against the ones the generator computed.
+tables, appends the answer key, break log and manifest (with a digest per landing table) and then the run record, and
+checks the landing control totals Spark reads back against the ones the generator computed. The generator's batches
+are written while it goes on generating, a few tables at a time (:class:`Writes`).
 
 The landing rows are tokenized under the install's key as they leave the generator (Stage 11d, ADR-0027). The run
 replaces the vault as it replaces the landing tables: each token's value once per scope, so when the run reports, every
@@ -30,6 +31,7 @@ from close_datagen.generate import break_counts, generate
 from close_datagen.landing import VAULT
 from close_datagen.profiles import PROFILES
 from close_datagen.writer import insert_missing, write
+from close_datagen.writes import Writes
 from close_engine.io.digest import dataframe_digest
 from close_engine.io.tables import read_table
 from close_engine.jobs import RESULT_PREFIX
@@ -41,6 +43,8 @@ from close_engine.session import get_session
 EXIT_MIGRATIONS: Final = 3
 EXIT_TOTALS: Final = 4
 EXIT_KEY: Final = 5
+MANIFEST: Final = "ops.datagen_manifest"
+BREAKS: Final = "ops.injected_breaks"
 READ_BACK_WORKERS: Final = 4  # landing tables read back side by side
 
 
@@ -57,8 +61,8 @@ def read_back(spark: object, resolver: TableResolver, landing: list[str]) -> tup
 
     Each read is small, and most of its time is the lake's fixed cost: the table's log, a scan and a shuffle, the same
     for a small run as for a medium one. Side by side, the reads share that cost out instead of paying it in turn,
-    which keeps the small run through the stack within its three minutes. Only reads run side by side: the run's own
-    records are still written one after another, the run record last.
+    which keeps the small run through the stack within its three minutes, as writing side by side does
+    (:class:`Writes`).
     """
 
     def one(key: str) -> tuple[Totals, str]:
@@ -97,58 +101,64 @@ def run(ctx: RunContext, profile_name: str, seed: int, key: bytes) -> dict[str, 
     totals = running()
 
     started_tables: set[str] = set()
-
     vault_rows = 0
 
     def sink(table: str, rows: list[dict[str, object]]) -> None:
         nonlocal vault_rows
         if table.startswith("ops."):
-            append(spark, resolver, table, rows, meta)  # the answer key, streamed out while generating
+            # the answer key, streamed out while generating
+            writes.submit(table, len(rows), lambda: append(spark, resolver, table, rows, meta))
             return
         if table == VAULT:
             vault_rows += len(rows)  # each token and scope once in a run: replaced, then appended, like landing
         else:
             accumulate(totals, table, rows)
         if table in started_tables:
-            append(spark, resolver, table, rows, meta)  # a later batch of a table already replaced in this run
+            # a later batch of a table already replaced in this run
+            writes.submit(table, len(rows), lambda: append(spark, resolver, table, rows, meta))
         else:
-            store(spark, resolver, table, rows, meta)
+            writes.submit(table, len(rows), lambda: store(spark, resolver, table, rows, meta))
             started_tables.add(table)
 
-    built = generate(seed, profile, ctx.run_id, sink, tokenizer=Tokenizer(key))
-    built.flush(*sorted(k for k in built.rows if k.startswith(("landing.", "ref."))))  # the reference tables
-    built.finish()  # the vault's last rows
-    generated_s = time.monotonic() - started
-    written = sorted(k for k in built.written if k.startswith(("landing.", "ref.")))
-    landing = [k for k in written if k.startswith("landing.")]
-    wanted = {k: (v[0], v[1]) for k, v in totals.items()}
-    got, table_digests = read_back(spark, resolver, landing)
-    config_hash = content_sha256({"profile": profile_name, "seed": seed, "generator": __version__})
-    run_row = {
-        "run_id": ctx.run_id,
-        "profile": profile_name,
-        "seed": seed,
-        "config_hash": config_hash,
-        "start_date": profile.start,
-        "days": profile.days,
-        "generator_version": __version__,
-        "generated_at": ctx.requested_at,
-    }
-    manifest = [
-        {
+    with Writes() as writes:
+        built = generate(seed, profile, ctx.run_id, sink, tokenizer=Tokenizer(key))
+        built.flush(*sorted(k for k in built.rows if k.startswith(("landing.", "ref."))))  # the reference tables
+        built.finish()  # the vault's last rows
+        writes.wait()  # everything generated is in the lake before it is read back
+        generated_s = time.monotonic() - started
+        written = sorted(k for k in built.written if k.startswith(("landing.", "ref.")))
+        landing = [k for k in written if k.startswith("landing.")]
+        wanted = {k: (v[0], v[1]) for k, v in totals.items()}
+        got, table_digests = read_back(spark, resolver, landing)
+        config_hash = content_sha256({"profile": profile_name, "seed": seed, "generator": __version__})
+        run_row = {
             "run_id": ctx.run_id,
-            "table_key": table,
-            "currency": currency,
-            "row_count": rows,
-            "amount_total_minor": amount,
-            "digest": table_digests[table],
+            "profile": profile_name,
+            "seed": seed,
+            "config_hash": config_hash,
+            "start_date": profile.start,
+            "days": profile.days,
+            "generator_version": __version__,
+            "generated_at": ctx.requested_at,
         }
-        for (table, currency), (rows, amount) in sorted(wanted.items())
-    ]
-    append(spark, resolver, "ops.datagen_runs", [run_row], meta)
-    append(spark, resolver, "ops.datagen_manifest", manifest, meta)
-    append(spark, resolver, "ops.injected_breaks", built.rows.get("ops.injected_breaks", []), meta)
-    built.flush_answers()
+        manifest = [
+            {
+                "run_id": ctx.run_id,
+                "table_key": table,
+                "currency": currency,
+                "row_count": rows,
+                "amount_total_minor": amount,
+                "digest": table_digests[table],
+            }
+            for (table, currency), (rows, amount) in sorted(wanted.items())
+        ]
+        breaks = built.rows.get(BREAKS, [])
+        # the run's own records side by side, with the answer key's last batches (through the sink)
+        writes.submit(MANIFEST, len(manifest), lambda: append(spark, resolver, MANIFEST, manifest, meta))
+        writes.submit(BREAKS, len(breaks), lambda: append(spark, resolver, BREAKS, breaks, meta))
+        built.flush_answers()
+        writes.wait()
+    append(spark, resolver, "ops.datagen_runs", [run_row], meta)  # last: a run's record means the rest of it is in
     mismatched = sorted(f"{t}/{c}" for t, c in set(wanted) | set(got) if wanted.get((t, c)) != got.get((t, c)))
     return {
         "ok": not mismatched,
