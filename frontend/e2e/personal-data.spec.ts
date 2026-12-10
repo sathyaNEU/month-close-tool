@@ -16,7 +16,9 @@ test("a personal-data viewer finds a seller's tokens by part of the id and revea
   await search.getByLabel("Case").fill(unique("E2E-SEARCH").replace(" ", "-"));
   await search.getByRole("button", { name: "Find" }).click();
   const found = search.getByRole("table", { name: "Find tokens by value" });
-  await expect(found.getByRole("row").nth(1)).toBeVisible();
+  // a search reads the whole vault through the read path: under a gate's load (another worker's Spark job) it has
+  // taken more than the default 10 s
+  await expect(found.getByRole("row").nth(1)).toBeVisible({ timeout: 60_000 });
   const token = (await found.getByRole("row").nth(1).getByRole("cell").first().textContent()) ?? "";
   expect(token).toMatch(TOKEN);
   const value = (await found.getByRole("row").nth(1).getByRole("cell").nth(2).textContent()) ?? "";
@@ -28,7 +30,7 @@ test("a personal-data viewer finds a seller's tokens by part of the id and revea
   await reveal.getByLabel("Case").fill(unique("E2E-REVEAL").replace(" ", "-"));
   await reveal.getByRole("button", { name: "Reveal" }).click();
   const revealed = reveal.getByRole("table", { name: "Reveal tokens" });
-  await expect(revealed.getByRole("cell", { name: value, exact: true })).toBeVisible();
+  await expect(revealed.getByRole("cell", { name: value, exact: true })).toBeVisible({ timeout: 60_000 });
   await expectAccessible(page);
   await reveal.getByRole("button", { name: "Hide the values" }).click();
   await expect(revealed).toHaveCount(0);
@@ -44,7 +46,9 @@ test("a privacy officer erases a bank line's text from the vault", async ({ page
   await search.getByLabel("Case").fill(unique("E2E-ERASE").replace(" ", "-"));
   await search.getByRole("button", { name: "Find" }).click();
   const found = search.getByRole("table", { name: "Find tokens by value" });
-  await expect(found.getByRole("row").nth(1)).toBeVisible();
+  // a search reads the whole vault through the read path: under a gate's load (another worker's Spark job) it has
+  // taken more than the default 10 s
+  await expect(found.getByRole("row").nth(1)).toBeVisible({ timeout: 60_000 });
   const token = (await found.getByRole("row").nth(1).getByRole("cell").first().textContent()) ?? "";
   expect(token).toMatch(TOKEN);
 
@@ -65,5 +69,5 @@ test("a privacy officer erases a bank line's text from the vault", async ({ page
   await reveal.getByLabel("Tokens").fill(token);
   await reveal.getByLabel("Case").fill(unique("E2E-ERASE").replace(" ", "-"));
   await reveal.getByRole("button", { name: "Reveal" }).click();
-  await expect(reveal.getByText(/Not revealed in GLOBAL/)).toBeVisible(); // the token stays; its value is gone
+  await expect(reveal.getByText(/Not revealed in GLOBAL/)).toBeVisible({ timeout: 60_000 }); // the token stays; its value is gone
 });
