@@ -3,7 +3,9 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-const STACK = "http://127.0.0.1:8088"; // the local stack's devproxy (make up)
+// The local stack's devproxy (make up), or another API: CLOSE_UI_API=http://127.0.0.1:8899 npm run dev.
+const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+const STACK = ENV.CLOSE_UI_API ?? "http://127.0.0.1:8088";
 const PLEX = decodeURIComponent(new URL("./node_modules/@ibm/", import.meta.url).pathname);
 
 export default defineConfig({

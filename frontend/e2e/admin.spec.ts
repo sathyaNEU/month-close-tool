@@ -1,7 +1,7 @@
 // Governance and administration (Stage 9c): a configuration through maker-checker by two people, roles granted and
 // revoked, a delegation, the audit log with the chain's verification, and the runs. Each test leaves the stack as
 // other tests read it: the template it adds is retired, the role revoked, the delegation ended.
-import { apiAs, expect, expectAccessible, introduce, signIn, test, unique } from "./kit";
+import { apiAs, expect, expectAccessible, introduce, navigate, signIn, test, unique, workIn } from "./kit";
 
 test("a template goes from draft to active and is retired, with two people", async ({ page, request }) => {
   test.setTimeout(120_000);
@@ -220,8 +220,7 @@ test("@smoke an auditor reads the audit log and verifies the chain to its head",
   test.setTimeout(120_000);
   await signIn(page, "dave");
   await page.goto("/");
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Administration" }).click();
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Audit log" }).click();
+  await navigate(page, "Administration", "Audit log");
   await expect(page.getByRole("heading", { level: 1, name: "Audit log" })).toBeVisible();
   await expect(page.getByRole("table", { name: "Events" }).getByRole("row").nth(1)).toBeVisible();
   await expectAccessible(page);
@@ -236,7 +235,7 @@ test("@smoke an auditor reads the audit log and verifies the chain to its head",
 test("a controller sees the entity's journaling and posting runs", async ({ page }) => {
   await signIn(page, "dave");
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Entity" }).first().selectOption("US01");
+  await workIn(page, "US01");
   await page.goto("/runs");
   await expect(page.getByRole("heading", { level: 1, name: "Journaling and posting runs" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start a journaling run" })).toBeVisible();

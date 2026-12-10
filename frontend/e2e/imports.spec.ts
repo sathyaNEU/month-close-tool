@@ -28,7 +28,7 @@ test.describe("journal imports", () => {
 
     await page.getByRole("link", { name: "See this import's record" }).click();
     await expect(page.getByRole("heading", { name: "Journal import" })).toBeVisible();
-    const journals = page.getByRole("table", { name: "Journals created" });
+    const journals = page.getByRole("grid", { name: "Journals created" });
     await expect(journals.getByRole("row").filter({ hasText: description })).toHaveCount(2);
     await expectAccessible(page);
 

@@ -1,6 +1,6 @@
 // Journals in the browser (Stage 9a): the editor, the list, the inbox, approving and rejecting, a stale page, and
 // amounts shown to the last digit.
-import { apiAs, expect, expectAccessible, journal, signIn, test, unique } from "./kit";
+import { apiAs, choose, expect, expectAccessible, journal, signIn, test, unique } from "./kit";
 
 async function chooseAccount(page: import("@playwright/test").Page, line: number, code: string): Promise<void> {
   const box = page.getByRole("combobox", { name: `Account for line ${line}` });
@@ -58,10 +58,10 @@ test("the list filters by status and by the preparer", async ({ page }) => {
   await page.goto("/journals");
   await expect(page.getByRole("heading", { level: 1, name: "Journals" })).toBeVisible();
   await expectAccessible(page);
-  await page.getByLabel("Status").selectOption({ label: "Draft" });
+  await choose(page.getByRole("combobox", { name: "Status" }), "Draft");
   await expect(page).toHaveURL(/status=draft/);
   await expect(page.locator("[aria-busy]").first()).toHaveAttribute("aria-busy", "false");
-  const statuses = page.getByRole("table", { name: "Journals" }).getByRole("row").locator("td:nth-child(4)");
+  const statuses = page.getByRole("grid", { name: "Journals" }).locator('[role="gridcell"][aria-colindex="4"]');
   await expect(statuses.first()).toHaveText("Draft");
   for (const text of await statuses.allTextContents()) expect(text).toBe("Draft");
   await page.getByText("Only mine", { exact: true }).click();

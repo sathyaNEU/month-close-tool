@@ -1,7 +1,7 @@
 // What the browser tests share: signing in as a dev user, the API for setting things up, axe, and the content
 // security policy's violations.
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test as base, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 // erp: the ERP's integration client; frank: the leaver the Stage 13c tests mark gone and restore
 export type DevUser = "alice" | "bob" | "carol" | "dave" | "erin" | "erp" | "frank";
@@ -18,6 +18,58 @@ export async function introduce(page: Page, user: DevUser): Promise<void> {
   await signIn(page, user);
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: new RegExp(`^Welcome, ${user}$`) })).toBeVisible();
+}
+
+/** Choose an option in one of the UI's dropdowns (Stage 14: Mantine's Select, a combobox whose list of options opens
+ * in a layer of its own, not a native select). An option is named by its label, or by its value with `{ value }`. */
+export async function choose(field: Locator, option: string | RegExp | { value: string }): Promise<void> {
+  await field.click();
+  const list = field.page().getByRole("listbox");
+  const wanted =
+    typeof option === "object" && "value" in option
+      ? list.locator(`[role="option"][value="${option.value}"]`)
+      : list.getByRole("option", { name: option, exact: typeof option === "string" });
+  await wanted.click();
+  await expect(list).toBeHidden();
+}
+
+/** Work in an entity and, if given, a period ("2026-12"): the context the top bar keeps for every page. */
+export async function workIn(page: Page, entity: string, period?: string): Promise<void> {
+  await choose(page.getByRole("combobox", { name: "Entity" }).first(), { value: entity });
+  if (period !== undefined) await choose(page.getByRole("combobox", { name: "Period" }).first(), { value: period });
+}
+
+/** The main navigation, with a module's pages showing: a module of several pages folds away unless it holds the page
+ * shown, so this opens it first if it's folded. */
+export async function openModule(page: Page, module: string): Promise<Locator> {
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const group = nav.getByRole("button", { name: module, exact: true });
+  if ((await group.getAttribute("aria-expanded")) !== "true") await group.click();
+  await expect(group).toHaveAttribute("aria-expanded", "true");
+  return nav;
+}
+
+/** Go to a page through the main navigation: one of a module's pages. */
+export async function navigate(page: Page, module: string, entry: string): Promise<void> {
+  const nav = await openModule(page, module);
+  await nav.getByRole("link", { name: entry, exact: true }).click();
+}
+
+/** The colour the screen shows at a point of the page, as "rgb(r, g, b)": read from a screenshot's pixels, for what
+ * no element's styles report (a grid paints a hovered row on a layer of its own). */
+export async function paintedColour(page: Page, x: number, y: number): Promise<string> {
+  // A PNG's bytes: Playwright answers with Node's Buffer, which the UI's types leave out.
+  const png = (await page.screenshot({ clip: { x, y, width: 1, height: 1 } })) as unknown as Uint8Array;
+  return page.evaluate(async (bytes) => {
+    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext("2d");
+    context?.drawImage(bitmap, 0, 0);
+    const [r = 0, g = 0, b = 0] = context?.getImageData(0, 0, 1, 1).data ?? [];
+    return `rgb(${r}, ${g}, ${b})`;
+  }, Array.from(png));
 }
 
 /** The API as a dev user, for setting up what a test needs. */

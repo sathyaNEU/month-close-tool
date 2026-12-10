@@ -1,6 +1,6 @@
 // The tie-outs (Stage 9b): the GL against the ERP's trial balance, the ERP's uploads with their problems, and posted
 // journals against the Databricks ledger. The test sends its own trial balances, as the ERP's integration client.
-import { apiAs, expect, expectAccessible, signIn, test } from "./kit";
+import { apiAs, expect, expectAccessible, navigate, openModule, signIn, test, workIn } from "./kit";
 
 const DECEMBER = "2026-12";
 
@@ -20,9 +20,8 @@ test("a controller reads the ERP tie-out, the ERP's uploads and the posting tie-
 
   await signIn(page, "dave");
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Entity" }).first().selectOption("US01");
-  await page.getByRole("combobox", { name: "Period" }).first().selectOption(DECEMBER);
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Tie-outs" }).click();
+  await workIn(page, "US01", DECEMBER);
+  await navigate(page, "Reporting", "Tie-outs");
   await expect(page.getByRole("heading", { level: 1, name: "Tie-outs" })).toBeVisible();
 
   const erp = page.getByRole("table", { name: "GL against the ERP" });
@@ -50,5 +49,7 @@ test("a preparer doesn't see the tie-outs", async ({ page }) => {
   await signIn(page, "alice");
   await page.goto("/tie-outs");
   await expect(page.getByText("You can't see US01's tie-outs.", { exact: false })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Tie-outs" })).toHaveCount(0);
+  const nav = await openModule(page, "Reporting");
+  await expect(nav.getByRole("link", { name: "Ledger" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Tie-outs" })).toHaveCount(0);
 });

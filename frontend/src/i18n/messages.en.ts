@@ -1,7 +1,7 @@
 // The UI's English messages (Stage 9a). Every string people read comes from a catalog like this one, so a
 // translation is a new file, not a change to the screens. {name} is filled from the parameters.
 export const en = {
-  "app.name": "Month-end close",
+  "app.name": "Closewise",
   "app.skipToContent": "Skip to main content",
   "app.loading": "Loading",
   "app.reference": "Reference {reference}",
@@ -78,6 +78,11 @@ export const en = {
   "nav.audit": "Audit log",
   "nav.tieouts": "Tie-outs",
   "nav.reconciliations": "Reconciliations",
+  "nav.module.reconciliations": "Account Reconciliations",
+  "nav.module.journals": "Journal Entry",
+  "nav.module.tasks": "Task Management",
+  "nav.module.variance": "Variance Analysis",
+  "nav.module.reporting": "Reporting",
   "context.pickEntity": "Choose an entity above: this page works on one at a time.",
   "context.pickPeriod": "Choose a period above.",
 
@@ -336,6 +341,14 @@ export const en = {
 
   "home.title": "Home",
   "home.greeting": "Welcome, {name}",
+  "home.subtitle": "{period} close · {entity}",
+  "home.approvals.hint": "Journals at a level you approve",
+  "home.drafts.hint": "Journals you started and haven't submitted",
+  "home.closeProgress": "Close progress",
+  "home.closeProgress.hint": "{done} of {total} tasks done in {entity} {period}",
+  "home.openPeriods": "Open periods",
+  "home.openPeriods.hint": "Open or soft-closed",
+  "home.tasks.due": "Due {date}",
   "home.approvals": "Waiting for your approval",
   "home.approvals.none": "Nothing is waiting for you.",
   "home.drafts": "Your drafts",
@@ -367,6 +380,8 @@ export const en = {
   "journals.filter.status": "Status",
   "journals.filter.anyStatus": "Any status",
   "journals.filter.mine": "Only mine",
+  "journals.filters": "Filters",
+  "journals.shown": "{count} journals on this page",
   "journals.col.number": "Number",
   "journals.col.date": "Date",
   "journals.col.description": "Description",

@@ -1,0 +1,79 @@
+/* Closewise's frame (Stage 14): the shell around every page. The theme's tokens (app/brand.ts) carry the colours, so
+   the light and dark schemes both follow. */
+
+.cw-shell {
+  --cw-surface: var(--mantine-color-body);
+  --cw-canvas: light-dark(#f5f7f9, #0f1418);
+  --cw-line: light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+}
+
+.cw-header {
+  background: var(--cw-surface);
+  border-bottom: 1px solid var(--cw-line);
+}
+
+.cw-navbar {
+  background: var(--cw-surface);
+  border-right: 1px solid var(--cw-line);
+}
+
+.cw-navbar .mantine-NavLink-root {
+  border-radius: var(--mantine-radius-md);
+  font-weight: 500;
+}
+
+.cw-main {
+  background: var(--cw-canvas);
+  padding: calc(var(--app-shell-header-offset, 60px) + var(--mantine-spacing-lg)) var(--mantine-spacing-xl)
+    var(--mantine-spacing-xl) calc(var(--app-shell-navbar-offset, 0px) + var(--mantine-spacing-xl));
+}
+
+.cw-skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 1000;
+  padding: 8px 12px;
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-closewise-7);
+  color: #fff;
+}
+
+.cw-skip-link:focus {
+  left: 8px;
+}
+
+@media (max-width: 48em) {
+  .cw-main {
+    padding: calc(var(--app-shell-header-offset, 60px) + var(--mantine-spacing-md)) var(--mantine-spacing-md)
+      var(--mantine-spacing-lg);
+  }
+}
+
+/* Rows in a panel's list: a hairline between them. */
+.cw-row + .cw-row {
+  border-top: 1px solid var(--cw-line);
+}
+
+/* A figure card that leads somewhere lifts a little under the pointer. */
+.cw-stat-link {
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.cw-stat-link:hover {
+  border-color: var(--mantine-color-closewise-4);
+  box-shadow: var(--mantine-shadow-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cw-stat-link {
+    transition: none;
+  }
+}
+
+/* The navigation's labels stay on one line. */
+.cw-navbar .mantine-NavLink-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

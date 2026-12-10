@@ -16,14 +16,9 @@
   color: $text-primary;
 }
 
+// Stage 14: the frame is Mantine's AppShell, which places the content beside its header and navigation itself.
 .app-content {
-  padding: calc(3rem + #{$spacing-05}) $spacing-07 $spacing-09;
   min-height: 100vh;
-  background: $background;
-
-  @include breakpoint(lg) {
-    margin-left: 16rem; // Carbon's expanded side navigation
-  }
 
   &:focus {
     outline: none;

@@ -1,18 +1,13 @@
 // Account reconciliations in the browser (Stage 8c): a period's reconciliations by status and risk, and one worked
 // from generation to approval: its GL balance read, supported and explained by its preparer, reviewed, and approved
 // because it is high risk. December is a quarter's last month, so every sample profile is due in it.
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
 
-import { apiAs, expect, expectAccessible, signIn, test } from "./kit";
+import { apiAs, expect, expectAccessible, signIn, test, workIn } from "./kit";
 
 const PERIOD = "2026-12";
 const CASH = `/api/v1/reconciliations/US01/${PERIOD}/cash_operating`;
 const key = () => ({ "Idempotency-Key": crypto.randomUUID() });
-
-async function workIn(page: Page, entity: string, period: string): Promise<void> {
-  await page.getByRole("combobox", { name: "Entity" }).first().selectOption(entity);
-  await page.getByRole("combobox", { name: "Period" }).first().selectOption(period);
-}
 
 /** December's reconciliations generated (by the controller, through the API), with operating cash open again. */
 async function cashOpen(request: APIRequestContext): Promise<void> {

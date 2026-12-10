@@ -3,15 +3,10 @@
 // journals in September; a stack without them skips what needs them.
 import type { Page } from "@playwright/test";
 
-import { apiAs, expect, expectAccessible, signIn, test } from "./kit";
+import { apiAs, expect, expectAccessible, paintedColour, signIn, test, workIn } from "./kit";
 
 const SEPTEMBER = "2026-09"; // the latest period the stack's calendar can date a checklist for
 const JULY = "2026-07";
-
-async function workIn(page: Page, entity: string, period?: string): Promise<void> {
-  await page.getByRole("combobox", { name: "Entity" }).first().selectOption(entity);
-  if (period !== undefined) await page.getByRole("combobox", { name: "Period" }).first().selectOption(period);
-}
 
 async function hasPeriod(page: Page, period: string): Promise<boolean> {
   const options = await page.getByRole("combobox", { name: "Period" }).first().locator("option").evaluateAll((els) =>
@@ -153,23 +148,17 @@ test("the ledger shows September's balances and drills down to an account's post
 test("a hovered row's links keep their contrast", async ({ page }) => {
   await signIn(page, "alice");
   await page.goto("/journals");
-  const row = page.getByRole("table", { name: "Journals" }).getByRole("row").nth(1);
+  const row = page.getByRole("grid", { name: "Journals" }).getByRole("row").nth(1);
   await row.hover();
-  await page.waitForTimeout(500); // Carbon eases a row's hover colours in
-  const [link, background] = await row.evaluate((tr) => {
-    const a = tr.querySelector("a");
-    let node: Element | null = a; // the first opaque background behind the link
-    let paint = "rgb(255, 255, 255)";
-    while (node !== null) {
-      const colour = getComputedStyle(node).backgroundColor;
-      if (colour !== "rgba(0, 0, 0, 0)" && colour !== "transparent") {
-        paint = colour;
-        break;
-      }
-      node = node.parentElement;
-    }
-    return [a ? getComputedStyle(a).color : "", paint];
-  });
+  await page.waitForTimeout(500); // the grid eases a row's hover colour in
+  const link = row.getByRole("link").first();
+  const colour = await link.evaluate((a) => getComputedStyle(a).color);
+  // The colour the screen shows just past the link's text: the grid paints a hovered row on a layer of its own, which
+  // no element's background reports, so the test reads the pixels.
+  const box = await link.boundingBox();
+  expect(box).not.toBeNull();
+  const { x, y, width, height } = box ?? { x: 0, y: 0, width: 0, height: 0 };
+  const background = await paintedColour(page, x + width + 4, y + height / 2);
   const luminance = (rgb: string) => {
     const [r = 0, g = 0, b = 0] = (rgb.match(/\d+/g) ?? []).map(Number).map((c) => {
       const s = c / 255;
@@ -177,6 +166,6 @@ test("a hovered row's links keep their contrast", async ({ page }) => {
     });
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
-  const [hi, lo] = [luminance(background), luminance(link)].sort((a, b) => b - a) as [number, number];
-  expect((hi + 0.05) / (lo + 0.05), `${link} on ${background}`).toBeGreaterThanOrEqual(4.5);
+  const [hi, lo] = [luminance(background), luminance(colour)].sort((a, b) => b - a) as [number, number];
+  expect((hi + 0.05) / (lo + 0.05), `${colour} on ${background}`).toBeGreaterThanOrEqual(4.5);
 });

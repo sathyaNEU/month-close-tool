@@ -1,6 +1,6 @@
 // Journal batches (Stage 9b): a preparer gathers drafts into a batch and submits them together, and an approver
 // approves the batch as one.
-import { expect, expectAccessible, journal, signIn, test, unique } from "./kit";
+import { expect, expectAccessible, journal, navigate, signIn, test, unique } from "./kit";
 
 test.describe("journal batches", () => {
   test("a preparer batches two drafts and an approver approves them together", async ({ page, request }) => {
@@ -11,7 +11,7 @@ test.describe("journal batches", () => {
 
     await signIn(page, "alice");
     await page.goto("/journals");
-    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Batches" }).click();
+    await navigate(page, "Journal Entry", "Batches");
     await expect(page.getByRole("heading", { level: 1, name: "Batches" })).toBeVisible();
     await expectAccessible(page);
     await page.getByRole("button", { name: "New batch" }).click();

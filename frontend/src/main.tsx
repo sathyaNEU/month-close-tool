@@ -1,5 +1,9 @@
 // The UI's entry (Stage 9a): a browser without what the UI needs gets the update page; any other gets the app.
+// Stage 14: Carbon's styles first (for the pages still on it), then Mantine's, then Closewise's frame.
 import "./styles/index.scss";
+import "@mantine/core/styles.css";
+import "@mantine/notifications/styles.css";
+import "./styles/closewise.css";
 
 import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";

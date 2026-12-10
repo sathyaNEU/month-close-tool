@@ -1,37 +1,33 @@
-// The frame around every page (Stage 9a): Carbon's UI shell with navigation by permission, the user's panel, and the
-// working context (entity and period). It loads who is signed in first; a 401 shows the signed-out page.
+// The frame around every page (Stage 14, Closewise): a top bar with the mark, the working context (entity and period)
+// and the person's menu, and a navigation grouped by module, each entry shown only to whoever may use it. It loads who
+// is signed in first; a 401 shows the signed-out page.
 
+import { Analytics, Book, ChartLine, DocumentTasks, Home, ListChecked, Settings, UserAvatar } from "@carbon/icons-react";
 import {
-  Content,
-  Header,
-  HeaderContainer,
-  HeaderGlobalAction,
-  HeaderGlobalBar,
-  HeaderMenuButton,
-  HeaderName,
-  HeaderPanel,
-  RadioButton,
-  RadioButtonGroup,
+  ActionIcon,
+  AppShell,
+  Box,
+  Burger,
+  Group,
+  Menu,
+  NavLink,
+  ScrollArea,
   Select,
-  SelectItem,
-  SideNav,
-  SideNavItems,
-  SideNavLink,
-  SideNavMenu,
-  SideNavMenuItem,
-  SkipToContent,
-  Theme,
-} from "@carbon/react";
-import { Box, Calendar, Catalog, Home, Repeat, Settings, TaskApproved, UserAvatar, UserFollow } from "@carbon/icons-react";
-import { useState, type ComponentType, type ReactNode } from "react";
+  Stack,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import type { ComponentType } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 
 import { isApiError } from "../api/problem";
 import { usePeriods, useWhoAmI } from "../api/queries";
 import { Loading, ProblemNotice } from "../components/common";
 import { formatPeriod } from "../i18n/format";
-import { t } from "../i18n/i18n";
+import { t, type MessageKey } from "../i18n/i18n";
 import { SignedOut } from "../pages/SignedOut";
+import { Logo } from "../ui/Logo";
 import type { ThemeChoice } from "./preferences";
 import { useThemeChoice } from "./theme";
 import { useWorkspace, WorkspaceProvider } from "./workspace";
@@ -54,33 +50,74 @@ export function Shell() {
   );
 }
 
-function NavItem({ to, icon, children, end = false }: {
+interface Entry {
   to: string;
-  icon: ComponentType;
-  children: ReactNode;
+  label: MessageKey;
   end?: boolean;
-}) {
-  const { pathname } = useLocation();
-  const active = end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
-  return (
-    <SideNavLink as={Link} to={to} renderIcon={icon} isActive={active} aria-current={active ? "page" : undefined}>
-      {children}
-    </SideNavLink>
-  );
+  shown: boolean;
 }
 
-function NavMenuItem({ to, children }: { to: string; children: ReactNode }) {
+interface Module {
+  label: MessageKey;
+  icon: ComponentType<{ size?: number }>;
+  entries: Entry[];
+}
+
+function isActive(pathname: string, to: string, end = false): boolean {
+  return end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
+}
+
+function ModuleNav({ module }: { module: Module }) {
   const { pathname } = useLocation();
-  const active = pathname === to || pathname.startsWith(`${to}/`);
+  const shown = module.entries.filter((e) => e.shown);
+  if (shown.length === 0) return null;
+  const Icon = module.icon;
+  const [first] = shown;
+  if (module.entries.length === 1 && first !== undefined) {
+    // A module of one page is a link to that page, under the module's name.
+    const active = isActive(pathname, first.to, first.end);
+    return (
+      <NavLink
+        component={Link}
+        to={first.to}
+        label={t(module.label)}
+        leftSection={<Icon size={18} />}
+        active={active}
+        aria-current={active ? "page" : undefined}
+      />
+    );
+  }
+  // A module of several pages folds open, and starts open when it holds the page shown. A button, so the keyboard
+  // reaches it (Mantine's default is an anchor without an address, which it doesn't).
+  const opened = shown.some((e) => isActive(pathname, e.to, e.end));
   return (
-    <SideNavMenuItem as={Link} to={to} isActive={active} aria-current={active ? "page" : undefined}>
-      {children}
-    </SideNavMenuItem>
+    <NavLink
+      component="button"
+      label={t(module.label)}
+      leftSection={<Icon size={18} />}
+      defaultOpened={opened}
+      childrenOffset={30}
+    >
+      {shown.map((e) => {
+        const active = isActive(pathname, e.to, e.end);
+        return (
+          <NavLink
+            key={e.to}
+            component={Link}
+            to={e.to}
+            label={t(e.label)}
+            active={active}
+            aria-current={active ? "page" : undefined}
+          />
+        );
+      })}
+    </NavLink>
   );
 }
 
 function Frame() {
   const workspace = useWorkspace();
+  const [opened, { toggle, close }] = useDisclosure();
   const reads = workspace.can("journal.read");
   const exports = workspace.can("journal.export");
   const delegates = workspace.can("journal.delegate");
@@ -89,86 +126,95 @@ function Frame() {
   const audits = workspace.can("audit.read");
   const reviewsAccess = workspace.can("access.read"); // Stage 11a: anyone who may see some of the access
   const personal = workspace.can("pii.read") || workspace.can("pii.erase", "GLOBAL"); // Stage 11d
+  const modules: Module[] = [
+    { label: "nav.home", icon: Home, entries: [{ to: "/", label: "nav.home", end: true, shown: true }] },
+    {
+      label: "nav.module.reconciliations",
+      icon: DocumentTasks,
+      entries: [{ to: "/reconciliations", label: "nav.reconciliations", shown: reads }],
+    },
+    {
+      label: "nav.module.journals",
+      icon: Book,
+      entries: [
+        { to: "/journals", label: "nav.journals", shown: reads },
+        { to: "/approvals", label: "nav.approvals", shown: reads },
+        { to: "/batches", label: "nav.batches", shown: reads },
+        { to: "/recurring", label: "nav.recurring", shown: reads },
+        { to: "/delegations", label: "nav.delegations", shown: delegates },
+      ],
+    },
+    {
+      label: "nav.module.tasks",
+      icon: ListChecked,
+      entries: [
+        { to: "/close", label: "nav.checklist", shown: reads },
+        { to: "/periods", label: "nav.periods", shown: reads },
+      ],
+    },
+    {
+      label: "nav.module.variance",
+      icon: ChartLine,
+      entries: [{ to: "/flux", label: "nav.flux", shown: reads }],
+    },
+    {
+      label: "nav.module.reporting",
+      icon: Analytics,
+      entries: [
+        { to: "/ledger", label: "nav.ledger", shown: reads },
+        { to: "/tie-outs", label: "nav.tieouts", shown: reads && exports },
+        { to: "/runs", label: "nav.runs", shown: reads },
+      ],
+    },
+    {
+      label: "nav.admin",
+      icon: Settings,
+      entries: [
+        { to: "/admin/configurations", label: "nav.configurations", shown: configures },
+        { to: "/admin/access", label: "nav.access", shown: administers },
+        { to: "/admin/access-reviews", label: "nav.accessReviews", shown: reviewsAccess },
+        { to: "/admin/audit", label: "nav.audit", shown: audits },
+        { to: "/admin/personal-data", label: "nav.personalData", shown: personal },
+      ],
+    },
+  ];
   return (
-    <HeaderContainer
-      render={({ isSideNavExpanded, onClickSideNavExpand }) => (
-        <>
-          <Theme theme="g100">
-            <Header aria-label={t("app.name")}>
-              <SkipToContent href="#main-content">{t("app.skipToContent")}</SkipToContent>
-              <HeaderMenuButton
-                aria-label={t("nav.label")}
-                onClick={onClickSideNavExpand}
-                isActive={isSideNavExpanded}
-                aria-expanded={isSideNavExpanded}
-              />
-              <HeaderName as={Link} to="/" prefix="">
-                {t("app.name")}
-              </HeaderName>
-              <HeaderGlobalBar>
-                <UserMenu />
-              </HeaderGlobalBar>
-              <SideNav aria-label={t("nav.label")} expanded={isSideNavExpanded} onSideNavBlur={onClickSideNavExpand}>
-                <SideNavItems>
-                  <NavItem to="/" icon={Home} end>
-                    {t("nav.home")}
-                  </NavItem>
-                  {reads && (
-                    <NavItem to="/journals" icon={Catalog}>
-                      {t("nav.journals")}
-                    </NavItem>
-                  )}
-                  {reads && (
-                    <NavItem to="/batches" icon={Box}>
-                      {t("nav.batches")}
-                    </NavItem>
-                  )}
-                  {reads && (
-                    <NavItem to="/recurring" icon={Repeat}>
-                      {t("nav.recurring")}
-                    </NavItem>
-                  )}
-                  {reads && (
-                    <NavItem to="/approvals" icon={TaskApproved}>
-                      {t("nav.approvals")}
-                    </NavItem>
-                  )}
-                  {reads && (
-                    <SideNavMenu renderIcon={Calendar} title={t("nav.close")} defaultExpanded>
-                      <NavMenuItem to="/periods">{t("nav.periods")}</NavMenuItem>
-                      <NavMenuItem to="/close">{t("nav.checklist")}</NavMenuItem>
-                      <NavMenuItem to="/flux">{t("nav.flux")}</NavMenuItem>
-                      <NavMenuItem to="/reconciliations">{t("nav.reconciliations")}</NavMenuItem>
-                      <NavMenuItem to="/ledger">{t("nav.ledger")}</NavMenuItem>
-                      {exports && <NavMenuItem to="/tie-outs">{t("nav.tieouts")}</NavMenuItem>}
-                      <NavMenuItem to="/runs">{t("nav.runs")}</NavMenuItem>
-                    </SideNavMenu>
-                  )}
-                  {delegates && (
-                    <NavItem to="/delegations" icon={UserFollow}>
-                      {t("nav.delegations")}
-                    </NavItem>
-                  )}
-                  {(configures || administers || audits || reviewsAccess || personal) && (
-                    <SideNavMenu renderIcon={Settings} title={t("nav.admin")}>
-                      {configures && <NavMenuItem to="/admin/configurations">{t("nav.configurations")}</NavMenuItem>}
-                      {administers && <NavMenuItem to="/admin/access">{t("nav.access")}</NavMenuItem>}
-                      {reviewsAccess && <NavMenuItem to="/admin/access-reviews">{t("nav.accessReviews")}</NavMenuItem>}
-                      {audits && <NavMenuItem to="/admin/audit">{t("nav.audit")}</NavMenuItem>}
-                      {personal && <NavMenuItem to="/admin/personal-data">{t("nav.personalData")}</NavMenuItem>}
-                    </SideNavMenu>
-                  )}
-                </SideNavItems>
-              </SideNav>
-            </Header>
-          </Theme>
-          <Content id="main-content" className="app-content" tabIndex={-1}>
+    <AppShell
+      header={{ height: 60 }}
+      navbar={{ width: 272, breakpoint: "md", collapsed: { mobile: !opened } }}
+      padding={0}
+      className="cw-shell"
+    >
+      <a className="cw-skip-link" href="#main-content">
+        {t("app.skipToContent")}
+      </a>
+      <AppShell.Header component="header" aria-label={t("app.name")} className="cw-header">
+        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap">
+            <Burger opened={opened} onClick={toggle} hiddenFrom="md" size="sm" aria-label={t("nav.label")} />
+            <UnstyledButton component={Link} to="/" aria-label={t("app.name")}>
+              <Logo />
+            </UnstyledButton>
+          </Group>
+          <Group gap="md" wrap="nowrap">
             <ContextBar />
-            <Outlet />
-          </Content>
-        </>
-      )}
-    />
+            <UserMenu />
+          </Group>
+        </Group>
+      </AppShell.Header>
+      <AppShell.Navbar p="xs" component="nav" aria-label={t("nav.label")} className="cw-navbar">
+        <AppShell.Section grow component={ScrollArea}>
+          <Stack gap={2} onClick={close}>
+            {modules.map((m) => (
+              <ModuleNav key={m.label} module={m} />
+            ))}
+          </Stack>
+        </AppShell.Section>
+      </AppShell.Navbar>
+      <AppShell.Main id="main-content" tabIndex={-1} className="app-content cw-main">
+        <Outlet />
+      </AppShell.Main>
+    </AppShell>
   );
 }
 
@@ -182,79 +228,85 @@ function ContextBar() {
   const options = [...new Set(visible.map((p) => p.period))].sort().reverse();
   if (workspace.entities.length === 0) return null;
   return (
-    <section className="context-bar" aria-label={t("context.label")}>
+    <Group component="section" aria-label={t("context.label")} gap="xs" wrap="nowrap" visibleFrom="sm">
       <Select
         id="context-entity"
-        labelText={t("context.entity")}
-        size="sm"
-        inline
+        label={t("context.entity")}
+        size="xs"
+        w={150}
+        allowDeselect={false}
+        data={[
+          { value: "", label: t("context.allEntities") },
+          ...workspace.entities.map((e) => ({ value: e, label: e })),
+        ]}
         value={workspace.entity ?? ""}
-        onChange={(e) => {
-          workspace.setEntity(e.target.value === "" ? undefined : e.target.value);
+        onChange={(value) => {
+          workspace.setEntity(value === null || value === "" ? undefined : value);
         }}
-      >
-        <SelectItem value="" text={t("context.allEntities")} />
-        {workspace.entities.map((entity) => (
-          <SelectItem key={entity} value={entity} text={entity} />
-        ))}
-      </Select>
+        comboboxProps={{ withinPortal: true }}
+        styles={{ root: { display: "flex", alignItems: "center", gap: 6 }, label: { marginBottom: 0 } }}
+      />
       <Select
         id="context-period"
-        labelText={t("context.period")}
-        size="sm"
-        inline
+        label={t("context.period")}
+        size="xs"
+        w={170}
+        allowDeselect={false}
+        data={[
+          { value: "", label: t("context.allPeriods") },
+          ...options.map((p) => ({ value: p, label: formatPeriod(p) })),
+        ]}
         value={workspace.period ?? ""}
-        onChange={(e) => {
-          workspace.setPeriod(e.target.value === "" ? undefined : e.target.value);
+        onChange={(value) => {
+          workspace.setPeriod(value === null || value === "" ? undefined : value);
         }}
-      >
-        <SelectItem value="" text={t("context.allPeriods")} />
-        {options.map((period) => (
-          <SelectItem key={period} value={period} text={formatPeriod(period)} />
-        ))}
-      </Select>
-    </section>
+        comboboxProps={{ withinPortal: true }}
+        styles={{ root: { display: "flex", alignItems: "center", gap: 6 }, label: { marginBottom: 0 } }}
+      />
+    </Group>
   );
 }
 
 function UserMenu() {
   const { me } = useWorkspace();
-  const [open, setOpen] = useState(false);
   const [choice, setChoice] = useThemeChoice();
+  const themes: [ThemeChoice, MessageKey][] = [
+    ["light", "user.theme.light"],
+    ["dark", "user.theme.dark"],
+    ["system", "user.theme.system"],
+  ];
   return (
-    <>
-      <HeaderGlobalAction
-        aria-label={t("user.menu")}
-        aria-expanded={open}
-        isActive={open}
-        tooltipAlignment="end"
-        onClick={() => {
-          setOpen((value) => !value);
-        }}
-      >
-        <UserAvatar size={20} />
-      </HeaderGlobalAction>
-      <HeaderPanel expanded={open} className="user-panel">
-        {open && (
-          <section className="user-panel__body" aria-label={t("user.menu")}>
-            <p className="user-panel__name">{t("user.signedInAs", { name: me.display_name })}</p>
-            <p className="user-panel__email">{me.email}</p>
-            <RadioButtonGroup
-              legendText={t("user.theme")}
-              name="theme"
-              orientation="vertical"
-              valueSelected={choice}
-              onChange={(value) => {
-                setChoice(value as ThemeChoice);
-              }}
-            >
-              <RadioButton id="theme-light" labelText={t("user.theme.light")} value="light" />
-              <RadioButton id="theme-dark" labelText={t("user.theme.dark")} value="dark" />
-              <RadioButton id="theme-system" labelText={t("user.theme.system")} value="system" />
-            </RadioButtonGroup>
-          </section>
-        )}
-      </HeaderPanel>
-    </>
+    <Menu position="bottom-end" width={260} withinPortal>
+      <Menu.Target>
+        <ActionIcon variant="subtle" color="gray" size="lg" radius="xl" aria-label={t("user.menu")}>
+          <UserAvatar size={22} />
+        </ActionIcon>
+      </Menu.Target>
+      <Menu.Dropdown aria-label={t("user.menu")}>
+        <Box px="sm" py={6}>
+          <Text fw={600} size="sm">
+            {t("user.signedInAs", { name: me.display_name })}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {me.email}
+          </Text>
+        </Box>
+        <Menu.Divider />
+        <Menu.Label>{t("user.theme")}</Menu.Label>
+        {themes.map(([value, label]) => (
+          <Menu.Item
+            key={value}
+            role="menuitemradio"
+            aria-checked={choice === value}
+            onClick={() => {
+              setChoice(value);
+            }}
+            rightSection={choice === value ? <Text size="xs">✓</Text> : null}
+          >
+            {t(label)}
+          </Menu.Item>
+        ))}
+      </Menu.Dropdown>
+    </Menu>
   );
 }

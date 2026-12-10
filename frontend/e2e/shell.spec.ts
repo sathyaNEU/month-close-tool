@@ -1,13 +1,14 @@
 // The frame (Stage 9a): who sees what, signed-out and unknown pages, and the theme.
-import { expect, expectAccessible, signIn, test } from "./kit";
+import { expect, expectAccessible, openModule, signIn, test } from "./kit";
 
 test("@smoke a preparer sees their navigation and home page, with no accessibility findings", async ({ page }) => {
   await signIn(page, "alice");
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Welcome, alice" })).toBeVisible();
-  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const nav = await openModule(page, "Journal Entry");
   await expect(nav.getByRole("link", { name: "Journals", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Approvals" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Account Reconciliations" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Waiting for your approval" })).toBeVisible();
   await expectAccessible(page);
 });
@@ -18,6 +19,7 @@ test("someone without access to journals sees only the home page", async ({ page
   await expect(page.getByRole("heading", { level: 1, name: "Welcome, carol" })).toBeVisible();
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await expect(nav.getByRole("link", { name: "Home" })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Journal Entry" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Journals", exact: true })).toHaveCount(0);
   await expectAccessible(page);
 });
