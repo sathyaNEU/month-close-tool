@@ -2586,6 +2586,12 @@ def _vitest(r: dict[str, StepResult], at_least: int = 25) -> tuple[bool, str]:
     return step.ok and passed == total and passed >= at_least, f"{passed}/{total} passed"
 
 
+def _vitest_file(r: dict[str, StepResult], path: str) -> tuple[bool, str]:
+    """Vitest ran the test file at ``path`` (its reporter lists each file it ran)."""
+    ran = path in _ANSI.sub("", r[_UI_TESTS].output)
+    return ran, f"{path} {'ran' if ran else 'did not run'}"
+
+
 def _budget(r: dict[str, StepResult]) -> tuple[bool, str]:
     step = r[_UI_BUILD]
     line = next((ln for ln in step.output.splitlines() if ln.startswith("UI_BUDGET ")), None)
@@ -4833,6 +4839,86 @@ def _gate_15b1() -> Gate:
 
 
 GATES["15b1"] = _gate_15b1()
+
+# ---------------------------------------------------------------------------------------------- Stage 15b-2
+
+
+def _adr_15b2(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0034-matching-commands.md"
+    recorded = adr.exists() and "Status: proposed with Stage 15b" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0034 {'records' if recorded else 'does not record'} 15b-2's decisions"
+
+
+_15B2_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The stand-in applies people's commands first, in order: a suggestion confirmed or rejected, a group "
+        "unmatched, items matched by hand within the match set's limits, held and released. A command whose items "
+        "changed since is refused whole, and the others still apply; a held item keeps its hold until a person or a "
+        "correction moves it; a retry writes the same rows, and replayed commands are refused",
+        lambda _: _tests("reference", "test_match_commands::", at_least=10),
+    ),
+    (
+        "The commands' contract: each kind's shape, and the match set's limits for matching by hand (a difference "
+        "always waits for a second person)",
+        lambda _: _tests("unit", "test_matching_commands::", at_least=14),
+    ),
+    (
+        "Migration V013 adds the commands' columns, every registered table matches its contract, and the match_ref "
+        "job applies its snapshot's commands through Delta, reporting each outcome in its result line and metrics",
+        lambda _: _tests(
+            "spark",
+            "test_every_registered_table_matches_its_contract",
+            "test_peoples_commands_in_the_snapshot_are_applied_first",
+            at_least=2,
+        ),
+    ),
+    (
+        "The API: a command is checked against the results as they are now; maker-checker with matching.command and "
+        "matching.approve, never one's own; a command ready to apply starts a run or waits for the one in progress; "
+        "each outcome is recorded when the run settles, a failed run gives its commands back; every POST replays, and "
+        "the authorization matrix holds",
+        lambda _: _combine(
+            _tests("app", "test_matching_commands::", at_least=8),
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "On the stack: two matches unmatched, matches by hand across them that a controller approves or declines, "
+        "each applied by the next run and read back, the moves naming their commands",
+        lambda _: _tests("e2e", "test_peoples_commands_are_applied_by_the_next_run_and_read_back"),
+    ),
+    (
+        "In the browser with axe: suggestions confirmed and rejected, a match by hand and an unmatch that a second "
+        "person approves on the approvals page, each applied by the next run and read back",
+        lambda _: _browser_tests(
+            "people's commands on the results are applied by the next run: confirm, reject, match by hand, unmatch"
+        ),
+    ),
+    (
+        "The UI's unit tests: a match by hand's difference and limits figured as the server figures them, and what a "
+        "selection of items allows",
+        lambda r: _combine(_vitest(r, at_least=91), _vitest_file(r, "src/matching/commands.test.ts")),
+    ),
+    ("ADR-0034 records 15b-2's decisions", _adr_15b2),
+]
+
+
+def _gate_15b2() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (15b-1): {name}", check)
+        for name, check in GATES["15b1"].criteria
+    ]
+    return Gate(
+        number="15b2",
+        title="Stage 15b-2: people's commands on matching results",
+        steps=_12a_steps("15b2"),
+        criteria=[*_15B2_CRITERIA, *regression],
+    )
+
+
+GATES["15b2"] = _gate_15b2()
 
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:

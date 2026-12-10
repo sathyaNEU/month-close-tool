@@ -1,5 +1,27 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, late night: 15b-2 built; the shared run's fixes)
+
+- **The shared run (9c to 13c) at 062bbdd** ended with three more failures, now fixed (a2803d8):
+  - **The clean install's vault check** reads a landed token as the installing user, whom the installer grants no personal data (ADR-0027). `verify --check-personal-data` now gives that user read of the two tables for that one check and takes it back; the clean install passes it, since it has sample data.
+  - **Two 12a criteria** counted one test too many of each (33 index checks, not 34; 9 paging tests with the read path's). The 12a summary said 34.
+  - **13a's check of `close-dev`** wanted the schema at 0019; the deployed migration job names its check after its own head, which a gate doesn't redeploy. It now accepts that head, 0019 or later.
+  - Its reports were not committed: the shared run now going replaces them.
+- **The shared run of every gate from 9c to 15b-1** is going on a fresh stack at a2803d8. Step 44 will be refused again (`close-dev`'s ledger, below).
+- **15b-2 built** ([stage-15b2-summary.md](stage-15b2-summary.md), [ADR-0034](../adr/0034-matching-commands.md)): people's commands on matching results.
+  - Confirm or reject a suggestion, unmatch a match, match by hand within the match set's limits, hold and release items.
+  - Each command names the items as the person saw them. The app checks it when it is made, and the next run, which the command starts, checks it again and applies it whole or refuses it.
+  - A second person approves a match by hand that leaves a difference and an unmatch of a confirmed group, never the one who asked.
+  - Migrations 0022 (`matching_commands`) and V013 (the lake's trail names the command), and the threat model's T53 to T55.
+  - Gate 15b-2 is defined. Its end-to-end and browser tests run on the stack in the gate.
+- **Next:**
+  1. the shared run finishes; commit its reports, fixing anything that fails but step 44;
+  2. gate 15b-2 on a fresh stack;
+  3. 15b-3: reason codes as configuration, comments, and exceptions with an owner.
+- **Waiting for you:**
+  - AI assistance (in scope, and which provider);
+  - how `close-dev` gets the current sample (a new catalog, you deleting the old ledger, or leaving it).
+
 ## Progress checkpoint (2026-12-10, night: 15c and 15b-1 built; gate 2b's small run sped up)
 
 - **15c built** ([stage-15c-summary.md](stage-15c-summary.md), [ADR-0032](../adr/0032-matching-builders.md)): the Matching module and its builders.

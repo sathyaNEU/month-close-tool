@@ -1123,7 +1123,7 @@ class MatchingItem(_Described):
     data_source_id: str
     role: str  # the side it is on: a, b or c
     item_version: int
-    status: Literal["open", "matched", "suggested", "in_transit", "voided"]
+    status: Literal["open", "matched", "suggested", "in_transit", "held", "voided"]  # held: set aside by a person
     group_id: str | None  # the live group that holds it
     suggestion_group_id: str | None  # the suggestion it is in, waiting for a person
     updated_run_id: str
@@ -1185,6 +1185,7 @@ class MatchingGroup(_Described):
     created_at: str
     updated_run_id: str
     updated_at: str
+    command_id: str | None = None  # Stage 15b-2: the command of a person that made the group or last changed it
 
 
 class MatchingGroupPage(_Described):
@@ -1224,11 +1225,55 @@ class MatchingMove(_Described):
     group_id: str | None
     reason: str
     at: str
+    command_id: str | None = None  # Stage 15b-2: the command of a person behind the move
 
 
 class MatchingItemHistory(_Described):
     item: MatchingItem
     moves: list[MatchingMove]
+
+
+class MatchingCommandItem(_Described):
+    """An item as the person saw it: its id and the version they read."""
+
+    item_id: str
+    item_version: int
+
+
+class MatchingCommand(_Described):
+    """A person's command on a match set's results (Stage 15b-2): what it asks, why, whether a second person approves
+    it first, and its outcome once a run applied or refused it. ``status`` moves from ``awaiting_approval`` (or
+    straight from ``queued``) to ``in_run`` when a run takes it, then ``applied`` or ``refused``; or it ends
+    ``declined`` or ``cancelled``. A match by hand records the currency and difference it leaves (``XXX`` and 0 across
+    currencies)."""
+
+    command_id: str
+    match_set_id: str
+    entity_id: str
+    kind: Literal["confirm", "reject", "manual_match", "unmatch", "hold", "release"]
+    group_id: str | None
+    items: list[MatchingCommandItem]
+    reason_code: str | None
+    comment: str
+    currency: str | None
+    difference_minor: int | None
+    needs_approval: bool
+    status: Literal["awaiting_approval", "queued", "in_run", "applied", "refused", "declined", "cancelled"]
+    requested_by: str
+    requested_at: str
+    decided_by: str | None
+    decided_at: str | None
+    decision_comment: str | None
+    run_id: str | None  # the run that took it last
+    outcome_reason: str | None  # why the run refused it
+    outcome_group_id: str | None  # the group it acted on, or the group a match by hand made
+    settled_at: str | None
+    row_version: int
+
+
+class MatchingCommandList(_Described):
+    items: list[MatchingCommand]
+    next_cursor: str | None = None  # send it back as ``cursor`` for the next page; None on the last
 
 
 class MatchSetCard(_Described):

@@ -69,6 +69,8 @@ PII_READERS = frozenset({"pii_viewer", "privacy_officer"})  # Stage 11d: pii.rea
 PRIVACY = frozenset({"privacy_officer"})  # pii.erase
 MATCH_RUNNERS = frozenset({"match_preparer", "controller"})  # Stage 15a: matching.run
 MATCH_READERS = MATCH_RUNNERS | {"match_approver", "auditor"}  # matching.read
+MATCH_COMMANDERS = frozenset({"match_preparer", "controller"})  # Stage 15b-2: matching.command
+MATCH_APPROVERS = frozenset({"match_approver", "controller"})  # matching.approve
 
 Rule = Callable[[str, str], bool]
 
@@ -170,7 +172,8 @@ RCO = RC + "/{entity_id}/{period}/{profile_id}"
 SR = "/api/v1/supporting/runs"  # Stage 8c-2
 MR = "/api/v1/matching/runs"  # Stage 15a
 MSR = "/api/v1/matching/sets/{match_set_id}"  # Stage 15b: a match set's results
-LISTED = {J: "journal_id", B: "batch_id", P: "period", R: "run_id", JR: "run_id", MR: "run_id"}  # allowed: listed
+MC = "/api/v1/matching/commands"  # Stage 15b-2: people's commands on them
+LISTED = {J: "journal_id", B: "batch_id", P: "period", R: "run_id", JR: "run_id", MR: "run_id", MC: "command_id"}
 QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need their entity and period
     "/api/v1/close/checklists": "entity_id=US01&period=2026-09",
     "/api/v1/flux": "entity_id=US01&period=2026-09",
@@ -261,6 +264,13 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", MSR + "/groups", in_us01(MATCH_READERS), None),
     ("GET", MSR + "/groups/{group_id}", in_us01(MATCH_READERS), None),
     ("GET", MSR + "/items/{item_id}/history", in_us01(MATCH_READERS), None),
+    # Stage 15b-2: commands on the results; the world's command waits for a second person (made by someone else)
+    ("POST", MSR + "/commands", in_us01(MATCH_COMMANDERS), "command"),
+    ("GET", MC, in_us01(MATCH_READERS), None),
+    ("GET", MC + "/{command_id}", in_us01(MATCH_READERS), None),
+    ("POST", MC + "/{command_id}:approve", in_us01(MATCH_APPROVERS), None),
+    ("POST", MC + "/{command_id}:decline", in_us01(MATCH_APPROVERS), None),
+    ("POST", MC + "/{command_id}:cancel", in_us01(MATCH_COMMANDERS), None),  # past authorization, only its maker's
     ("GET", "/api/v1/gl/balances", in_us01(READERS), None),
     ("GET", "/api/v1/gl/roll-forward", in_us01(READERS), None),
     ("POST", "/api/v1/erp/trial-balances", in_us01(INTEGRATIONS), "erp-csv"),
@@ -417,6 +427,9 @@ def _body(kind: Any) -> Any:
         return {"user_id": "matrix-target", "role": "auditor", "scope": "US01"}
     if kind == "group-grant":
         return {"group": "Matrix Group", "role": "auditor", "scope": "US01"}
+    if kind == "command":  # Stage 15b-2: unmatch the world's match, as the results show it
+        items = [{"item_id": i, "item_version": 1} for i in RESULT_ITEMS]
+        return {"entity_id": "US01", "kind": "unmatch", "group_id": RESULT_GROUP, "items": items}
     return kind
 
 
@@ -720,11 +733,23 @@ def world(client: TestClient, engine: Engine, lake: ReferenceBackend) -> dict[st
     assert opened.status_code == 201, opened.text
     item = next(i for i in opened.json()["items"] if i["user_id"] == PREPARER)  # not a matrix user: no self-review
     (group_item,) = opened.json()["group_items"]
+    command_id = uuid.uuid4()  # Stage 15b-2: a command on the world's match, waiting for a second person
+    with engine.begin() as tx:
+        tx.execute(
+            text(
+                "INSERT INTO matching_commands (command_id, match_set_id, entity_id, kind, items, item_ids, "
+                "needs_approval, status, requested_by) VALUES (:id, :ms, 'US01', 'hold', CAST(:items AS jsonb), "
+                "CAST(:ids AS text[]), true, 'awaiting_approval', 'matrix-maker')"
+            ),
+            {"id": command_id, "ms": MS_ID, "items": '[{"item_id": "i-matrix-a", "item_version": 1}]',
+             "ids": ["i-matrix-a"]},
+        )  # fmt: skip
     return {
         **world,
         "review_id": opened.json()["review_id"],
         "review_item": item["assignment_id"],
         "review_group_item": group_item["assignment_id"],
+        "command_id": str(command_id),
     }
 
 

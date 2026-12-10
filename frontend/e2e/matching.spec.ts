@@ -2,7 +2,10 @@
 // and settled by the stand-in job, its results (Stage 15b), the data sources and the runs; and a match set built on
 // screen, through maker-checker by two people, then run. The sample step activates the bank template's data sources
 // and match set (tools/ui_sample_data.py); the lake holds the generator's tiny data on the gate's stack.
-import type { APIRequestContext, Page } from "@playwright/test";
+// Stage 15b-2: people's commands on a match set's results, each applied by the next run and read back: suggestions
+// confirmed and rejected, a match by hand that leaves a difference and a group unmatched, both approved by a second
+// person on the approvals page.
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import { apiAs, choose, expect, expectAccessible, navigate, signIn, test, unique, workIn } from "./kit";
 
@@ -188,4 +191,165 @@ test("a data source and a match set built on screen, approved and activated by a
 
   await retire(page, setUrl);
   await retire(page, sourceUrl);
+});
+
+interface Version {
+  config_id: string;
+  version: number;
+  etag: string;
+  status: string;
+}
+
+/** A configuration made by alice and approved and activated by dave, through the API. */
+async function activated(request: APIRequestContext, resource: string, spec: Record<string, unknown>): Promise<void> {
+  await apiAs(request, "alice");
+  const made = await request.post(`/api/v1/${resource}`, {
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    data: { effective_from: "2026-10-01", spec },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  let version = (await made.json()) as Version;
+  for (const [verb, who] of [["submit", "alice"], ["approve", "dave"], ["activate", "dave"]] as const) {
+    await apiAs(request, who);
+    const moved = await request.post(`/api/v1/${resource}/${version.config_id}/versions/${String(version.version)}:${verb}`, {
+      headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": version.etag },
+    });
+    expect(moved.status(), await moved.text()).toBe(200);
+    version = (await moved.json()) as Version;
+  }
+  expect(version.status).toBe("active");
+}
+
+/** A run of the match set in US01 by alice, through the API, waited for until it settles. */
+async function settledRun(request: APIRequestContext, matchSetId: string): Promise<void> {
+  await apiAs(request, "alice");
+  const started = await request.post("/api/v1/matching/runs", {
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    data: { match_set_id: matchSetId, entity_id: "US01" },
+  });
+  expect(started.status(), await started.text()).toBe(202);
+  const runId = ((await started.json()) as { run_id: string }).run_id;
+  await expect
+    .poll(async () => ((await (await request.get(`/api/v1/matching/runs/${runId}`)).json()) as { status: string }).status, {
+      timeout: 300_000,
+      intervals: [2_000],
+    })
+    .toBe("succeeded");
+}
+
+/** Wait until no command of the match set waits for a run, as its Commands tab shows it. */
+async function allApplied(page: Page, results: Locator): Promise<void> {
+  await results.getByRole("tab", { name: "Commands" }).click();
+  await expect(results.getByText("No command is waiting.")).toBeVisible({ timeout: 400_000 }); // it refreshes meanwhile
+}
+
+test("people's commands on the results are applied by the next run: confirm, reject, match by hand, unmatch", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(900_000); // five runs of the stand-in job on the stack
+  // A copy of the bank template whose first rule suggests its matches, so each pair waits for a person.
+  await apiAs(request, "alice");
+  const template = await activeSpec(request, "match-sets", TEMPLATE);
+  const id = `t3_cmd_${Date.now().toString(36)}`;
+  const name = unique("Bank credits by hand");
+  const rules = (template.pass_rules as Record<string, unknown>[]).map((r, i) => (i === 0 ? { ...r, outcome: "suggested" } : r));
+  await activated(request, "match-sets", {
+    ...template,
+    match_set_id: id,
+    name,
+    pass_rules: rules,
+    manual_match: { max_difference_minor: 100_000_000, one_currency: true, second_person: "with_difference" },
+  });
+  await settledRun(request, id);
+
+  await signIn(page, "alice");
+  await page.goto("/");
+  await workIn(page, "US01");
+  await page.goto(`/matching/sets/${id}`);
+  const results = page.getByRole("region", { name: "Results in US01" });
+  const suggestions = page.getByRole("table", { name: "Suggestions" });
+  await expect(suggestions.getByRole("row")).toHaveCount(4); // the header and three pairs
+  await expectAccessible(page);
+
+  // One suggestion confirmed, two rejected, each on its own page (the list changes as the runs apply them); the
+  // first starts a run, and the others wait for the next.
+  const pages = await suggestions.getByRole("link").evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? ""));
+  expect(pages).toHaveLength(3);
+  for (const [i, href] of pages.entries()) {
+    await page.goto(href);
+    await expect(page.getByRole("heading", { level: 1, name: "Match group" })).toBeVisible();
+    const verb = i === 0 ? "Confirm" : "Reject";
+    await page.getByRole("button", { name: verb }).click();
+    const dialog = page.getByRole("dialog", { name: `${verb} this suggestion` });
+    if (i === 0) await dialog.getByLabel("Reason code").fill("same_payout");
+    else await dialog.getByLabel("Comment").fill("not the same payout");
+    await expectAccessible(page);
+    await dialog.getByRole("button", { name: "Send" }).click();
+    await expect(dialog).toBeHidden();
+  }
+  await page.goto(`/matching/sets/${id}`);
+  await allApplied(page, results);
+  await results.getByRole("tab", { name: "Done" }).click();
+  await expect(page.getByRole("table", { name: "Done" }).getByRole("row").filter({ hasText: "Applied" })).toHaveCount(3);
+  await expectAccessible(page);
+  await results.getByRole("tab", { name: "Matches" }).click();
+  await expect(page.getByRole("table", { name: "Matches" }).getByRole("row").filter({ hasText: "Confirmed" })).toHaveCount(1);
+
+  // Across by hand: a payout and another pair's bank line, which leaves a difference.
+  await results.getByRole("tab", { name: "Held" }).click();
+  const held = page.getByRole("table", { name: "Held" });
+  await expect(held.getByRole("row")).toHaveCount(5);
+  const payout = held.getByRole("row").filter({ hasText: "Side a" }).first();
+  const amount = await payout.getByRole("cell").nth(5).textContent();
+  const line = held.getByRole("row").filter({ hasText: "Side b" }).filter({ hasNotText: amount ?? "" }).first();
+  await payout.getByRole("checkbox").check();
+  await line.getByRole("checkbox").check();
+  await results.getByRole("button", { name: "Match by hand" }).click();
+  const byHand = page.getByRole("dialog", { name: "Match 2 items by hand" });
+  await expect(byHand.getByText("A second person approves it first.")).toBeVisible();
+  await expectAccessible(page);
+  await byHand.getByLabel("Reason code").fill("timing_difference");
+  await byHand.getByRole("button", { name: "Send" }).click();
+  await expect(byHand).toBeHidden();
+
+  // The confirmed group unmatched: a confirmed group waits for a second person too.
+  await results.getByRole("tab", { name: "Matches" }).click();
+  await page.getByRole("table", { name: "Matches" }).getByRole("row").filter({ hasText: "Confirmed" }).getByRole("button", { name: "Unmatch" }).click();
+  const unmatch = page.getByRole("dialog", { name: "Unmatch this group" });
+  await expect(unmatch.getByText("A second person approves it first.")).toBeVisible();
+  await unmatch.getByRole("button", { name: "Send" }).click();
+  await expect(unmatch).toBeHidden();
+  await results.getByRole("tab", { name: "Commands" }).click();
+  await expect(page.getByRole("table", { name: "Waiting" }).getByRole("row").filter({ hasText: "Waiting for approval" })).toHaveCount(2);
+  await expectAccessible(page);
+
+  // dave approves both on the approvals page; alice could not.
+  await signIn(page, "dave");
+  await page.goto("/approvals");
+  await workIn(page, "US01");
+  const waiting = page.getByRole("table", { name: "Matching commands waiting for a second person" });
+  await expect(waiting.getByRole("row").filter({ hasText: id })).toHaveCount(2);
+  await expectAccessible(page);
+  for (let i = 0; i < 2; i += 1) {
+    await waiting.getByRole("row").filter({ hasText: id }).first().getByRole("button", { name: "Approve" }).click();
+    const approve = page.getByRole("dialog", { name: "Approve this command" });
+    await approve.getByLabel("Comment").fill("agreed with treasury");
+    await approve.getByRole("button", { name: "Approve" }).click();
+    await expect(approve).toBeHidden();
+  }
+  await expect(waiting.getByRole("row").filter({ hasText: id })).toHaveCount(0);
+
+  // Applied by the next runs and read back: a group matched by hand, and the unmatched pair's items held.
+  await signIn(page, "alice");
+  await page.goto(`/matching/sets/${id}`);
+  await allApplied(page, results);
+  await results.getByRole("tab", { name: "Matches" }).click();
+  const matches = page.getByRole("table", { name: "Matches" });
+  await expect(matches.getByRole("row")).toHaveCount(2); // the header, and the one group left: matched by hand
+  await expect(matches.getByRole("row").nth(1)).toContainText("By hand");
+  await expect(matches.getByRole("row").nth(1)).toContainText("Confirmed");
+  await results.getByRole("tab", { name: "Held" }).click();
+  await expect(page.getByRole("table", { name: "Held" }).getByRole("row")).toHaveCount(5); // two left, two unmatched
+  await expectAccessible(page);
 });

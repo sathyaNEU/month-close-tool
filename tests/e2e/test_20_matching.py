@@ -9,6 +9,11 @@
 4. A rerun matches nothing more and writes nothing. dave sees both runs; carol, with no entities, none.
 5. Stage 15b: the results read back through the read path are the plan's: every item with its status, amount and
    date, the matches as the plan grouped the items, a group's members, and an item's moves.
+6. Stage 15b-2, on a match set of its own: alice unmatches two matches, and each command starts the run that applies
+   it (or waits for the one in progress); their items are held, and the waterfall doesn't match them again. She
+   matches them across by hand, which leaves a difference: dave, a controller, approves one and declines the other,
+   and the next run makes the approved one a manual group with its difference. Each command's outcome is recorded,
+   and the moves name the command behind them.
 """
 
 from __future__ import annotations
@@ -63,8 +68,8 @@ def _match(alice: User, match_set_id: str) -> dict[str, Any]:
     return settled
 
 
-def test_a_match_set_runs_on_the_stack_as_the_reference_matcher_decides_and_a_rerun_writes_nothing() -> None:
-    alice, carol, dave = User("alice"), User("carol"), User("dave")
+def _own_match_set(alice: User, dave: User, **changes: Any) -> tuple[MatchSet, dict[str, DataSource]]:
+    """The bank template and its data sources under names of their own, active in US01."""
     suffix = uuid.uuid4().hex[:8]
     template = BY_ID[TEMPLATE]
     renamed: dict[str, DataSource] = {}
@@ -72,11 +77,16 @@ def test_a_match_set_runs_on_the_stack_as_the_reference_matcher_decides_and_a_re
         spec = SOURCES[binding.source_id].model_dump(mode="json") | {"source_id": f"{binding.source_id[:12]}_{suffix}"}
         _activate(alice, dave, "data-sources", spec)
         renamed[binding.source_id] = DataSource.model_validate(spec)
-    spec = template.model_dump(mode="json") | {"match_set_id": f"t3_{suffix}"}
+    spec = template.model_dump(mode="json") | {"match_set_id": f"t3_{suffix}"} | changes
     spec["sources"] = [b | {"source_id": renamed[b["source_id"]].source_id} for b in spec["sources"]]
     _activate(alice, dave, "match-sets", spec)
-    match_set = MatchSet.model_validate(spec)
     _rates_in_the_lake(alice)  # the generator's tiny data, written once
+    return MatchSet.model_validate(spec), renamed
+
+
+def test_a_match_set_runs_on_the_stack_as_the_reference_matcher_decides_and_a_rerun_writes_nothing() -> None:
+    alice, carol, dave = User("alice"), User("carol"), User("dave")
+    match_set, renamed = _own_match_set(alice, dave)
 
     first = _match(alice, match_set.match_set_id)
     assert first["status"] == "succeeded", first
@@ -132,3 +142,93 @@ def _matches(items: Iterable[Mapping[str, Any]]) -> set[frozenset[str]]:
         if item["group_id"]:
             held[str(item["group_id"])].add(str(item["item_id"]))
     return {frozenset(ids) for ids in held.values()}
+
+
+def _command(user: User, match_set_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    made = _post(user, f"/api/v1/matching/sets/{match_set_id}/commands", {"entity_id": "US01", **body})
+    assert made.status_code == 201, made.text
+    command: dict[str, Any] = made.json()
+    return command
+
+
+def _outcome(user: User, command_id: str) -> dict[str, Any] | None:
+    found: dict[str, Any] = user.http.get(f"/api/v1/matching/commands/{command_id}").json()
+    return found if found["status"] in {"applied", "refused", "declined", "cancelled"} else None
+
+
+def _applied(user: User, command_id: str) -> dict[str, Any]:
+    done: dict[str, Any] = wait_until(lambda: _outcome(user, command_id), 600, interval=2, what="the command's run")
+    assert done["status"] == "applied", done
+    return done
+
+
+def _items(user: User, match_set_id: str) -> dict[str, dict[str, Any]]:
+    page = user.http.get(f"/api/v1/matching/sets/{match_set_id}/items?entity_id=US01&page_size=500")
+    assert page.status_code == 200, page.text
+    return {i["item_id"]: i for i in page.json()["items"]}
+
+
+def test_peoples_commands_are_applied_by_the_next_run_and_read_back() -> None:
+    alice, dave = User("alice"), User("dave")
+    limits = {"manual_match": {"max_difference_minor": 10**9, "one_currency": True, "second_person": "with_difference"}}
+    match_set, _ = _own_match_set(alice, dave, **limits)
+    ms = match_set.match_set_id
+    assert _match(alice, ms)["status"] == "succeeded"
+    items = _items(alice, ms)
+    pairs = sorted(
+        (group, *sorted(ids, key=lambda i: items[i]["role"]))
+        for group, ids in {g: [i for i, r in items.items() if r["group_id"] == g] for g in
+                           {r["group_id"] for r in items.values() if r["group_id"]}}.items()
+    )  # fmt: skip
+    (g1, a1, b1), (g2, a2, b2) = pairs[:2]
+
+    # Unmatching: the first command starts a run; the second waits for it, then the settling starts the next.
+    unmatched = [
+        _command(alice, ms, {"kind": "unmatch", "group_id": g, "reason_code": "wrong_pair",
+                             "items": [{"item_id": i, "item_version": items[i]["item_version"]} for i in (a, b)]})
+        for g, a, b in ((g1, a1, b1), (g2, a2, b2))
+    ]  # fmt: skip
+    for made in unmatched:
+        assert made["needs_approval"] is False
+        _applied(alice, made["command_id"])
+    held = _items(alice, ms)
+    assert {i: held[i]["status"] for i in (a1, b1, a2, b2)} == dict.fromkeys((a1, b1, a2, b2), "held")
+    history = alice.http.get(f"/api/v1/matching/sets/{ms}/items/{a1}/history?entity_id=US01").json()
+    last = history["moves"][-1]
+    assert (last["from_status"], last["to_status"], last["reason"], last["command_id"]) == (
+        "matched", "held", "unmatched", unmatched[0]["command_id"],
+    )  # fmt: skip
+    group = dave.http.get(f"/api/v1/matching/sets/{ms}/groups/{g1}?entity_id=US01").json()["group"]
+    assert (group["status"], group["reason_code"], group["command_id"]) == (
+        "unmatched", "wrong_pair", unmatched[0]["command_id"],
+    )  # fmt: skip
+
+    # Across by hand, each leaving a difference: dave approves one and declines the other.
+    def by_hand(a: str, b: str) -> dict[str, Any]:
+        refs = [{"item_id": i, "item_version": held[i]["item_version"]} for i in (a, b)]
+        return _command(alice, ms, {"kind": "manual_match", "items": refs, "reason_code": "timing_difference"})
+
+    first, second = by_hand(a1, b2), by_hand(a2, b1)
+    for made in (first, second):
+        assert (made["status"], made["needs_approval"]) == ("awaiting_approval", True), made
+        assert made["difference_minor"] != 0
+    own = _post(alice, f"/api/v1/matching/commands/{first['command_id']}:approve", {"comment": "mine"})
+    assert own.status_code == 403, own.text  # a match preparer doesn't approve, let alone their own
+    no = _post(dave, f"/api/v1/matching/commands/{second['command_id']}:decline", {"comment": "not the same payout"})
+    assert (no.status_code, no.json()["status"]) == (200, "declined"), no.text
+    yes = _post(dave, f"/api/v1/matching/commands/{first['command_id']}:approve", {"comment": "agreed"})
+    assert yes.status_code == 200, yes.text
+    done = _applied(alice, first["command_id"])
+    after = _items(alice, ms)
+    manual = after[a1]["group_id"]
+    assert manual == after[b2]["group_id"] == done["outcome_group_id"]
+    made = dave.http.get(f"/api/v1/matching/sets/{ms}/groups/{manual}?entity_id=US01").json()["group"]
+    assert (made["match_type"], made["status"], made["difference_minor"], made["command_id"]) == (
+        "manual", "confirmed", first["difference_minor"], first["command_id"],
+    )  # fmt: skip
+    assert (after[a2]["status"], after[b1]["status"]) == ("held", "held")  # the declined one changed nothing
+
+    # A rerun keeps all of it: the holds hold, and the manual group stands.
+    again = _match(alice, ms)
+    assert again["status"] == "succeeded", again
+    assert again["totals"]["rows"] == dict.fromkeys(again["totals"]["rows"], 0)

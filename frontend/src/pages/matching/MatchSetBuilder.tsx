@@ -47,7 +47,15 @@ import {
 } from "../../matching/builder";
 import { calendarProblem, ConditionEditor, newCondition } from "../../matching/ConditionEditor";
 import { ExprInput } from "../../matching/ExprInput";
-import { asMatchSet, type MatchSetSpec, type PassRule, type Role, type TimingRule } from "../../matching/spec";
+import {
+  asMatchSet,
+  DEFAULT_MANUAL,
+  type ManualMatchSpec,
+  type MatchSetSpec,
+  type PassRule,
+  type Role,
+  type TimingRule,
+} from "../../matching/spec";
 import { Add, TrashCan } from "../../ui/icons";
 import { Panel } from "../../ui/page";
 import { BuilderFrame, useUnreadable, type Validity } from "./BuilderFrame";
@@ -180,6 +188,7 @@ function Builder({ start, effective: startEffective, configId, editing }: {
       <Rules spec={spec} set={set} catalog={catalog.data} bound={bound} onValidity={onValidity} />
       <Timing spec={spec} set={set} catalog={catalog.data} bound={bound} onValidity={onValidity} />
       <Owners spec={spec} set={set} />
+      <ByHand spec={spec} set={set} />
     </BuilderFrame>
   );
 }
@@ -875,6 +884,57 @@ function Owners({ spec, set }: { spec: MatchSetSpec; set: Setter }) {
             }}
           />
         )}
+      </SimpleGrid>
+    </Panel>
+  );
+}
+
+/** What a person may match by hand (Stage 15b-2): the largest difference it may leave, in minor units; whether its
+ * items are in one currency; and whether every match by hand waits for a second person, or those that leave a
+ * difference. */
+function ByHand({ spec, set }: { spec: MatchSetSpec; set: Setter }) {
+  const limits = spec.manual_match ?? DEFAULT_MANUAL;
+  const put = (change: Partial<ManualMatchSpec>) => {
+    set({ manual_match: { ...limits, ...change } });
+  };
+  return (
+    <Panel title={t("matching.builder.byHand")}>
+      <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
+        <NumberInput
+          id="match-set-max-difference"
+          label={t("matching.builder.maxDifference")}
+          description={t("matching.builder.maxDifferenceHelp")}
+          value={limits.max_difference_minor}
+          min={0}
+          max={Number.MAX_SAFE_INTEGER}
+          allowDecimal={false}
+          allowNegative={false}
+          onChange={(value) => {
+            put({ max_difference_minor: typeof value === "number" ? value : Number(value) || 0 });
+          }}
+        />
+        <Select
+          id="match-set-second-person"
+          label={t("matching.builder.secondPerson")}
+          data={[
+            { value: "with_difference", label: t("matching.builder.secondPerson.with_difference") },
+            { value: "always", label: t("matching.builder.secondPerson.always") },
+          ]}
+          value={limits.second_person}
+          allowDeselect={false}
+          onChange={(value) => {
+            put({ second_person: value === "always" ? "always" : "with_difference" });
+          }}
+        />
+        <Checkbox
+          id="match-set-one-currency"
+          mt="xl"
+          label={t("matching.builder.oneCurrency")}
+          checked={limits.one_currency}
+          onChange={(e) => {
+            put({ one_currency: e.currentTarget.checked });
+          }}
+        />
       </SimpleGrid>
     </Panel>
   );

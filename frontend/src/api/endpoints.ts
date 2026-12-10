@@ -3,11 +3,6 @@ import { request, type Answer } from "./client";
 import type {
   AccessReview,
   AccessReviewSummary,
-  Found,
-  GroupAssignment,
-  WorkspaceDirectory,
-  PiiErasure,
-  Revealed,
   Assignment,
   Attachment,
   AuditEventList,
@@ -17,30 +12,44 @@ import type {
   BatchStatus,
   ChainVerification,
   Checklist,
+  CloseTask,
+  CloseTaskDetail,
+  CommandBody,
   ConfigVersion,
   ConfigVersionSummary,
   Delegation,
   ErpExtract,
   ErpTieOut,
-  GeneratedReconciliations,
-  ItemAdded,
-  CloseTask,
-  CloseTaskDetail,
   Flux,
+  Found,
+  GeneratedReconciliations,
+  GroupAssignment,
   HistoryEntry,
+  ItemAdded,
   Journal,
+  JournalCount,
   JournalDraft,
   JournalImport,
   JournalImportRecord,
-  JournalCount,
-  JournalingRun,
   JournalList,
   JournalSetup,
+  JournalingRun,
   LedgerLines,
+  MatchSetLibrary,
+  MatchingCatalog,
+  MatchingCommand,
+  MatchingCommandList,
+  MatchingGroupDetail,
+  MatchingGroupPage,
+  MatchingItemHistory,
+  MatchingItemPage,
+  MatchingRun,
+  MatchingRunList,
   Notification,
   Page,
   Period,
   Person,
+  PiiErasure,
   PostingRun,
   PostingTieOut,
   Reconciliation,
@@ -49,20 +58,14 @@ import type {
   ReconciliationSummary,
   RecurringSchedule,
   RefreshedReconciliations,
+  Revealed,
   RoleInfo,
+  RollForward,
   SupportingRun,
   SupportingRunList,
-  MatchingCatalog,
-  MatchingGroupDetail,
-  MatchingGroupPage,
-  MatchingItemHistory,
-  MatchingItemPage,
-  MatchingRun,
-  MatchingRunList,
-  MatchSetLibrary,
   UserRoles,
-  RollForward,
   WhoAmI,
+  WorkspaceDirectory,
 } from "./types";
 
 export interface JournalQuery {
@@ -111,6 +114,18 @@ export interface MatchingGroupQuery {
   page_size?: number;
   cursor?: string;
 }
+
+/** Which commands to list (Stage 15b-2): in the caller's entities, newest first. */
+export interface MatchingCommandQuery {
+  entity_id?: string;
+  match_set_id?: string;
+  status?: readonly string[];
+  mine?: boolean;
+  limit?: number;
+  cursor?: string;
+}
+
+export type CommandVerb = "approve" | "decline" | "cancel";
 
 export const api = {
   whoami: (signal?: AbortSignal) => data(request<WhoAmI>("/api/v1/whoami", { signal })),
@@ -242,6 +257,25 @@ export const api = {
         `/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/items/${encodeURIComponent(itemId)}/history`,
         { query: { entity_id: entityId }, signal },
       ),
+    ),
+  // Stage 15b-2: people's commands on a match set's results, and a second person's decision.
+  matchingCommands: (query: MatchingCommandQuery, signal?: AbortSignal) =>
+    data(request<MatchingCommandList>("/api/v1/matching/commands", { query: { ...query }, signal })),
+  createMatchingCommand: (matchSetId: string, body: CommandBody, key: string) =>
+    data(
+      request<MatchingCommand>(`/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/commands`, {
+        method: "POST",
+        body,
+        idempotencyKey: key,
+      }),
+    ),
+  decideMatchingCommand: (commandId: string, verb: CommandVerb, comment: string, key: string) =>
+    data(
+      request<MatchingCommand>(`/api/v1/matching/commands/${encodeURIComponent(commandId)}:${verb}`, {
+        method: "POST",
+        ...(verb === "cancel" ? {} : { body: { comment } }),
+        idempotencyKey: key,
+      }),
     ),
   // Stage 8c-2: supporting-balances runs.
   supportingRuns: (entityId: string, cursor?: string, signal?: AbortSignal) =>

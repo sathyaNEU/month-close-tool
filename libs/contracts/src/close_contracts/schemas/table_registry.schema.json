@@ -1896,6 +1896,11 @@
           "item_count",
           "int",
           true
+        ],
+        [
+          "command_id",
+          "string",
+          true
         ]
       ],
       "natural_key": [
@@ -1956,6 +1961,11 @@
         ],
         [
           "entity_id",
+          "string",
+          true
+        ],
+        [
+          "command_id",
           "string",
           true
         ]

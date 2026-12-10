@@ -9,6 +9,9 @@
   attempt pinned, though the landing table has grown since; nothing is written twice.
 - **Refusals and fencing:** a tampered snapshot, another entity's snapshot, and a match set that doesn't cover the
   entity write nothing; a writer fenced between its commits writes no groups or items.
+- **People's commands** (Stage 15b-2) in the snapshot are applied first, in order: a group unmatched holds its items
+  and names its command in the lake; a stale command is refused; each outcome is in the result line and the run's
+  metrics, and the commands don't change the configuration's hash.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from pyspark.sql import functions as F
 from close_contracts.canonical_json import content_sha256
 from close_contracts.config.match_set import MatchSet
 from close_contracts.default_sources import DEFAULT_SOURCES
+from close_contracts.matching_commands import CommandKind, ItemRef, MatchingCommand
 from close_contracts.personal import TEST_KEY, Tokenizer
 from close_contracts.resolver import PathTableResolver
 from close_contracts.table_schemas import ITEM_FIELD_NAMES, REGISTRY
@@ -285,3 +289,71 @@ def test_refusals_and_a_fenced_writer_commit_no_items(
     assert _lake_rows(spark, root, Tables.MATCH_GROUP_ITEMS)  # committed before the newer claim
     assert _lake_rows(spark, root, Tables.MATCH_GROUPS) == []
     assert _lake_rows(spark, root, Tables.MATCH_ITEMS) == []
+
+
+def test_peoples_commands_in_the_snapshot_are_applied_first_and_their_outcomes_reported(
+    spark: SparkSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _lake(tmp_path)
+    bank = BY_ID[BANK]
+    assert _run(monkeypatch, capsys, root, snapshot(bank), run="a" * 32, token=1)[0] == 0
+    items = {r["item_id"]: r for r in _lake_rows(spark, root, Tables.MATCH_ITEMS)}
+    group = min(r["group_id"] for r in _lake_rows(spark, root, Tables.MATCH_GROUPS) if r["status"] == "active")
+    members = sorted(i for i, r in items.items() if r["group_id"] == group)
+    unmatch = MatchingCommand(
+        kind=CommandKind.UNMATCH,
+        match_set_id=BANK,
+        entity_id=ENTITY,
+        group_id=group,
+        items=tuple(ItemRef(item_id=i, item_version=items[i]["item_version"]) for i in members),
+        reason_code="wrong_pair",
+    )
+    stale = MatchingCommand(
+        kind=CommandKind.RELEASE,
+        match_set_id=BANK,
+        entity_id=ENTITY,
+        items=(ItemRef(item_id=members[0], item_version=9),),
+    )
+    content = {
+        **snapshot(bank),
+        "commands": [
+            {"command_id": "c-1", "command": unmatch.model_dump(mode="json")},
+            {"command_id": "c-2", "command": stale.model_dump(mode="json")},
+        ],
+    }
+    code, result = _run(monkeypatch, capsys, root, content, run="b" * 32, token=2)
+    assert code == 0, result
+    assert result["command_outcomes"] == [
+        {"command_id": "c-1", "kind": "unmatch", "outcome": "applied", "reason": None, "group_id": group},
+        {
+            "command_id": "c-2",
+            "kind": "release",
+            "outcome": "refused",
+            "reason": f"item {members[0]} is at version 1 now, not 9",
+            "group_id": None,
+        },
+    ]
+    assert (result["commands"], result["groups"]["unmatched"]) == ({"applied": 1, "refused": 1}, 1)
+    assert result["configuration_hash"] == match_reference.configuration_hash(snapshot(bank))  # not the commands'
+    groups = {r["group_id"]: r for r in _lake_rows(spark, root, Tables.MATCH_GROUPS)}
+    assert (groups[group]["status"], groups[group]["reason_code"], groups[group]["command_id"]) == (
+        "unmatched",
+        "wrong_pair",
+        "c-1",
+    )
+    after = {r["item_id"]: r for r in _lake_rows(spark, root, Tables.MATCH_ITEMS)}
+    assert {i: (after[i]["status"], after[i]["group_id"]) for i in members} == dict.fromkeys(members, ("held", None))
+    moves = [r for r in _lake_rows(spark, root, Tables.MATCH_ITEM_STATE_LOG) if r["run_id"] == "b" * 32]
+    assert _by(moves, "item_id", "from_status", "to_status", "reason", "command_id") == {
+        (i, "matched", "held", "unmatched", "c-1") for i in members
+    }
+    resolver = PathTableResolver(lake_root=root.as_uri())
+    metrics = read_table(spark, resolver, Tables.OPS_RUN_METRICS).where(F.col("run_id") == "b" * 32)
+    counted = {r["metric"]: r["value"] for r in metrics.toArrow().to_pylist() if r["metric"].startswith("commands.")}
+    assert counted == {"commands.applied": 1, "commands.refused": 1}
+
+    # The next run without commands keeps the hold: the waterfall doesn't match the pair again.
+    before = _versions(spark, root)
+    code, again = _run(monkeypatch, capsys, root, snapshot(bank), run="c" * 32, token=3)
+    assert (code, again["rows"], again["command_outcomes"]) == (0, dict.fromkeys(again["rows"], 0), [])
+    assert _versions(spark, root) == before

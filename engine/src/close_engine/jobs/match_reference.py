@@ -7,7 +7,7 @@ Stage 3 scores against the generator's answer key, continued from the match set'
 1. **Claim** the writer fence with this attempt's token (first action).
 2. **Read the snapshot** the run was started with, as ``close_ledger_reader`` through ``job_config_snapshots``, and
    recompute its SHA-256: a mismatch is refused. It holds the active versions of the match set and of the data sources
-   it binds, and the entity.
+   it binds, the entity, and from Stage 15b the people's commands the run applies first, in the order they were made.
 3. **Pin the inputs.** The first attempt records in ``ops.run_metrics``, once per run, the Delta version of every table
    the run reads: the landing tables, ``ref.calendars``, and the match set's own tables. Every attempt reads at those
    versions, so a retry sees what the first attempt saw, the match set's state before the run included, and decides
@@ -19,7 +19,8 @@ Stage 3 scores against the generator's answer key, continued from the match set'
    deterministic keys, but those of the two current-state tables (items and groups), which update what differs, and
    every MERGE names the partitions it writes. A crash part way is completed by the retry. Then the run's totals in
    ``ops.run_metrics``, and its manifest.
-6. **Check** the fence again, and print one ``CLOSE_JOB_RESULT`` line with the run's totals.
+6. **Check** the fence again, and print one ``CLOSE_JOB_RESULT`` line with the run's totals and each command's
+   outcome (applied, or refused with the reason), which the app records when it settles the run.
 
 A refusal is a result, not a failure: the run ends ``refused`` with the reason, and its items are not written, so
 nothing it decided takes effect.
@@ -41,6 +42,7 @@ from pyspark.sql import functions as F
 from close_contracts.canonical_json import content_sha256
 from close_contracts.config.data_source import DataSource
 from close_contracts.config.match_set import MatchSet
+from close_contracts.matching_commands import MatchingCommand
 from close_contracts.resolver import TableResolver, resolver_for
 from close_contracts.table_schemas import ALL_TABLES, REGISTRY, TableSchema
 from close_contracts.tables import LogicalTable, Tables
@@ -95,6 +97,18 @@ def configuration_from(snapshot: Mapping[str, Any]) -> tuple[MatchSet, list[Data
     if missing:
         raise RefusedError(f"the snapshot lacks the data sources {missing}")
     return match_set, [sources[s] for s in bound], str(snapshot["entity_id"])
+
+
+def commands_from(snapshot: Mapping[str, Any]) -> list[tuple[str, MatchingCommand]]:
+    """The people's commands the run applies first (Stage 15b), in the order the app put them: refused if one is
+    malformed, since the app checks each with the same contract when it records it."""
+    out: list[tuple[str, MatchingCommand]] = []
+    for entry in snapshot.get("commands", ()):
+        try:
+            out.append((str(entry["command_id"]), MatchingCommand.model_validate(entry["command"])))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RefusedError(f"the snapshot holds a malformed command: {exc}") from None
+    return out
 
 
 def configuration_hash(snapshot: Mapping[str, Any]) -> str:
@@ -245,6 +259,7 @@ class _Job:
         rows = [self.metric(f"control_total.{k}", where, int(totals[k])) for k in _COUNTED]
         rows += [self.metric(f"status.{k}", where, int(v)) for k, v in totals["statuses"].items()]
         rows += [self.metric(f"groups.{k}", where, int(v)) for k, v in totals["groups"].items()]
+        rows += [self.metric(f"commands.{k}", where, int(v)) for k, v in totals["commands"].items()]
         rows += [
             self.metric(f"rule.{name}", f"{where}/{rule}", int(value))
             for rule, metrics in totals["by_rule"].items()
@@ -325,7 +340,15 @@ def _prepare(
     at = job.ctx.requested_at.astimezone(UTC)  # the run's clock: jobs never read the wall clock
     state = job.state(match_set_id, [s.source_id for s in sources], pins)
     plan = plan_run(
-        match_set, entity_id, rows, state, run_id=job.ctx.run_id, at=at, as_of=at.date(), calendars=calendars
+        match_set,
+        entity_id,
+        rows,
+        state,
+        run_id=job.ctx.run_id,
+        at=at,
+        as_of=at.date(),
+        calendars=calendars,
+        commands=commands_from(snapshot),
     )
     return snapshot, plan, pins
 
@@ -369,6 +392,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "match_set_version": int(snapshot["match_set"]["version"]),
             "inputs": pins,
             **plan.totals,
+            "command_outcomes": plan.commands,
             "commit_metadata": job.recorded,
         },
         result_file,

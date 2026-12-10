@@ -10,7 +10,7 @@ import { useWorkspace } from "../../app/workspace";
 import { Loading, PageHeader, ProblemNotice } from "../../components/common";
 import { t } from "../../i18n/i18n";
 import { printExpr } from "../../matching/expr";
-import { asMatchSet, type MatchSetSpec, type PassRule } from "../../matching/spec";
+import { asMatchSet, DEFAULT_MANUAL, type MatchSetSpec, type PassRule } from "../../matching/spec";
 import { conditionInWords, ruleInWords, timingInWords } from "../../matching/words";
 import { Play } from "../../ui/icons";
 import { Empty, Facts, Panel, RecordTable } from "../../ui/page";
@@ -92,6 +92,13 @@ function Definition({ spec }: { spec: MatchSetSpec }) {
             { label: t("matching.set.entities"), value: spec.entity_ids.join(", ") },
             { label: t("matching.set.preparer"), value: spec.owners.preparer },
             { label: t("matching.set.reviewer"), value: spec.owners.reviewer },
+            {
+              label: t("matching.builder.byHand"),
+              value: t("matching.set.byHand", {
+                limit: String((spec.manual_match ?? DEFAULT_MANUAL).max_difference_minor),
+                who: t(`matching.builder.secondPerson.${(spec.manual_match ?? DEFAULT_MANUAL).second_person}`),
+              }),
+            },
             {
               label: t("matching.set.schedule"),
               value:
@@ -200,7 +207,7 @@ export function MatchSetPage() {
           <Runs matchSetId={configId} spec={spec} entity={workspace.entity} />
         )}
         {workspace.entity !== undefined && workspace.can("matching.read", workspace.entity) && (
-          <Results matchSetId={configId} entity={workspace.entity} />
+          <Results matchSetId={configId} entity={workspace.entity} limits={spec.manual_match} />
         )}
         <Definition spec={spec} />
       </Stack>

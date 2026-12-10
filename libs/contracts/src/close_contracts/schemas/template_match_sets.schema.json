@@ -6,6 +6,11 @@
         "UK01"
       ],
       "kind": "matching",
+      "manual_match": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      },
       "match_set_id": "t1_orders_stripe",
       "name": "Template 1: orders to Stripe captures",
       "owners": {
@@ -172,6 +177,11 @@
         "UK01"
       ],
       "kind": "matching",
+      "manual_match": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      },
       "match_set_id": "t1_orders_adyen",
       "name": "Template 1: orders to Adyen captures",
       "owners": {
@@ -338,6 +348,11 @@
         "UK01"
       ],
       "kind": "matching",
+      "manual_match": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      },
       "match_set_id": "t2_stripe_payouts",
       "name": "Template 2: Stripe payouts to their balance transactions",
       "owners": {
@@ -433,6 +448,11 @@
         "UK01"
       ],
       "kind": "matching",
+      "manual_match": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      },
       "match_set_id": "t2_adyen_batches",
       "name": "Template 2: Adyen payouts to their settlement batches",
       "owners": {
@@ -555,6 +575,11 @@
         "US01"
       ],
       "kind": "matching",
+      "manual_match": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      },
       "match_set_id": "t3_stripe_bank_bai2_us01",
       "name": "Template 3: Stripe payouts to bai2 bank credits (US01)",
       "owners": {
@@ -744,6 +769,11 @@
         "UK01"
       ],
       "kind": "matching",
+      "manual_match": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      },
       "match_set_id": "t3_stripe_bank_mt940_uk01",
       "name": "Template 3: Stripe payouts to mt940 bank credits (UK01)",
       "owners": {
@@ -933,6 +963,11 @@
         "EU01"
       ],
       "kind": "matching",
+      "manual_match": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      },
       "match_set_id": "t3_adyen_bank_camt053_eu01",
       "name": "Template 3: Adyen payouts to camt053 bank credits (EU01)",
       "owners": {
@@ -1143,6 +1178,11 @@
         "UK01"
       ],
       "kind": "matching",
+      "manual_match": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      },
       "match_set_id": "t3_adyen_bank_mt940_uk01",
       "name": "Template 3: Adyen payouts to mt940 bank credits (UK01)",
       "owners": {
@@ -1355,6 +1395,11 @@
         "UK01"
       ],
       "kind": "matching",
+      "manual_match": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      },
       "match_set_id": "t6_seller_payouts",
       "name": "Template 6: seller payouts to seller payables",
       "owners": {
@@ -1455,6 +1500,11 @@
         "UK01"
       ],
       "kind": "matching",
+      "manual_match": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      },
       "match_set_id": "t9_carrier_invoices",
       "name": "Template 9: shipping labels to carrier invoice lines",
       "owners": {
@@ -1540,6 +1590,11 @@
         "UK01"
       ],
       "kind": "matching",
+      "manual_match": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      },
       "match_set_id": "t10_order_tax",
       "name": "Template 10: order tax to tax documents",
       "owners": {
@@ -1632,6 +1687,11 @@
         "UK01"
       ],
       "kind": "matching",
+      "manual_match": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      },
       "match_set_id": "t10_tax_remittance",
       "name": "Template 10: tax remittances to tax documents",
       "owners": {

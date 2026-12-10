@@ -114,7 +114,17 @@ export interface MatchSetSpec {
   timing_rules: TimingRule[];
   owners: { preparer: string; reviewer: string };
   schedule: { mode: string; at_utc?: string | null };
+  manual_match?: ManualMatchSpec; // Stage 15b-2: a version from before has the defaults
 }
+
+/** What a person may match by hand in a match set, and when a second person approves it first (Stage 15b-2). */
+export interface ManualMatchSpec {
+  max_difference_minor: number;
+  one_currency: boolean;
+  second_person: "with_difference" | "always";
+}
+
+export const DEFAULT_MANUAL: ManualMatchSpec = { max_difference_minor: 0, one_currency: true, second_person: "with_difference" };
 
 export interface DataSourceSpec {
   source_id: string;

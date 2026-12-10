@@ -586,7 +586,7 @@ MATCH_TABLES: Final = (
             _c("data_source_id", "string"),
             _c("role", "string"),
             _c("item_version", "int"),
-            _c("status", "string", comment="open, matched, suggested, in_transit, voided"),
+            _c("status", "string", comment="open, matched, suggested, in_transit, voided; from Stage 15b held"),
             _n("group_id", "string"),
             _n("suggestion_group_id", "string"),
             _c("updated_run_id", "string"),
@@ -620,6 +620,8 @@ MATCH_TABLES: Final = (
             # Stage 15b, by V012: whose items the group holds, and how many.
             _n("entity_id", "string", comment="the entity whose items the group holds: a run matches one at a time"),
             _n("item_count", "int"),
+            # Stage 15b-2, by V013: the command of a person that made the group or last changed its status.
+            _n("command_id", "string", comment="the command of a person that made the group or last changed it"),
         ),
         partitioned_by=("match_set_id",),
         natural_key=("match_set_id", "group_id"),
@@ -670,6 +672,7 @@ MATCH_TABLES: Final = (
             _c("reason", "string"),
             _c("at", "timestamp"),
             _n("entity_id", "string", comment="Stage 15b, by V012: the entity of the item"),
+            _n("command_id", "string", comment="Stage 15b-2, by V013: the command of a person behind the move"),
         ),
         partitioned_by=("match_set_id",),
         append_only=True,

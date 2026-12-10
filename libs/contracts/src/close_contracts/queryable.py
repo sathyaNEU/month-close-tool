@@ -164,6 +164,7 @@ MATCH_GROUPS: Final = QueryableTable(
         Column("created_at", "bigint", stored="timestamp"),
         Column("updated_run_id", "string"),
         Column("updated_at", "bigint", stored="timestamp"),
+        Column("command_id", "string", nullable=True),  # Stage 15b-2: the command of a person that made or changed it
     ),
     entity_column="entity_id",
     unique_key=("match_set_id", "group_id"),
@@ -197,6 +198,7 @@ MATCH_ITEM_STATE_LOG: Final = QueryableTable(
         Column("group_id", "string", nullable=True),
         Column("reason", "string"),
         Column("at", "bigint", stored="timestamp"),
+        Column("command_id", "string", nullable=True),  # Stage 15b-2: the command of a person behind the move
     ),
     entity_column="entity_id",
     unique_key=("match_set_id", "item_id", "run_id", "seq"),

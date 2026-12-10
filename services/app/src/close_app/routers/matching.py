@@ -9,9 +9,16 @@
     GET  /matching/sets/{id}/groups?entity_id=      its groups, the latest changed first
     GET  /matching/sets/{id}/groups/{group_id}      a group and its members
     GET  /matching/sets/{id}/items/{item_id}/history  an item and every move the runs made it
+    POST /matching/sets/{id}/commands               a person's command on the results, applied by the next run (15b-2)
+    GET  /matching/commands?entity_id=&match_set_id=&status=&mine=   commands, newest first, by page
+    GET  /matching/commands/{command_id}            one command and its outcome
+    POST /matching/commands/{command_id}:approve    a second person approves it (``:decline``: declines it)
+    POST /matching/commands/{command_id}:cancel     the person who asked withdraws it before a run takes it
 
 Starting a run needs ``matching.run`` in the entity (a match preparer or a controller); it is idempotent and audited.
-Reading runs and results needs ``matching.read``, and a list covers only the caller's entities.
+Reading runs and results needs ``matching.read``, and a list covers only the caller's entities. A command needs
+``matching.command`` (a match preparer or a controller); approving or declining one needs ``matching.approve`` (a
+match approver or a controller), never the person who asked.
 """
 
 from __future__ import annotations
@@ -21,12 +28,13 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Path, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import Connection, text
 
 from close_app import idempotency, paging
 from close_app.api_models import (
     MatchingCatalog,
+    MatchingCommandList,
     MatchingGroupDetail,
     MatchingGroupPage,
     MatchingItemHistory,
@@ -36,22 +44,24 @@ from close_app.api_models import (
     MatchSetLibrary,
     described,
 )
+from close_app.api_models import MatchingCommand as MatchingCommandOut
 from close_app.authz import Action, access
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, not_found, require, require_anywhere
 from close_app.logs import request_id_var
-from close_app.matching import results, runs
+from close_app.matching import commands, results, runs
 from close_app.matching.catalog import catalog
 from close_app.matching.library import library
 from close_app.routers.journals import readable_entities
 from close_contracts.config.envelope import SLUG
 from close_contracts.config.journaling import ENTITY
+from close_contracts.matching_commands import RESULT_ID, CommandKind, ItemRef, MatchingCommand
 
 router = APIRouter(prefix="/api/v1")
 IdempotencyKey = Annotated[str | None, Header()]
 MatchSetId = Annotated[str, Path(pattern=SLUG)]
-ResultId = Annotated[str, Path(pattern=r"^[A-Za-z0-9_.:-]{1,128}$")]  # an item's or a group's id, as a run wrote it
+ResultId = Annotated[str, Path(pattern=RESULT_ID)]  # an item's or a group's id, as a run wrote it
 EntityId = Annotated[str, Query(pattern=ENTITY)]
 PageSize = Annotated[int, Query(ge=1, le=500)]
 Cursor = Annotated[str | None, Query(max_length=4096)]
@@ -89,7 +99,12 @@ def start_matching(
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
         try:
             run = runs.start(
-                tx, ctx.coordinator, body.match_set_id, body.entity_id, p=p, request_id=request_id_var.get()
+                tx,
+                ctx.coordinator,
+                body.match_set_id,
+                body.entity_id,
+                requested_by=p.user_id,
+                request_id=request_id_var.get(),
             )
         except KeyError:
             raise Problem(503, "Matching isn't configured", "the match_ref job id is not set") from None
@@ -180,7 +195,9 @@ def matching_items(
     match_set_id: MatchSetId,
     entity_id: EntityId,
     *,
-    status: Annotated[list[Literal["open", "matched", "suggested", "in_transit", "voided"]] | None, Query()] = None,
+    status: Annotated[
+        list[Literal["open", "matched", "suggested", "in_transit", "held", "voided"]] | None, Query()
+    ] = None,
     role: Annotated[Literal["a", "b", "c"] | None, Query()] = None,
     currency: Annotated[str | None, Query(pattern=r"^[A-Z]{3}$")] = None,
     from_date: date | None = None,
@@ -276,3 +293,196 @@ def matching_item_history(
     and when."""
     readable_entities(p, Action.MATCHING_READ, entity_id)
     return results.history(_ctx(request), p, entity_id, match_set_id, item_id)
+
+
+# ---------------------------------------------------------------------------------------------- commands (Stage 15b-2)
+
+
+class CommandBody(BaseModel):
+    """A command on the match set's results in one entity, naming the items as the person saw them."""
+
+    model_config = ConfigDict(extra="forbid")
+    entity_id: str = Field(pattern=ENTITY)
+    kind: CommandKind
+    group_id: str | None = Field(default=None, pattern=RESULT_ID)  # confirm, reject and unmatch name their group
+    items: list[ItemRef] = Field(min_length=1, max_length=200)
+    reason_code: str | None = Field(default=None, pattern=SLUG)
+    comment: str = Field(default="", max_length=2000)
+
+
+class DecisionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    comment: str = Field(default="", max_length=2000)
+
+
+def _command(match_set_id: str, body: CommandBody) -> MatchingCommand:
+    try:
+        return MatchingCommand.model_validate({**body.model_dump(mode="json"), "match_set_id": match_set_id})
+    except ValidationError as exc:
+        issues = [
+            {"code": e["type"], "path": "/" + "/".join(map(str, e["loc"])), "message": e["msg"]} for e in exc.errors()
+        ]
+        raise Problem(422, "The command is invalid", kind="validation-failed", issues=issues) from None
+
+
+@router.post(
+    "/matching/sets/{match_set_id}/commands",
+    status_code=201,
+    openapi_extra=access(Action.MATCHING_COMMAND),
+    name="create_matching_command",
+    responses=described(MatchingCommandOut, status=201),
+)
+def create_matching_command(
+    request: Request,
+    p: Caller,
+    match_set_id: MatchSetId,
+    body: CommandBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Confirm or reject a suggestion, match items by hand, unmatch a live group, or hold or release items. The
+    command names the items as the person saw them (each with its version), and is checked against the results as
+    they are now: a 409 when something changed since. A match by hand is held to the match set's limits (a 422
+    beyond them). A command that needs a second person waits for one; one ready to apply starts a run of the match
+    set and entity, or waits for the run in progress. The run applies it, or refuses it when what it names changed."""
+    require(p, Action.MATCHING_COMMAND, [body.entity_id], target=f"matching:{match_set_id}.{body.entity_id}")
+    command = _command(match_set_id, body)
+    ctx = _ctx(request)
+    payload = body.model_dump(mode="json")
+    if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
+        return stored
+    try:
+        with ctx.engine.connect() as conn:
+            match_set = commands.active_match_set(conn, match_set_id, body.entity_id)
+        seen = commands.check(ctx, p, command, match_set)
+    except Problem:  # the first of two duplicates may have committed since: answer as its replay
+        if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
+            return stored
+        raise
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = commands.create(tx, ctx.coordinator, command, seen, p=p, request_id=request_id_var.get())
+        return 201, commands.plain(row), commands.target(row["command_id"])
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
+
+
+@router.get(
+    "/matching/commands",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="list_matching_commands",
+    responses=described(MatchingCommandList),
+)
+def list_matching_commands(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: Annotated[str | None, Query(pattern=ENTITY)] = None,
+    match_set_id: Annotated[str | None, Query(pattern=SLUG)] = None,
+    status: Annotated[list[Literal[*commands.STATUSES]] | None, Query()] = None,  # type: ignore[valid-type]
+    mine: bool = False,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """Commands in the caller's entities, newest first, a page at a time: of one match set, in some statuses (say
+    ``awaiting_approval``, for an approver's queue), or only the caller's own."""
+    entities = readable_entities(p, Action.MATCHING_READ, entity_id)
+    fp = paging.fingerprint(
+        p.user_id,
+        {
+            "list": "matching-commands",
+            "entity_id": entity_id,
+            "match_set_id": match_set_id,
+            "status": status,
+            "mine": mine,
+        },
+    )
+    with _ctx(request).engine.connect() as conn:
+        rows, next_cursor = commands.page(
+            conn,
+            entities,
+            match_set_id=match_set_id,
+            statuses=status,
+            requested_by=p.user_id if mine else None,
+            fp=fp,
+            limit=limit,
+            cursor=cursor,
+        )
+    return {"items": [commands.plain(r) for r in rows], "next_cursor": next_cursor}
+
+
+def _visible(conn: Connection, p: Caller, command_id: UUID, action: Action, *, lock: bool = False) -> Any:
+    row = commands.one(conn, command_id, lock=lock)
+    require(p, action, [row["entity_id"]], target=commands.target(command_id))
+    return row
+
+
+@router.get(
+    "/matching/commands/{command_id:uuid}",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="get_matching_command",
+    responses=described(MatchingCommandOut),
+)
+def get_matching_command(request: Request, p: Caller, command_id: UUID) -> dict[str, Any]:
+    with _ctx(request).engine.connect() as conn:
+        return commands.plain(_visible(conn, p, command_id, Action.MATCHING_READ))
+
+
+def _register_decision(verb: str) -> None:
+    @router.post(
+        f"/matching/commands/{{command_id:uuid}}:{verb}",
+        openapi_extra=access(Action.MATCHING_APPROVE),
+        name=f"{verb}_matching_command",
+        responses=described(MatchingCommandOut),
+    )
+    def decide(
+        request: Request,
+        p: Caller,
+        command_id: UUID,
+        *,
+        body: DecisionBody | None = None,
+        idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+    ) -> Any:
+        payload = (body or DecisionBody()).model_dump(mode="json")
+        ctx = _ctx(request)
+
+        def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+            row = _visible(tx, p, command_id, Action.MATCHING_APPROVE, lock=True)
+            new = commands.decide(
+                tx, ctx.coordinator, row, verb, p=p, comment=payload["comment"], request_id=request_id_var.get()
+            )
+            return 200, commands.plain(new), commands.target(command_id)
+
+        return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
+
+    decide.__doc__ = (
+        "A second person approves the command, which then waits for a run (and starts one when none is in progress)."
+        if verb == "approve"
+        else "A second person declines the command, with a comment saying why: it ends there."
+    )
+
+
+for _verb in ("approve", "decline"):
+    _register_decision(_verb)
+
+
+@router.post(
+    "/matching/commands/{command_id:uuid}:cancel",
+    openapi_extra=access(Action.MATCHING_COMMAND),
+    name="cancel_matching_command",
+    responses=described(MatchingCommandOut),
+)
+def cancel_matching_command(
+    request: Request,
+    p: Caller,
+    command_id: UUID,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """The person who asked withdraws the command, while it waits for approval or for a run."""
+    ctx = _ctx(request)
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = _visible(tx, p, command_id, Action.MATCHING_COMMAND, lock=True)
+        cancelled = commands.cancel(tx, row, p=p, request_id=request_id_var.get())
+        return 200, commands.plain(cancelled), commands.target(command_id)
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, {}, effect)

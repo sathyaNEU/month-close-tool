@@ -33,6 +33,7 @@ TABLES = {
     "group_role_assignments", "group_memberships", "access_review_group_items",  # Stage 13a
     "workspace_directory",  # Stage 13c
     "matching_runs",  # Stage 15a
+    "matching_commands",  # Stage 15b-2
 }  # fmt: skip
 
 

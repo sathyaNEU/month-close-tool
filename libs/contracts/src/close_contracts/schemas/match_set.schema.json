@@ -407,6 +407,35 @@
       "title": "Lit",
       "type": "object"
     },
+    "ManualMatch": {
+      "additionalProperties": false,
+      "description": "What a person may match by hand in this match set (Stage 15b), and when a second person approves it first: a\nmatch by hand that leaves a difference always waits for one, and ``always`` makes every one wait.",
+      "properties": {
+        "max_difference_minor": {
+          "default": 0,
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Max Difference Minor",
+          "type": "integer"
+        },
+        "one_currency": {
+          "default": true,
+          "title": "One Currency",
+          "type": "boolean"
+        },
+        "second_person": {
+          "default": "with_difference",
+          "enum": [
+            "with_difference",
+            "always"
+          ],
+          "title": "Second Person",
+          "type": "string"
+        }
+      },
+      "title": "ManualMatch",
+      "type": "object"
+    },
     "Outcome": {
       "enum": [
         "auto",
@@ -858,6 +887,14 @@
       ],
       "title": "Kind",
       "type": "string"
+    },
+    "manual_match": {
+      "$ref": "#/$defs/ManualMatch",
+      "default": {
+        "max_difference_minor": 0,
+        "one_currency": true,
+        "second_person": "with_difference"
+      }
     },
     "match_set_id": {
       "pattern": "^[a-z][a-z0-9_]{2,63}$",

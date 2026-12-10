@@ -20,7 +20,7 @@ from close_app.readpath import run_query
 from close_contracts.query import Aggregate, Eq, Filter, In, Prefix, QuerySpec, Range, Row, Sort
 from close_contracts.queryable import MATCH_GROUP_ITEMS, MATCH_GROUPS, MATCH_ITEM_STATE_LOG, MATCH_ITEMS
 
-ITEM_STATUSES: Final = ("open", "matched", "suggested", "in_transit", "voided")
+ITEM_STATUSES: Final = ("open", "matched", "suggested", "in_transit", "held", "voided")  # held: 15b-2
 GROUP_STATUSES: Final = ("active", "pending", "confirmed", "rejected", "superseded", "unmatched", "broken")
 ITEM_COLUMNS: Final = tuple(c.name for c in MATCH_ITEMS.columns)
 GROUP_COLUMNS: Final = tuple(c.name for c in MATCH_GROUPS.columns)
@@ -164,14 +164,14 @@ def group(ctx: AppContext, p: Principal, entity_id: str, match_set_id: str, grou
             limit=500,
         ),
     )
-    now = _items_by_id(ctx, p, entity_id, match_set_id, [str(m["item_id"]) for m in members])
+    now = items_by_id(ctx, p, entity_id, match_set_id, [str(m["item_id"]) for m in members])
     return {
         "group": _shown(found[0]),
         "members": [{**_shown(m), "item": now.get(str(m["item_id"]))} for m in members],
     }
 
 
-def _items_by_id(
+def items_by_id(
     ctx: AppContext, p: Principal, entity_id: str, match_set_id: str, item_ids: Sequence[str]
 ) -> Mapping[str, dict[str, Any]]:
     """The items' current rows, by id, read a few hundred at a time (the read path's limit on ``In``)."""
@@ -192,7 +192,7 @@ def _items_by_id(
 
 def history(ctx: AppContext, p: Principal, entity_id: str, match_set_id: str, item_id: str) -> dict[str, Any]:
     """An item as it is, and every move the match set's runs made it, in the order they made them."""
-    now = _items_by_id(ctx, p, entity_id, match_set_id, [item_id]).get(item_id)
+    now = items_by_id(ctx, p, entity_id, match_set_id, [item_id]).get(item_id)
     if now is None:
         raise Problem(404, "No such item", f"{item_id} isn't an item of {match_set_id} in {entity_id}")
     moves = _all(

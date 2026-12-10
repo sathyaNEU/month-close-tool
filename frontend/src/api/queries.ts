@@ -14,6 +14,8 @@ import {
   type BatchVerb,
   type ConfigVerb,
   type JournalQuery,
+  type CommandVerb,
+  type MatchingCommandQuery,
   type MatchingGroupQuery,
   type MatchingItemQuery,
   type NewReconItem,
@@ -23,7 +25,7 @@ import {
   type TaskVerb,
   type Verb,
 } from "./endpoints";
-import type { Batch, BatchStatus, ConfigVersion, Journal, JournalDraft, Person } from "./types";
+import type { Batch, BatchStatus, CommandBody, ConfigVersion, Journal, JournalDraft, Person } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -380,6 +382,46 @@ export function useStartMatchingRun(entityId: string) {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["matching-runs", entityId] });
     },
+  });
+}
+
+const WORKING = new Set(["queued", "in_run"]);
+
+/** Commands on matching results (Stage 15b-2), refreshed while a run is to apply one. */
+export const useMatchingCommands = (query: MatchingCommandQuery | undefined) =>
+  useQuery({
+    queryKey: ["matching-commands", query ?? null] as const,
+    queryFn: ({ signal }) => api.matchingCommands(query ?? {}, signal),
+    enabled: query !== undefined,
+    placeholderData: (previous) => previous,
+    refetchInterval: (q) => (q.state.data?.items.some((c) => WORKING.has(c.status)) ? 3_000 : false),
+  });
+
+function useMatchingChanged() {
+  const client = useQueryClient();
+  return () => {
+    for (const key of ["matching-commands", "matching-results", "matching-runs"]) {
+      void client.invalidateQueries({ queryKey: [key] });
+    }
+  };
+}
+
+/** Make a command on a match set's results. Its key is made once per command asked, so a retry can't make two. */
+export function useMatchingCommand(matchSetId: string) {
+  const changed = useMatchingChanged();
+  return useMutation({
+    mutationFn: ({ body, key }: { body: CommandBody; key: string }) => api.createMatchingCommand(matchSetId, body, key),
+    onSuccess: changed,
+  });
+}
+
+/** A second person approves or declines a command; the person who asked cancels it. */
+export function useDecideMatchingCommand() {
+  const changed = useMatchingChanged();
+  return useMutation({
+    mutationFn: ({ commandId, verb, comment }: { commandId: string; verb: CommandVerb; comment: string }) =>
+      api.decideMatchingCommand(commandId, verb, comment, newId()),
+    onSuccess: changed,
   });
 }
 

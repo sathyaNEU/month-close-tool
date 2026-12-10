@@ -11,7 +11,12 @@
 - **Reconciling** (:func:`reconcile`, a scheduler task) settles finished runs from the job's result line: a run that
   reported its totals for the configuration it was started with has ``succeeded``, a refusal is ``refused`` with its
   reason, and anything else has ``failed``. The totals stay with the run, so they show without reading the lake.
-- **Audit:** starting a run is ``matching.start`` by the person who asked; settling it is ``matching.<status>``.
+- **Commands** (Stage 15b-2, :mod:`close_app.matching.commands`). Starting a run takes the queued commands of its
+  match set and entity into its snapshot, and the job applies them first. Settling the run records each one's outcome,
+  or gives them back to the queue when the run didn't succeed; and commands no run has taken yet start the next run
+  (:func:`reconcile`), unless a run is in progress.
+- **Audit:** starting a run is ``matching.start`` by the person who asked (or by ``system:matching``, for commands
+  waiting); settling it is ``matching.<status>``.
 """
 
 from __future__ import annotations
@@ -27,7 +32,7 @@ from sqlalchemy import Connection, Engine, RowMapping, text
 
 from close_app import audit
 from close_app.errors import Problem
-from close_app.identity import Principal
+from close_app.matching import commands
 from close_contracts.canonical_json import content_sha256
 from close_contracts.config.match_set import MatchSet
 from close_platform.coordinator import RunCoordinator
@@ -48,6 +53,7 @@ TOTALS: Final = (
     "groups",
     "by_rule",
     "rows",
+    "commands",
 )
 _MATCH_SET: Final = text(
     "SELECT config_id, version, spec FROM config_versions "
@@ -78,6 +84,15 @@ _SETTLE: Final = text(
     "in_transit = :in_transit, open = :open, digest = :digest, totals = CAST(:totals AS jsonb), reason = :why, "
     "result = CAST(:result AS jsonb), settled_at = clock_timestamp(), row_version = row_version + 1 "
     "WHERE run_id = :id"
+)
+_RUNNING: Final = text(
+    "SELECT EXISTS (SELECT 1 FROM matching_runs WHERE match_set_id = :ms AND entity_id = :e AND status = 'running')"
+)
+_WAITING: Final = text(  # Stage 15b-2: commands no run has taken, for a match set and entity with no run in progress
+    "SELECT DISTINCT c.match_set_id, c.entity_id FROM matching_commands c "
+    "WHERE c.status = 'queued' AND c.run_id IS NULL AND NOT EXISTS (SELECT 1 FROM matching_runs m "
+    "WHERE m.match_set_id = c.match_set_id AND m.entity_id = c.entity_id AND m.status = 'running') "
+    "ORDER BY c.match_set_id, c.entity_id LIMIT 50"
 )
 BUSY: Final = ("The match set is busy", "a matching run for it and the entity is in progress")
 
@@ -127,20 +142,30 @@ def configuration_hash(snapshot: dict[str, Any]) -> str:
     return content_sha256({"match_set": snapshot["match_set"], "data_sources": snapshot["data_sources"]})
 
 
+def in_progress(conn: Connection, match_set_id: str, entity_id: str) -> bool:
+    return bool(conn.execute(_RUNNING, {"ms": match_set_id, "e": entity_id}).scalar())
+
+
 def start(
     tx: Connection,
     coordinator: RunCoordinator,
     match_set_id: str,
     entity_id: str,
     *,
-    p: Principal,
+    requested_by: str,
     request_id: str | None,
+    because: str | None = None,
 ) -> RowMapping:
+    """Snapshot what the run depends on, the queued commands it applies first included, record the run, and start
+    its job; a 409 when it can't run or a run is in progress."""
     snapshot = snapshot_for(tx, match_set_id, entity_id)
+    taking = commands.queued(tx, match_set_id, entity_id)
+    if taking:
+        snapshot["commands"] = commands.for_snapshot(taking)
     snapshot_hash, configuration = content_sha256(snapshot), configuration_hash(snapshot)
     tx.execute(
         _SNAPSHOT,
-        {"h": snapshot_hash, "ch": configuration, "e": entity_id, "content": json.dumps(snapshot), "by": p.user_id},
+        {"h": snapshot_hash, "ch": configuration, "e": entity_id, "content": json.dumps(snapshot), "by": requested_by},
     )
     run_id = uuid.uuid4()
     version = int(snapshot["match_set"]["version"])
@@ -151,19 +176,20 @@ def start(
             "ms": match_set_id,
             "v": version,
             "e": entity_id,
-            "by": p.user_id,
+            "by": requested_by,
             "h": snapshot_hash,
             "ch": configuration,
         },
     )
     if inserted.rowcount != 1:
         raise Problem(409, *BUSY, kind="conflict")
+    commands.taken(tx, taking, run_id)
     try:
         coordinator.start(
             tx,
             job_key=JOB,
             lease_resource=lease_of(match_set_id, entity_id),
-            requested_by=p.user_id,
+            requested_by=requested_by,
             request_id=request_id,
             params={"match_set_id": match_set_id, "entity_id": entity_id, "snapshot_hash": snapshot_hash},
             run_id=run_id,
@@ -173,7 +199,7 @@ def start(
     audit.append(
         tx,
         audit.Event(
-            p.user_id,
+            requested_by,
             "matching.start",
             entity_ids=(entity_id,),
             target=f"matching_run:{run_id}",
@@ -182,6 +208,8 @@ def start(
                 "match_set_version": version,
                 "snapshot_hash": snapshot_hash,
                 "configuration_hash": configuration,
+                "commands": len(taking),
+                "because": because,
             },
         ),
         request_id,
@@ -215,6 +243,7 @@ def _settle(tx: Connection, run: RowMapping, state: str, result: dict[str, Any] 
     else:
         status, reason = "failed", (error or "the matching job did not report")[:2000]
     done = status == "succeeded" and result is not None and counts is not None
+    applied = commands.settle(tx, run, status, result)
     totals = {k: result.get(k) for k in TOTALS} if done and result is not None else None
     tx.execute(
         _SETTLE,
@@ -240,6 +269,7 @@ def _settle(tx: Connection, run: RowMapping, state: str, result: dict[str, Any] 
                 "items": (counts or {}).get("items") if done else None,
                 "matched": (counts or {}).get("matched") if done else None,
                 "reason": reason,
+                "commands": applied,
             },
         ),
         None,
@@ -247,8 +277,9 @@ def _settle(tx: Connection, run: RowMapping, state: str, result: dict[str, Any] 
     return status
 
 
-def reconcile(engine: Engine) -> int:
-    """Settle every matching run whose job has finished. Returns how many were settled."""
+def reconcile(engine: Engine, coordinator: RunCoordinator | None = None) -> int:
+    """Settle every matching run whose job has finished, then start a run for each match set and entity whose
+    commands no run has taken yet (Stage 15b-2). Returns how many runs were settled."""
     with engine.connect() as conn:
         finished = [dict(r) for r in conn.execute(_FINISHED).mappings()]
     settled = 0
@@ -260,4 +291,12 @@ def reconcile(engine: Engine) -> int:
             result = dict(f["result"]) if f["result"] is not None else None
             _settle(tx, run, str(f["state"]), result, f["error"])
             settled += 1
+    if coordinator is not None:
+        with engine.connect() as conn:
+            waiting = [(str(r[0]), str(r[1])) for r in conn.execute(_WAITING)]
+        for match_set_id, entity_id in waiting:
+            with engine.begin() as tx:
+                commands.start_if_idle(
+                    tx, coordinator, match_set_id, entity_id, requested_by=commands.SETTLER, request_id=None
+                )
     return settled

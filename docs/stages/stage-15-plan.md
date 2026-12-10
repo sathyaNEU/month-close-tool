@@ -35,6 +35,8 @@ The parts follow the parity analysis's matching table ([docs/plan/blackline-pari
 > **Written 2026-12-10,** after 15c. 15b is built in three parts, each with its own gate: **15b-1** reads the results, **15b-2** adds the people's commands, **15b-3** adds reason codes, comments and exceptions.
 >
 > **15b-1 as built (2026-12-10):** [ADR-0033](../adr/0033-matching-results.md) records decision 1, with two changes: a group's members and an item's moves carry their entity too, and the read path reads stored dates, ints and timestamps ([stage-15b1-summary.md](stage-15b1-summary.md)).
+>
+> **15b-2 as built (2026-12-10):** [ADR-0034](../adr/0034-matching-commands.md) records decisions 2 to 4, with five changes: a rejected group is `rejected`; hold and release need no second person; a failed run's commands wait for the next run; the app checks a command when it is made as well as the run when it applies it; and a match by hand that leaves a difference always waits for a second person ([stage-15b2-summary.md](stage-15b2-summary.md)).
 
 1. **Results through the read path,** for one match set in one entity, with `matching.read`. The read path queries one table at a time, so `match.items` gains its current version's fields: the entity, currency, amount, dates, references and text a person reads. Every run writes them with the item (a `ddl_apply` migration adds the columns), and the read path reads results as it reads the ledger, on both of its backends.
    - `GET /api/v1/matching/sets/{id}/items?entity_id=`: the items, filtered by side, status, currency, dates, amounts and text, sorted, a page at a time by cursor, with the count and the total by currency of everything the filter finds.

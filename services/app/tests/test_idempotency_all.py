@@ -28,6 +28,7 @@ from close_app.context import AppContext
 from close_app.groups import Identity, Memberships
 from close_app.journals import tasks as journal_tasks
 from close_contracts.default_sources import BY_ID as SOURCES
+from close_contracts.queryable import MATCH_GROUPS, MATCH_ITEMS
 from close_contracts.templates import BY_ID as TEMPLATES
 from close_platform.compute.base import JobStatus
 from close_platform.compute.fake import FakeComputeBackend
@@ -406,6 +407,57 @@ def _reconciliations(r: Replayer, client: TestClient, ctx: AppContext, fake: Fak
     r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active["etag"])
 
 
+def _matching_commands(r: Replayer, lake: ReferenceBackend) -> None:
+    """Stage 15b-2: commands on the match set's results while its run is in progress, so each waits for the next
+    run: matches by hand (one approved by a controller, one declined), an unmatch, and a release its maker cancels."""
+    at = 1_790_000_000_000_000  # microseconds since the epoch
+
+    def item(item_id: str, role: str, amount: int, status: str, group: str | None = None) -> dict[str, Any]:
+        return {c.name: None for c in MATCH_ITEMS.columns} | {
+            "match_set_id": "t1_orders_stripe", "item_id": item_id, "entity_id": "US01", "data_source_id": "orders",
+            "role": role, "item_version": 1, "status": status, "group_id": group, "updated_run_id": "r-replay",
+            "updated_at": at, "currency": "USD", "amount_minor": amount, "transaction_date": "2026-10-01",
+        }  # fmt: skip
+
+    held = [item(f"r-{side}{n}", side, 1000 if side == "a" or n == 1 else 900, "held")
+            for n in (1, 2, 5) for side in ("a", "b")]  # fmt: skip
+    lake.load(
+        MATCH_ITEMS.key,
+        [*held, item("r-a3", "a", 50, "matched", "g-replay"), item("r-b3", "b", 50, "matched", "g-replay"),
+         item("r-a4", "a", 7, "held"), item("r-a6", "a", 8, "open")],
+    )  # fmt: skip
+    lake.load(
+        MATCH_GROUPS.key,
+        [{"match_set_id": "t1_orders_stripe", "group_id": "g-replay", "entity_id": "US01", "rule_id": "exact",
+          "match_type": "automatic", "status": "active", "currency": "USD", "difference_minor": 0, "reason_code": None,
+          "item_count": 2, "created_run_id": "r-replay", "created_at": at, "updated_run_id": "r-replay",
+          "updated_at": at, "command_id": None}],
+    )  # fmt: skip
+    commands = "/api/v1/matching/sets/{match_set_id}/commands"
+    url = "/api/v1/matching/sets/t1_orders_stripe/commands"
+
+    def command(kind: str, *ids: str, group: str | None = None) -> dict[str, Any]:
+        body = {"entity_id": "US01", "kind": kind, "group_id": group,
+                "items": [{"item_id": i, "item_version": 1} for i in ids]}  # fmt: skip
+        made: dict[str, Any] = r.post(commands, url, RUNNER, body)
+        return made
+
+    assert command("manual_match", "r-a1", "r-b1")["status"] == "queued"  # the run in progress has started
+    assert command("unmatch", "r-a3", "r-b3", group="g-replay")["status"] == "queued"
+    assert command("hold", "r-a6")["status"] == "queued"
+    decided = "/api/v1/matching/commands/{command_id}"
+    approved = command("manual_match", "r-a2", "r-b2")
+    assert (approved["status"], approved["difference_minor"]) == ("awaiting_approval", 100)
+    one = f"/api/v1/matching/commands/{approved['command_id']}"
+    assert r.post(decided + ":approve", one + ":approve", ADMIN, {"comment": "agreed"})["status"] == "queued"
+    declined = command("manual_match", "r-a5", "r-b5")
+    other = f"/api/v1/matching/commands/{declined['command_id']}"
+    assert r.post(decided + ":decline", other + ":decline", ADMIN, {"comment": "no"})["status"] == "declined"
+    released = command("release", "r-a4")
+    mine = f"/api/v1/matching/commands/{released['command_id']}"
+    assert r.post(decided + ":cancel", mine + ":cancel", RUNNER)["status"] == "cancelled"
+
+
 def _retire_workflow(r: Replayer, active: dict[str, dict[str, Any]]) -> None:
     """Users before what they use: the recurring journal, the template, then the matrix."""
     for resource, config_id in (
@@ -427,7 +479,10 @@ def test_every_post_replays_byte_identically_without_a_second_effect(
     lake: ReferenceBackend,
 ) -> None:
     r = Replayer(client, engine)
-    ms_spec = TEMPLATES["t1_orders_stripe"].model_dump(mode="json") | {"entity_ids": ["US01"]}
+    ms_spec = TEMPLATES["t1_orders_stripe"].model_dump(mode="json") | {
+        "entity_ids": ["US01"],
+        "manual_match": {"max_difference_minor": 1000, "one_currency": True, "second_person": "with_difference"},
+    }
     for source_id in ("orders", "stripe_balance_transactions"):
         _flow(r, DS, source_id, SOURCES[source_id].model_dump(mode="json"), "2026-10-01")
     active = _flow(r, MS, "t1_orders_stripe", ms_spec, "2026-10-01")
@@ -439,6 +494,7 @@ def test_every_post_replays_byte_identically_without_a_second_effect(
         {"match_set_id": "t1_orders_stripe", "entity_id": "US01"},
     )
     assert (started["status"], started["match_set_version"]) == ("running", 1)
+    _matching_commands(r, lake)
     for base, config_id, spec in (
         (DS, "orders", SOURCES["orders"].model_dump(mode="json")),
         (MS, "t1_orders_stripe", ms_spec),

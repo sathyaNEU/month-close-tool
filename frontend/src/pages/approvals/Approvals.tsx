@@ -1,7 +1,8 @@
 // Approvals (Stage 9a; Closewise's design since Stage 14): journals waiting at a level the caller may approve now,
-// oldest wait first within a page. Stage 12a: a page at a time, however many wait.
+// oldest wait first within a page. Stage 12a: a page at a time, however many wait. Stage 15b-2: and the matching
+// commands waiting for a second person in the entity, for those who approve them.
 
-import { Paper } from "@mantine/core";
+import { Paper, Stack, Title } from "@mantine/core";
 
 import { useJournals } from "../../api/queries";
 import { useWorkspace } from "../../app/workspace";
@@ -10,6 +11,7 @@ import { Pager, usePager } from "../../components/Pager";
 import { t } from "../../i18n/i18n";
 import { Empty } from "../../ui/page";
 import { JournalTable } from "../journals/JournalTable";
+import { CommandsToApprove } from "../matching/commands";
 
 const PAGE = 50;
 
@@ -41,6 +43,14 @@ export function Approvals() {
         />
       )}
       <Pager pager={pager} nextCursor={awaiting.data?.next_cursor} busy={awaiting.isPlaceholderData} />
+      {workspace.entity !== undefined && workspace.can("matching.approve", workspace.entity) && (
+        <Stack gap="sm" mt="xl">
+          <Title order={2} size="h4">
+            {t("approvals.commands")}
+          </Title>
+          <CommandsToApprove entity={workspace.entity} />
+        </Stack>
+      )}
     </>
   );
 }

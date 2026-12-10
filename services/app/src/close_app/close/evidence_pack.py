@@ -99,6 +99,11 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
         "SELECT * FROM matching_runs WHERE entity_id = :e AND requested_at >= :since AND requested_at <= :until "
         "ORDER BY requested_at, run_id",
     ),
+    (  # Stage 15b-2: the people's commands on the entity's matching results made in the window, and their outcomes
+        "matching_commands.csv",
+        "SELECT * FROM matching_commands WHERE entity_id = :e AND requested_at >= :since AND requested_at <= :until "
+        "ORDER BY requested_at, command_id",
+    ),
     (
         "access.csv",
         "SELECT * FROM role_assignments WHERE scope IN (:e, 'GLOBAL') AND granted_at <= :until "

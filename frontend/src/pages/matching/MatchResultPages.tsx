@@ -12,6 +12,7 @@ import { Loading, PageHeader, ProblemNotice } from "../../components/common";
 import { formatDate, formatDateTime } from "../../i18n/format";
 import { type MessageKey, t } from "../../i18n/i18n";
 import { Facts, Panel, RecordTable, type Fact } from "../../ui/page";
+import { GroupCommands } from "./commands";
 import { Amount, GroupStatus, groupPath, ItemStatus, itemName, itemPath } from "./results";
 import { MATCHING } from "./shared";
 
@@ -56,6 +57,7 @@ export function MatchGroupPage() {
         subtitle={t("matching.groupPage.subtitle", { group: group.group_id, entity })}
         crumbs={crumbs(configId, title)}
         status={<GroupStatus status={group.status} />}
+        actions={<GroupCommands matchSetId={configId} entity={entity} group={group} />}
       />
       <Stack gap="lg">
         <Panel title={t("matching.groupPage.summary")}>

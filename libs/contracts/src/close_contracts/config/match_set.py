@@ -245,6 +245,15 @@ class Schedule(_Strict):
         return self
 
 
+class ManualMatch(_Strict):
+    """What a person may match by hand in this match set (Stage 15b), and when a second person approves it first: a
+    match by hand that leaves a difference always waits for one, and ``always`` makes every one wait."""
+
+    max_difference_minor: int = Field(default=0, ge=0, le=MAX_SAFE_INTEGER)  # the largest difference it may leave
+    one_currency: bool = True  # every item in one currency
+    second_person: Literal["with_difference", "always"] = "with_difference"
+
+
 class MatchSet(_Strict):
     match_set_id: str = Field(pattern=SLUG)
     name: str = Field(min_length=1, max_length=200)
@@ -255,6 +264,7 @@ class MatchSet(_Strict):
     timing_rules: tuple[TimingRule, ...] = Field(default=(), max_length=20)
     owners: Owners
     schedule: Schedule = Schedule(mode="manual")
+    manual_match: ManualMatch = ManualMatch()  # Stage 15b
 
     @model_validator(mode="after")
     def _references(self) -> Self:

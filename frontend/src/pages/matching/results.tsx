@@ -1,5 +1,7 @@
 // A match set's results (Stage 15b): its suggestions waiting for a person, its matches, and its open items, in the
 // working entity, as the latest run left them, a page at a time. Each group and item opens on a page of its own.
+// Stage 15b-2: a person's commands on them (confirm, reject, unmatch, match by hand, hold, release), applied by the
+// next run, and the commands waiting or done.
 
 import { Anchor, Badge, Group, Paper, Stack, Tabs, Text } from "@mantine/core";
 import { useState } from "react";
@@ -8,16 +10,20 @@ import { Link } from "react-router";
 import { useMatchingGroups, useMatchingItems } from "../../api/queries";
 import type { MatchingGroup, MatchingItem, MatchingTotal } from "../../api/types";
 import { Loading, Money, ProblemNotice } from "../../components/common";
+import { useWorkspace } from "../../app/workspace";
 import { Pager, usePager } from "../../components/Pager";
 import { currencyExponent, formatDate, formatDateTime } from "../../i18n/format";
 import { type MessageKey, t } from "../../i18n/i18n";
+import type { ManualMatchSpec } from "../../matching/spec";
 import { Empty, Panel, RecordTable, type TableColumn } from "../../ui/page";
+import { Commands, GroupCommands, selectColumn, SelectionBar, useSelection } from "./commands";
 
 const ITEM_COLOUR: Record<MatchingItem["status"], string> = {
   open: "orange",
   matched: "teal",
   suggested: "blue",
   in_transit: "violet",
+  held: "yellow",
   voided: "gray",
 };
 const GROUP_COLOUR: Record<MatchingGroup["status"], string> = {
@@ -125,6 +131,14 @@ function Groups({ matchSetId, entity, statuses, label, empty }: {
   label: string;
   empty: MessageKey;
 }) {
+  const columns: TableColumn<MatchingGroup>[] = [
+    ...groupColumns(matchSetId),
+    {
+      key: "actions",
+      header: t("matching.command.actions"),
+      cell: (g) => <GroupCommands matchSetId={matchSetId} entity={entity} group={g} />,
+    },
+  ];
   const pager = usePager({ matchSetId, entity, statuses });
   const found = useMatchingGroups(matchSetId, { entity_id: entity, status: statuses, page_size: 25, cursor: pager.cursor });
   if (found.isPending) return <Loading />;
@@ -133,20 +147,24 @@ function Groups({ matchSetId, entity, statuses, label, empty }: {
   return (
     <Stack gap="sm">
       <Paper withBorder radius="md">
-        <RecordTable label={label} rows={found.data.items} rowKey={(g) => g.group_id} columns={groupColumns(matchSetId)} />
+        <RecordTable label={label} rows={found.data.items} rowKey={(g) => g.group_id} columns={columns} />
       </Paper>
       <Pager pager={pager} nextCursor={found.data.next_cursor ?? null} busy={found.isPlaceholderData} />
     </Stack>
   );
 }
 
-function Items({ matchSetId, entity, statuses, label, empty }: {
+function Items({ matchSetId, entity, statuses, label, empty, kinds, limits }: {
   matchSetId: string;
   entity: string;
   statuses: readonly string[];
   label: string;
   empty: MessageKey;
+  kinds: readonly ("manual_match" | "hold" | "release")[]; // what the picked items may be asked
+  limits: ManualMatchSpec | undefined;
 }) {
+  const workspace = useWorkspace();
+  const selection = useSelection();
   const pager = usePager({ matchSetId, entity, statuses });
   const found = useMatchingItems(matchSetId, { entity_id: entity, status: statuses, page_size: 25, cursor: pager.cursor });
   const [totals, setTotals] = useState<MatchingTotal[] | null>(null);
@@ -155,11 +173,14 @@ function Items({ matchSetId, entity, statuses, label, empty }: {
   if (found.isPending) return <Loading />;
   if (found.isError) return <ProblemNotice error={found.error} />;
   if (found.data.items.length === 0 && pager.page === 1) return <Empty>{t(empty)}</Empty>;
+  const picks = workspace.can("matching.command", entity);
+  const columns = [...(picks ? [selectColumn(selection, found.data.items)] : []), ...itemColumns(matchSetId)];
   return (
     <Stack gap="sm">
+      <SelectionBar matchSetId={matchSetId} entity={entity} selection={selection} kinds={kinds} limits={limits} />
       <Paper withBorder radius="md">
         <Totals totals={totals ?? []} />
-        <RecordTable label={label} rows={found.data.items} rowKey={(i) => i.item_id} columns={itemColumns(matchSetId)} />
+        <RecordTable label={label} rows={found.data.items} rowKey={(i) => i.item_id} columns={columns} />
       </Paper>
       <Pager pager={pager} nextCursor={found.data.next_cursor ?? null} busy={found.isPlaceholderData} />
     </Stack>
@@ -169,9 +190,11 @@ function Items({ matchSetId, entity, statuses, label, empty }: {
 const SUGGESTIONS = ["pending"] as const;
 const MATCHES = ["active", "confirmed"] as const;
 const OPEN = ["open", "in_transit"] as const;
+const HELD = ["held"] as const;
 
-/** The results panel of a match set's page: suggestions, matches and open items in the entity. */
-export function Results({ matchSetId, entity }: { matchSetId: string; entity: string }) {
+/** The results panel of a match set's page: suggestions, matches, open and held items in the entity, and the
+ * commands people made on them. */
+export function Results({ matchSetId, entity, limits }: { matchSetId: string; entity: string; limits?: ManualMatchSpec }) {
   const [tab, setTab] = useState<string | null>("suggestions");
   return (
     <Panel title={t("matching.results.title", { entity })}>
@@ -180,6 +203,8 @@ export function Results({ matchSetId, entity }: { matchSetId: string; entity: st
           <Tabs.Tab value="suggestions">{t("matching.results.suggestions")}</Tabs.Tab>
           <Tabs.Tab value="matches">{t("matching.results.matches")}</Tabs.Tab>
           <Tabs.Tab value="open">{t("matching.results.open")}</Tabs.Tab>
+          <Tabs.Tab value="held">{t("matching.results.held")}</Tabs.Tab>
+          <Tabs.Tab value="commands">{t("matching.results.commands")}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="suggestions">
           <Groups
@@ -206,7 +231,23 @@ export function Results({ matchSetId, entity }: { matchSetId: string; entity: st
             statuses={OPEN}
             label={t("matching.results.open")}
             empty="matching.results.noOpen"
+            kinds={["manual_match", "hold"]}
+            limits={limits}
           />
+        </Tabs.Panel>
+        <Tabs.Panel value="held">
+          <Items
+            matchSetId={matchSetId}
+            entity={entity}
+            statuses={HELD}
+            label={t("matching.results.held")}
+            empty="matching.results.noHeld"
+            kinds={["manual_match", "release"]}
+            limits={limits}
+          />
+        </Tabs.Panel>
+        <Tabs.Panel value="commands">
+          <Commands matchSetId={matchSetId} entity={entity} />
         </Tabs.Panel>
       </Tabs>
     </Panel>

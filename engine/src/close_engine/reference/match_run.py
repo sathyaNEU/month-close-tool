@@ -9,11 +9,19 @@ without Spark.
 - **Members.** The landing rows of the bound data sources are normalized (:mod:`close_engine.reference.items`), and
   the match set's scopes decide which of the entity's items are members. A row a data source rejects, two different
   rows under one identity, and an item in the scope of two roles refuse the run.
-- **Held items.** An item already matched keeps its state. Every other member (new, open, in transit or in a pending
-  suggestion) is in the run's pool, and the pool runs through the reference matcher's waterfall, with the run's date as
-  ``as_of`` for the timing rules. So a suggestion nobody has confirmed never decides an automatic match: an automatic
-  rule may take its items, which supersedes it. A suggestion the run makes again (the same rule and items) keeps its
-  group; one it doesn't make again is superseded, and its items take what the run decided.
+- **People's commands** (Stage 15b, :mod:`close_contracts.matching_commands`) are applied first, in the order they
+  were made, after the corrections: a suggestion confirmed or rejected, a live group unmatched, items matched by hand
+  (a ``manual`` group, held to the match set's ``manual_match`` limits), held or released. Each names the items as the
+  person saw them; one whose item changed version, side or group since, or isn't in the state it expects, is refused
+  whole with the reason, and nothing of it is applied. A rejected or unmatched group's items are ``held``, so the
+  waterfall doesn't make the same match again; a held item stays so until a person matches or releases it, or its
+  source corrects it.
+- **Held items.** An item already matched, or held by a person, keeps its state. Every other member (new, open, in
+  transit or in a pending suggestion, and those released) is in the run's pool, and the pool runs through the
+  reference matcher's waterfall, with the run's date as ``as_of`` for the timing rules. So a suggestion nobody has
+  confirmed never decides an automatic match: an automatic rule may take its items, which supersedes it. A suggestion
+  the run makes again (the same rule and items) keeps its group; one it doesn't make again is superseded, and its
+  items take what the run decided.
 - **Corrections** (the roadmap's matching state rules). A member whose landing row changed since its latest version
   gets the next version. If the match set held it, its group becomes ``broken`` and the group's other members reopen;
   the item itself reopens with its new content and joins the pool. A member gone from its source (the row deleted, or
@@ -41,23 +49,54 @@ from close_contracts.config.data_source import DataSource
 from close_contracts.config.match_set import STAND_IN_RULE_KINDS, MatchSet
 from close_contracts.dsl import DslEvalError
 from close_contracts.dsl.typecheck import DslTypeError
+from close_contracts.ids import hash_id
+from close_contracts.matching_commands import (
+    GROUP_TAKES,
+    ITEM_TAKES,
+    NO_CURRENCY,
+    CommandKind,
+    MatchingCommand,
+    manual_difference,
+)
 from close_contracts.table_schemas import ITEM_FIELD_NAMES
 from close_engine.reference.conditions import Calendars
 from close_engine.reference.items import IdentityConflictError, Item, normalize, unique_by_identity
 from close_engine.reference.matcher import Group, Result, members_of, run
 from close_engine.reference.runner import digest
 
-HELD: Final = frozenset({"matched"})  # an item in a live group keeps it; suggestions are worked out again
+HELD: Final = frozenset({"matched", "held"})  # kept as they are; suggestions are worked out again (Stage 15b: held)
 LIVE: Final = frozenset({"active", "pending", "confirmed"})  # groups items point at
 SUPPORTED: Final = STAND_IN_RULE_KINDS
-NO_CURRENCY: Final = "XXX"  # ISO 4217's code for no currency: a group across currencies
 REASON: Final = {"matched": "auto_rule", "suggested": "suggested", "in_transit": "in_transit"}
 SHOWN: Final = (*ITEM_FIELD_NAMES, "source_key")  # Stage 15b: an item row carries its version's fields
-OPENED: Final = {None: "first_seen", "in_transit": "transit_lapsed", "suggested": "suggestion_withdrawn"}
+OPENED: Final = {
+    None: "first_seen",
+    "in_transit": "transit_lapsed",
+    "suggested": "suggestion_withdrawn",
+    "held": "source_corrected",  # Stage 15b: a held item whose source changed goes back to the waterfall
+}
+_ON_A_GROUP: Final = {  # Stage 15b: a command on a group -> the group's new status, and its items'
+    CommandKind.CONFIRM: ("confirmed", "matched"),
+    CommandKind.REJECT: ("rejected", "held"),
+    CommandKind.UNMATCH: ("unmatched", "held"),
+}
+MOVED_BY: Final = {  # the state log's reason for a move a command made
+    CommandKind.CONFIRM: "confirmed",
+    CommandKind.REJECT: "rejected",
+    CommandKind.UNMATCH: "unmatched",
+    CommandKind.MANUAL_MATCH: "manual_match",
+    CommandKind.HOLD: "held",
+    CommandKind.RELEASE: "released",
+}
+MANUAL_RULE: Final = "manual"  # the rule part of a manual group's id
 
 
 class RefusedError(Exception):
     """A run that must not write: its configuration or inputs can't be run as they are."""
+
+
+class CommandRefusedError(Exception):
+    """A person's command the run can't apply as asked (Stage 15b): the run goes on without any of it."""
 
 
 @dataclass(frozen=True)
@@ -92,6 +131,7 @@ class Plan:
     items: list[dict[str, Any]] = field(default_factory=list)
     totals: dict[str, Any] = field(default_factory=dict)
     result: Result | None = None
+    commands: list[dict[str, Any]] = field(default_factory=list)  # Stage 15b: each command's outcome, in order
 
 
 def row_hash(row: Mapping[str, Any]) -> str:
@@ -199,7 +239,16 @@ class _Log:
         self.rows: list[dict[str, Any]] = []
         self.seq: Counter[str] = Counter()
 
-    def move(self, item_id: str, before: str | None, after: str, group_id: str | None, reason: str) -> None:
+    def move(
+        self,
+        item_id: str,
+        before: str | None,
+        after: str,
+        group_id: str | None,
+        reason: str,
+        *,
+        command_id: str | None = None,
+    ) -> None:
         self.seq[item_id] += 1
         self.rows.append(
             {
@@ -213,8 +262,21 @@ class _Log:
                 "reason": reason,
                 "at": self.at,
                 "entity_id": self.entity_id,
+                "command_id": command_id,
             }
         )
+
+
+@dataclass(frozen=True)
+class _Manual:
+    """A group a person matched by hand (Stage 15b)."""
+
+    group_id: str
+    item_ids: tuple[str, ...]
+    currency: str
+    difference: int
+    reason_code: str | None
+    command_id: str
 
 
 def _entity_of(state: State, item_id: str) -> str | None:
@@ -240,13 +302,16 @@ def plan_run(
     at: datetime,
     as_of: date,
     calendars: Calendars,
+    commands: Sequence[tuple[str, MatchingCommand]] = (),
 ) -> Plan:
-    """Continue the match set's matching for ``entity_id`` from ``state`` over the sources' current rows."""
+    """Continue the match set's matching for ``entity_id`` from ``state`` over the sources' current rows, applying
+    people's ``commands`` (their ids and what they ask, in the order they were made) first."""
     restricted_set = restricted(match_set, entity_id)
     found = _normalized(sources, calendars)
     planner = _Run(restricted_set, entity_id, found, state, run_id=run_id, at=at, calendars=calendars)
     planner.versions()
     planner.corrections()
+    planner.commands(commands)
     planner.match(as_of)
     planner.finals()
     planner.groups()
@@ -297,6 +362,10 @@ class _Run:
         self.kept: dict[str, str] = {}  # this run's pending group -> the earlier suggestion it makes again
         self.superseded: list[str] = []  # earlier suggestions this run doesn't make again
         self.orphans: list[str] = []
+        # Stage 15b: what people's commands did
+        self.commanded: dict[str, dict[str, Any]] = {}  # item -> its state as the commands left it
+        self.group_moves: dict[str, dict[str, Any]] = {}  # a live group -> its new status, reason code and command
+        self.manual: list[_Manual] = []  # the groups matched by hand
 
     def _entity(self, item_id: str) -> str | None:
         found = self.state.versions.get(item_id)
@@ -385,13 +454,141 @@ class _Run:
             if item_id in self.ours and self.ours[item_id]["status"] == "voided":
                 self.log.move(item_id, "voided", "open", None, "source_restored")
 
+    def commands(self, commands: Sequence[tuple[str, MatchingCommand]]) -> None:
+        """People's commands, in the order they were made (Stage 15b): each applied whole, or refused whole with the
+        reason when what it names isn't as the person saw it."""
+        for command_id, command in commands:
+            reason: str | None = None
+            try:
+                group_id = self._command(command_id, command)
+            except CommandRefusedError as refused:
+                outcome, reason, group_id = "refused", str(refused), command.group_id
+            else:
+                outcome = "applied"
+            self.out.commands.append(
+                {
+                    "command_id": command_id,
+                    "kind": command.kind.value,
+                    "outcome": outcome,
+                    "reason": reason,
+                    "group_id": group_id,
+                }
+            )
+
+    def _now(self, item_id: str) -> Mapping[str, Any]:
+        """An item's state as the commands so far left it."""
+        return self.commanded.get(item_id) or self.ours[item_id]
+
+    def _as_seen(self, item_id: str, version: int) -> None:
+        """Refused unless the item is the match set's, at the version the person saw, and this run changed nothing
+        about it."""
+        if item_id not in self.ours:
+            raise CommandRefusedError(f"item {item_id} is not in the results of {self.ms} in {self.entity_id}")
+        if item_id not in self.members:
+            raise CommandRefusedError(f"item {item_id} is no longer in {self.ms}: its source row is gone or left")
+        if self.version[item_id] != version:
+            raise CommandRefusedError(f"item {item_id} is at version {self.version[item_id]} now, not {version}")
+        if item_id in self.changed:
+            raise CommandRefusedError(f"item {item_id} is on another side of {self.ms} now")
+        if item_id in self.reopened:
+            group_id = self.reopened[item_id]
+            raise CommandRefusedError(f"item {item_id} was reopened: an item of its group {group_id} changed")
+
+    def _command(self, command_id: str, command: MatchingCommand) -> str | None:
+        if (command.match_set_id, command.entity_id) != (self.ms, self.entity_id):
+            raise CommandRefusedError(f"the command is for {command.match_set_id} in {command.entity_id}")
+        named = {ref.item_id: ref.item_version for ref in command.items}
+        for item_id, version in sorted(named.items()):
+            self._as_seen(item_id, version)
+        if command.kind in _ON_A_GROUP:
+            return self._on_group(command_id, command, sorted(named))
+        takes = ITEM_TAKES[command.kind]
+        for item_id in sorted(named):
+            status = self._now(item_id)["status"]
+            if status not in takes:
+                wanted = " or ".join(sorted(takes))
+                raise CommandRefusedError(
+                    f"item {item_id} is {status}: {command.kind.value} takes items that are {wanted}"
+                )
+        if command.kind == CommandKind.MANUAL_MATCH:
+            return self._manual(command_id, command, sorted(named))
+        after = "held" if command.kind == CommandKind.HOLD else "open"
+        for item_id in sorted(named):
+            self.log.move(
+                item_id, self._now(item_id)["status"], after, None, MOVED_BY[command.kind], command_id=command_id
+            )
+            self.commanded[item_id] = {"status": after, "group_id": None, "suggestion_group_id": None}
+        return None
+
+    def _on_group(self, command_id: str, command: MatchingCommand, named: list[str]) -> str:
+        group_id = str(command.group_id)
+        takes, (status, after) = GROUP_TAKES[command.kind], _ON_A_GROUP[command.kind]
+        group = self.state.groups.get(group_id)
+        if group is None or group_id in self.broken:
+            raise CommandRefusedError(f"group {group_id} is not a live group of {self.ms} in {self.entity_id} now")
+        now = str(self.group_moves.get(group_id, group)["status"])
+        if now not in takes:
+            raise CommandRefusedError(
+                f"group {group_id} is {now}: {command.kind.value} takes a group that is {' or '.join(sorted(takes))}"
+            )
+        members = sorted(self.state.members.get(group_id, ()))
+        if named != members:
+            raise CommandRefusedError(
+                f"group {group_id} has {len(members)} items and the command names {len(named)}: it names each of the "
+                "group's items as the person saw them"
+            )
+        held_as = "suggested" if now == "pending" else "matched"
+        for item_id in members:
+            row = self._now(item_id)
+            if row["status"] != held_as or _held_group(row) != group_id:
+                raise CommandRefusedError(f"item {item_id} is {row['status']}, not {held_as} in group {group_id}")
+        for item_id in members:
+            self.log.move(item_id, held_as, after, group_id, MOVED_BY[command.kind], command_id=command_id)
+            self.commanded[item_id] = {
+                "status": after,
+                "group_id": group_id if after == "matched" else None,
+                "suggestion_group_id": None,
+            }
+        self.group_moves[group_id] = {"status": status, "reason_code": command.reason_code, "command_id": command_id}
+        return group_id
+
+    def _manual(self, command_id: str, command: MatchingCommand, named: list[str]) -> str:
+        rules = self.match_set.manual_match
+        members = [self.members[i] for i in named]
+        currencies = sorted({str(m.row[f"{m.role}.currency"]) for m in members})
+        if len(currencies) > 1 and rules.one_currency:
+            raise CommandRefusedError(
+                f"the items are in {', '.join(currencies)}: {self.ms} matches by hand in one currency"
+            )
+        if len(currencies) == 1:
+            currency = currencies[0]
+            difference = manual_difference([(m.role, int(m.row[f"{m.role}.amount_minor"])) for m in members])
+        else:
+            currency, difference = NO_CURRENCY, 0  # each side shows its own
+        if abs(difference) > rules.max_difference_minor:
+            raise CommandRefusedError(
+                f"the difference is {difference} in minor units of {currency}: {self.ms} matches by hand up to "
+                f"{rules.max_difference_minor}"
+            )
+        group_id = hash_id("group", self.ms, command_id, MANUAL_RULE, *named)
+        for item_id in named:
+            before = self._now(item_id)["status"]
+            self.log.move(item_id, before, "matched", group_id, MOVED_BY[command.kind], command_id=command_id)
+            self.commanded[item_id] = {"status": "matched", "group_id": group_id, "suggestion_group_id": None}
+        self.manual.append(_Manual(group_id, tuple(named), currency, difference, command.reason_code, command_id))
+        return group_id
+
     def match(self, as_of: date) -> None:
-        """Run the waterfall over every member not held as it was."""
-        self.held = {
-            i
-            for i in self.members
-            if i in self.ours and self.ours[i]["status"] in HELD and i not in self.changed and i not in self.reopened
-        }
+        """Run the waterfall over every member not held as it was or as a command left it."""
+
+        def kept(i: str) -> bool:
+            if i in self.commanded:
+                return bool(self.commanded[i]["status"] != "open")  # released items go back to the pool
+            return (
+                i in self.ours and self.ours[i]["status"] in HELD and i not in self.changed and i not in self.reopened
+            )
+
+        self.held = {i for i in self.members if kept(i)}
         self.pool = set(self.members) - self.held
         pool = {sid: [i for i in items if i.item_id in self.pool] for sid, items in self.entity_items.items()}
         try:
@@ -433,11 +630,12 @@ class _Run:
         for item_id, member in sorted(self.members.items()):
             before = self.ours.get(item_id)
             if item_id in self.held and before is not None:
-                status, group_id, suggestion = before["status"], before["group_id"], before["suggestion_group_id"]
+                now = self._now(item_id)
+                status, group_id, suggestion = now["status"], now["group_id"], now["suggestion_group_id"]
             else:
                 status, group_id, suggestion = result.status[item_id], active.get(item_id), pending.get(item_id)
                 start, was_in = (None, None) if before is None else (before["status"], _held_group(before))
-                if item_id in self.reopened or start == "voided":
+                if item_id in self.reopened or start == "voided" or item_id in self.commanded:
                     start, was_in = "open", None  # its earlier moves this run left it open
                 if (start, was_in) != (status, group_id or suggestion):
                     reason = OPENED[start] if status == "open" else REASON[status]
@@ -524,8 +722,10 @@ class _Run:
                     "updated_at": self.at,
                     "entity_id": self.entity_id,
                     "item_count": len(group.item_ids),
+                    "command_id": None,
                 }
             )
+        self._commanded_groups()
         ended = [
             ("broken", "source_corrected", sorted(self.broken)),
             ("superseded", "superseded", self.superseded),
@@ -546,12 +746,14 @@ class _Run:
                         "reason_code": reason,
                         "updated_run_id": self.run_id,
                         "updated_at": self.at,
+                        "command_id": None,
                     }
                 )
         for group_id, row in sorted(state.groups.items()):  # live groups written before Stage 15b get their fields
             members = state.members.get(group_id, ())
             if (
                 group_id not in ending
+                and group_id not in self.group_moves
                 and row["status"] in LIVE
                 and members
                 and all(self._entity(i) == self.entity_id for i in members)
@@ -560,6 +762,54 @@ class _Run:
                 self.out.groups.append(
                     {**row, **self._group_size(group_id, row), "updated_run_id": self.run_id, "updated_at": self.at}
                 )
+
+    def _commanded_groups(self) -> None:
+        """The groups people matched by hand, and the live groups their commands confirmed, rejected or unmatched."""
+        for manual in self.manual:
+            for item_id in manual.item_ids:
+                m = self.members[item_id]
+                self.out.group_items.append(
+                    {
+                        "match_set_id": self.ms,
+                        "group_id": manual.group_id,
+                        "item_id": item_id,
+                        "item_version": self.version[item_id],
+                        "role": m.role,
+                        "amount_minor": int(m.row[f"{m.role}.amount_minor"]),
+                        "entity_id": self.entity_id,
+                    }
+                )
+            self.out.groups.append(
+                {
+                    "match_set_id": self.ms,
+                    "group_id": manual.group_id,
+                    "rule_id": None,
+                    "match_type": "manual",
+                    "status": "confirmed",
+                    "ambiguous": False,
+                    "currency": manual.currency,
+                    "difference_minor": manual.difference,
+                    "reason_code": manual.reason_code,
+                    "created_run_id": self.run_id,
+                    "created_at": self.at,
+                    "updated_run_id": self.run_id,
+                    "updated_at": self.at,
+                    "entity_id": self.entity_id,
+                    "item_count": len(manual.item_ids),
+                    "command_id": manual.command_id,
+                }
+            )
+        for group_id, move in sorted(self.group_moves.items()):
+            earlier = self.state.groups[group_id]
+            self.out.groups.append(
+                {
+                    **earlier,
+                    **self._group_size(group_id, earlier),
+                    **move,
+                    "updated_run_id": self.run_id,
+                    "updated_at": self.at,
+                }
+            )
 
     def _group_size(self, group_id: str, row: Mapping[str, Any]) -> dict[str, Any]:
         """A group's entity and member count (Stage 15b): the row's own, or else worked out from its members."""
@@ -590,6 +840,8 @@ class _Run:
     def finish(self) -> Plan:
         result, out = self.result, self.out
         decided = Counter(result.status[i] for i in self.pool)
+        outcomes = Counter(c["outcome"] for c in out.commands)
+        moved = Counter(m["status"] for m in self.group_moves.values())
         statuses = Counter(row["status"] for row in self.final.values())
         created = Counter(g.status for g in result.groups)
         out.totals = {
@@ -611,7 +863,12 @@ class _Run:
                 "superseded": created.get("superseded", 0) + len(self.superseded),
                 "broken": len(self.broken),
                 "orphaned": len(self.orphans),
+                "manual": len(self.manual),
+                "confirmed": moved.get("confirmed", 0),
+                "rejected": moved.get("rejected", 0),
+                "unmatched": moved.get("unmatched", 0),
             },
+            "commands": {"applied": outcomes.get("applied", 0), "refused": outcomes.get("refused", 0)},
             "by_rule": {rule: dict(sorted(metrics.items())) for rule, metrics in sorted(result.metrics.items())},
             "digest": digest(result),
             "rows": {
