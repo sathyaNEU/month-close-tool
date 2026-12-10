@@ -2,13 +2,20 @@
 // items by hand, hold or release them, and the commands waiting or done with a second person's decision. A command
 // is applied by the match set's next run, which checks again that nothing it names changed since.
 
-import { Alert, Anchor, Badge, Button, Checkbox, Group, Modal, Paper, Stack, Tabs, Text, Textarea, TextInput } from "@mantine/core";
+import { Alert, Anchor, Badge, Button, Checkbox, Group, Modal, Paper, Select, Stack, Tabs, Text, Textarea, TextInput } from "@mantine/core";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import type { CommandVerb } from "../../api/endpoints";
 import { newId } from "../../api/ids";
-import { useDecideMatchingCommand, useMatchingCommand, useMatchingCommands, useMatchingGroup } from "../../api/queries";
+import {
+  useConfigVersion,
+  useConfigVersions,
+  useDecideMatchingCommand,
+  useMatchingCommand,
+  useMatchingCommands,
+  useMatchingGroup,
+} from "../../api/queries";
 import type {
   CommandBody,
   MatchingCommand,
@@ -22,8 +29,8 @@ import { Loading, PersonName, ProblemNotice } from "../../components/common";
 import { Pager, usePager } from "../../components/Pager";
 import { formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
-import { allows, byHand, reasonProblem } from "../../matching/commands";
-import { DEFAULT_MANUAL, type ManualMatchSpec } from "../../matching/spec";
+import { allows, byHand, reasonProblem, reasonsFor } from "../../matching/commands";
+import { asMatchSet, DEFAULT_MANUAL, type ManualMatchSpec, type ReasonCodeSpec } from "../../matching/spec";
 import { Empty, RecordTable, type TableColumn } from "../../ui/page";
 import { Amount, groupPath } from "./results";
 
@@ -47,6 +54,14 @@ export function CommandStatus({ status }: { status: MatchingCommandStatus }) {
   );
 }
 
+/** The match set's reason codes for a command, and whether it must give one (Stage 15b-3), from its active version. */
+function useReasons(matchSetId: string, kind: MatchingCommandKind): { codes: ReasonCodeSpec[]; required: boolean } {
+  const versions = useConfigVersions("match-sets", matchSetId);
+  const active = versions.data?.items.find((v) => v.status === "active");
+  const version = useConfigVersion("match-sets", matchSetId, active?.version);
+  return reasonsFor(version.data === undefined ? undefined : asMatchSet(version.data.spec), kind);
+}
+
 /** The dialog that sends one command: why (a reason code and a comment), what it does, and who approves it. */
 function CommandDialog({ opened, onClose, kind, title, matchSetId, body, note, blocked = false }: {
   opened: boolean;
@@ -59,6 +74,7 @@ function CommandDialog({ opened, onClose, kind, title, matchSetId, body, note, b
   blocked?: boolean;
 }) {
   const send = useMatchingCommand(matchSetId);
+  const reasons = useReasons(matchSetId, kind);
   const [reason, setReason] = useState("");
   const [comment, setComment] = useState("");
   const [key, setKey] = useState(newId);
@@ -69,24 +85,40 @@ function CommandDialog({ opened, onClose, kind, title, matchSetId, body, note, b
     send.reset();
     onClose();
   };
-  const bad = reasonProblem(reason);
+  const bad = reasonProblem(reason) || (reasons.required && reason === "");
   return (
     <Modal opened={opened} onClose={close} title={title} closeButtonProps={{ "aria-label": t("app.close") }} size="lg">
       <Stack gap="md">
         <Text size="sm">{t(`matching.command.what.${kind}`)}</Text>
         {note}
-        <TextInput
-          id={`command-reason-${kind}`}
-          label={t("matching.command.reasonCode")}
-          description={t("matching.command.reasonHelp")}
-          value={reason}
-          maxLength={64}
-          error={bad ? t("matching.command.reasonHelp") : undefined}
-          onChange={(event) => {
-            setReason(event.currentTarget.value);
-          }}
-          data-autofocus
-        />
+        {reasons.codes.length > 0 ? (
+          <Select
+            id={`command-reason-${kind}`}
+            label={t("matching.command.reasonCode")}
+            description={t(reasons.required ? "matching.command.reasonRequired" : "matching.command.reasonOptional")}
+            data={reasons.codes.map((r) => ({ value: r.code, label: r.label }))}
+            value={reason === "" ? null : reason}
+            required={reasons.required}
+            clearable={!reasons.required}
+            onChange={(value) => {
+              setReason(value ?? "");
+            }}
+            data-autofocus
+          />
+        ) : (
+          <TextInput
+            id={`command-reason-${kind}`}
+            label={t("matching.command.reasonCode")}
+            description={t("matching.command.reasonHelp")}
+            value={reason}
+            maxLength={64}
+            error={reasonProblem(reason) ? t("matching.command.reasonHelp") : undefined}
+            onChange={(event) => {
+              setReason(event.currentTarget.value);
+            }}
+            data-autofocus
+          />
+        )}
         <Textarea
           id={`command-comment-${kind}`}
           label={t("matching.command.comment")}

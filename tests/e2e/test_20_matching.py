@@ -9,6 +9,9 @@
 4. A rerun matches nothing more and writes nothing. dave sees both runs; carol, with no entities, none.
 5. Stage 15b: the results read back through the read path are the plan's: every item with its status, amount and
    date, the matches as the plan grouped the items, a group's members, and an item's moves.
+7. Stage 15b-3, on a copy of the payouts template that leaves items open: the run finds them past a day's threshold
+   as exceptions; alice takes one, looks into it, comments on its item and resolves it, and the next run leaves the
+   resolution as it is; a hold must give one of the match set's reason codes.
 6. Stage 15b-2, on a match set of its own: alice unmatches two matches, and each command starts the run that applies
    it (or waits for the one in progress); their items are held, and the waterfall doesn't match them again. She
    matches them across by hand, which leaves a difference: dave, a controller, approves one and declines the other,
@@ -68,16 +71,19 @@ def _match(alice: User, match_set_id: str) -> dict[str, Any]:
     return settled
 
 
-def _own_match_set(alice: User, dave: User, **changes: Any) -> tuple[MatchSet, dict[str, DataSource]]:
-    """The bank template and its data sources under names of their own, active in US01."""
+def _own_match_set(
+    alice: User, dave: User, *, template_id: str = TEMPLATE, **changes: Any
+) -> tuple[MatchSet, dict[str, DataSource]]:
+    """A template (the bank's by default) and its data sources under names of their own, active in US01."""
     suffix = uuid.uuid4().hex[:8]
-    template = BY_ID[TEMPLATE]
+    template = BY_ID[template_id]
     renamed: dict[str, DataSource] = {}
     for binding in template.sources:
         spec = SOURCES[binding.source_id].model_dump(mode="json") | {"source_id": f"{binding.source_id[:12]}_{suffix}"}
         _activate(alice, dave, "data-sources", spec)
         renamed[binding.source_id] = DataSource.model_validate(spec)
-    spec = template.model_dump(mode="json") | {"match_set_id": f"t3_{suffix}"} | changes
+    spec = template.model_dump(mode="json") | {"match_set_id": f"{template_id[:2]}_{suffix}", "entity_ids": ["US01"]}
+    spec |= changes
     spec["sources"] = [b | {"source_id": renamed[b["source_id"]].source_id} for b in spec["sources"]]
     _activate(alice, dave, "match-sets", spec)
     _rates_in_the_lake(alice)  # the generator's tiny data, written once
@@ -170,7 +176,9 @@ def _items(user: User, match_set_id: str) -> dict[str, dict[str, Any]]:
 
 def test_peoples_commands_are_applied_by_the_next_run_and_read_back() -> None:
     alice, dave = User("alice"), User("dave")
-    limits = {"manual_match": {"max_difference_minor": 10**9, "one_currency": True, "second_person": "with_difference"}}
+    limits: dict[str, Any] = {
+        "manual_match": {"max_difference_minor": 10**9, "one_currency": True, "second_person": "with_difference"}
+    }
     match_set, _ = _own_match_set(alice, dave, **limits)
     ms = match_set.match_set_id
     assert _match(alice, ms)["status"] == "succeeded"
@@ -232,3 +240,47 @@ def test_peoples_commands_are_applied_by_the_next_run_and_read_back() -> None:
     again = _match(alice, ms)
     assert again["status"] == "succeeded", again
     assert again["totals"]["rows"] == dict.fromkeys(again["totals"]["rows"], 0)
+
+
+def test_exceptions_reasons_and_comments_on_the_stack() -> None:
+    alice, dave = User("alice"), User("dave")
+    reasons: dict[str, Any] = {
+        "reason_codes": [{"code": "chasing_the_bank", "label": "Waiting on the bank", "kinds": ["hold"]}],
+        "reason_required": ["hold"],
+        "exception_after_days": 1,
+    }
+    match_set, _ = _own_match_set(alice, dave, template_id="t2_stripe_payouts", **reasons)
+    ms = match_set.match_set_id
+    assert _match(alice, ms)["status"] == "succeeded"
+    url = f"/api/v1/matching/exceptions?entity_id=US01&match_set_id={ms}"
+    found = alice.http.get(url).json()["items"]
+    open_items = {i: r for i, r in _items(alice, ms).items() if r["status"] == "open"}
+    assert found, "tiny leaves items of the payouts template open"
+    assert {e["item_id"] for e in found} == set(open_items)  # every open item: tiny's are months old
+    assert [e["transaction_date"] for e in found] == sorted(e["transaction_date"] for e in found)
+
+    first = found[0]
+    one = f"/api/v1/matching/exceptions/{first['exception_id']}"
+    assert _post(alice, one + ":assign", {"owner": "me"}).json()["owner"]
+    assert _post(alice, one + ":investigate").json()["status"] == "investigating"
+    comments = f"/api/v1/matching/sets/{ms}/comments"
+    said = _post(alice, comments, {"entity_id": "US01", "item_id": first["item_id"], "body": "Asked Stripe."})
+    assert said.status_code == 201, said.text
+    listed = dave.http.get(f"{comments}?entity_id=US01&item_id={first['item_id']}").json()["items"]
+    assert [c["body"] for c in listed] == ["Asked Stripe."]
+    done = _post(alice, one + ":resolve", {"resolution": "A payout Stripe reversed; written off"})
+    assert done.json()["status"] == "resolved", done.text
+
+    # A hold must give the match set's reason; with it, the next run applies it.
+    other = found[1]["item_id"]
+    ref = {"item_id": other, "item_version": open_items[other]["item_version"]}
+    bare = _post(alice, f"/api/v1/matching/sets/{ms}/commands", {"entity_id": "US01", "kind": "hold", "items": [ref]})
+    assert bare.status_code == 422, bare.text
+    held = _command(alice, ms, {"kind": "hold", "items": [ref], "reason_code": "chasing_the_bank"})
+    _applied(alice, held["command_id"])
+    assert _items(alice, ms)[other]["status"] == "held"
+
+    # The next run finds the resolved item still open: a person's resolution of an unchanged item stands.
+    assert _match(alice, ms)["status"] == "succeeded"
+    again = {e["item_id"]: e for e in alice.http.get(url).json()["items"]}
+    assert again[first["item_id"]]["status"] == "resolved"

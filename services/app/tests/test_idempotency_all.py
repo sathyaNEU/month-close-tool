@@ -407,7 +407,7 @@ def _reconciliations(r: Replayer, client: TestClient, ctx: AppContext, fake: Fak
     r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active["etag"])
 
 
-def _matching_commands(r: Replayer, lake: ReferenceBackend) -> None:
+def _matching_commands(r: Replayer, lake: ReferenceBackend, run_id: str) -> None:
     """Stage 15b-2: commands on the match set's results while its run is in progress, so each waits for the next
     run: matches by hand (one approved by a controller, one declined), an unmatch, and a release its maker cancels."""
     at = 1_790_000_000_000_000  # microseconds since the epoch
@@ -457,6 +457,28 @@ def _matching_commands(r: Replayer, lake: ReferenceBackend) -> None:
     mine = f"/api/v1/matching/commands/{released['command_id']}"
     assert r.post(decided + ":cancel", mine + ":cancel", RUNNER)["status"] == "cancelled"
 
+    # Stage 15b-3: a comment, and an exception the run found, assigned, looked into, resolved and opened again.
+    comments = "/api/v1/matching/sets/{match_set_id}/comments"
+    on = {"entity_id": "US01", "item_id": "r-a6", "body": "asked the bank"}
+    r.post(comments, "/api/v1/matching/sets/t1_orders_stripe/comments", RUNNER, on)
+    exception_id = uuid.uuid4()
+    with r.engine.begin() as tx:
+        tx.execute(
+            text(
+                "INSERT INTO matching_exceptions (exception_id, match_set_id, entity_id, item_id, item_version, role, "
+                "currency, amount_minor, transaction_date, found_run_id, last_run_id, status) VALUES (:id, "
+                "'t1_orders_stripe', 'US01', 'r-a6', 1, 'a', 'USD', 8, '2026-10-01', :run, :run, 'open')"
+            ),
+            {"id": exception_id, "run": run_id},
+        )
+    steps = "/api/v1/matching/exceptions/{exception_id}"
+    one = f"/api/v1/matching/exceptions/{exception_id}"
+    assert r.post(steps + ":assign", one + ":assign", RUNNER, {"owner": "me"})["owner"] == RUNNER
+    assert r.post(steps + ":investigate", one + ":investigate", RUNNER)["status"] == "investigating"
+    resolved = r.post(steps + ":resolve", one + ":resolve", RUNNER, {"resolution": "a bank error"})
+    assert resolved["status"] == "resolved"
+    assert r.post(steps + ":reopen", one + ":reopen", RUNNER)["status"] == "open"
+
 
 def _retire_workflow(r: Replayer, active: dict[str, dict[str, Any]]) -> None:
     """Users before what they use: the recurring journal, the template, then the matrix."""
@@ -494,7 +516,7 @@ def test_every_post_replays_byte_identically_without_a_second_effect(
         {"match_set_id": "t1_orders_stripe", "entity_id": "US01"},
     )
     assert (started["status"], started["match_set_version"]) == ("running", 1)
-    _matching_commands(r, lake)
+    _matching_commands(r, lake, started["run_id"])
     for base, config_id, spec in (
         (DS, "orders", SOURCES["orders"].model_dump(mode="json")),
         (MS, "t1_orders_stripe", ms_spec),

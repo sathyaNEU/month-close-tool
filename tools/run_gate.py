@@ -4860,7 +4860,7 @@ _15B2_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, st
     (
         "The commands' contract: each kind's shape, and the match set's limits for matching by hand (a difference "
         "always waits for a second person)",
-        lambda _: _tests("unit", "test_matching_commands::", at_least=14),
+        lambda _: _tests("unit", "test_matching_command_contract::", at_least=14),
     ),
     (
         "Migration V013 adds the commands' columns, every registered table matches its contract, and the match_ref "
@@ -4919,6 +4919,76 @@ def _gate_15b2() -> Gate:
 
 
 GATES["15b2"] = _gate_15b2()
+
+# ---------------------------------------------------------------------------------------------- Stage 15b-3
+
+
+def _adr_15b3(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0035-matching-reasons-comments-exceptions.md"
+    recorded = adr.exists() and "Status: proposed with Stage 15b" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0035 {'records' if recorded else 'does not record'} 15b-3's decisions"
+
+
+_15B3_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "The stand-in reports the items a match set leaves open past its threshold as exceptions, the oldest first and "
+        "at most 1,000, its totals counting them all, and the items a run matched or voided that were neither before; "
+        "matched, suggested, held and voided items are no exceptions, and a match set without a threshold has none",
+        lambda _: _tests("reference", "test_match_exceptions::", at_least=3),
+    ),
+    (
+        "The match set's contract: its reason codes unique slugs, each for the commands it names; a command that must "
+        "give a reason has a code for it; an exception threshold of 1 to 3,650 days",
+        lambda _: _tests("unit", "test_a_match_sets_reason_codes_are_unique_and_a_required_reason_has_a_code"),
+    ),
+    (
+        "The API: a command gives one of its match set's reason codes, and one it must give; comments on an item or a "
+        "group the results have, by those who command or approve matching, never edited; exceptions kept one per item "
+        "as each run settles, a person's resolution of an unchanged item standing; assigned to someone who commands "
+        "matching in the entity, looked into, resolved and opened again, each audited; every POST replays, the "
+        "authorization matrix holds, and migration 0023 goes down and up again",
+        lambda _: _combine(
+            _tests("app", "test_matching_review::", at_least=3),
+            _tests("app", "test_every_post_replays_byte_identically_without_a_second_effect"),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "On the stack: a run finds the items open past a day's threshold as exceptions; one is taken, looked into, "
+        "commented on and resolved, and the next run leaves the resolution as it is; a hold must give its reason",
+        lambda _: _tests("e2e", "test_exceptions_reasons_and_comments_on_the_stack"),
+    ),
+    (
+        "In the browser with axe: a match set's exceptions and one's own on the Exceptions page, one taken, looked "
+        "into, commented on and resolved; a hold that waits for the match set's reason, applied by the next run",
+        lambda _: _browser_tests(
+            "exceptions past the threshold: one taken, looked into, commented on and resolved; a hold gives a reason"
+        ),
+    ),
+    (
+        "The UI's unit tests: a command offered its match set's reasons, and a reason required only while a code is "
+        "for the command",
+        lambda r: _combine(_vitest(r, at_least=93), _vitest_file(r, "src/matching/commands.test.ts")),
+    ),
+    ("ADR-0035 records 15b-3's decisions", _adr_15b3),
+]
+
+
+def _gate_15b3() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (15b-2): {name}", check)
+        for name, check in GATES["15b2"].criteria
+    ]
+    return Gate(
+        number="15b3",
+        title="Stage 15b-3: reason codes, comments and exceptions on matching results",
+        steps=_12a_steps("15b3"),
+        criteria=[*_15B3_CRITERIA, *regression],
+    )
+
+
+GATES["15b3"] = _gate_15b3()
 
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:

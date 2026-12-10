@@ -14,11 +14,17 @@
     GET  /matching/commands/{command_id}            one command and its outcome
     POST /matching/commands/{command_id}:approve    a second person approves it (``:decline``: declines it)
     POST /matching/commands/{command_id}:cancel     the person who asked withdraws it before a run takes it
+    GET  /matching/sets/{id}/comments?entity_id=&item_id=|group_id=   an item's or a group's comments (15b-3)
+    POST /matching/sets/{id}/comments               a comment on an item or a group
+    GET  /matching/exceptions?entity_id=&match_set_id=&status=&owner=   items left open too long, the oldest first
+    GET  /matching/exceptions/{exception_id}        one exception
+    POST /matching/exceptions/{exception_id}:assign  (and :investigate, :resolve, :reopen)
 
 Starting a run needs ``matching.run`` in the entity (a match preparer or a controller); it is idempotent and audited.
 Reading runs and results needs ``matching.read``, and a list covers only the caller's entities. A command needs
 ``matching.command`` (a match preparer or a controller); approving or declining one needs ``matching.approve`` (a
-match approver or a controller), never the person who asked.
+match approver or a controller), never the person who asked. A comment needs either; working on exceptions needs
+``matching.command``.
 """
 
 from __future__ import annotations
@@ -28,13 +34,17 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Path, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import Connection, text
 
 from close_app import idempotency, paging
 from close_app.api_models import (
     MatchingCatalog,
     MatchingCommandList,
+    MatchingComment,
+    MatchingCommentList,
+    MatchingException,
+    MatchingExceptionList,
     MatchingGroupDetail,
     MatchingGroupPage,
     MatchingItemHistory,
@@ -45,12 +55,12 @@ from close_app.api_models import (
     described,
 )
 from close_app.api_models import MatchingCommand as MatchingCommandOut
-from close_app.authz import Action, access
+from close_app.authz import Action, access, allowed
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, not_found, require, require_anywhere
 from close_app.logs import request_id_var
-from close_app.matching import commands, results, runs
+from close_app.matching import commands, results, review, runs
 from close_app.matching.catalog import catalog
 from close_app.matching.library import library
 from close_app.routers.journals import readable_entities
@@ -486,3 +496,249 @@ def cancel_matching_command(
         return 200, commands.plain(cancelled), commands.target(command_id)
 
     return idempotency.run_once(ctx.engine, request, p.user_id, {}, effect)
+
+
+# ---------------------------------------------------------------------------------------------- comments (Stage 15b-3)
+
+
+class CommentBody(BaseModel):
+    """A comment on one item or one group of the match set's results in the entity."""
+
+    model_config = ConfigDict(extra="forbid")
+    entity_id: str = Field(pattern=ENTITY)
+    item_id: str | None = Field(default=None, pattern=RESULT_ID)
+    group_id: str | None = Field(default=None, pattern=RESULT_ID)
+    body: str = Field(min_length=1, max_length=4000)
+
+    @model_validator(mode="after")
+    def _one(self) -> CommentBody:
+        if (self.item_id is None) == (self.group_id is None):
+            raise ValueError("a comment is on an item or on a group")
+        return self
+
+
+@router.get(
+    "/matching/sets/{match_set_id}/comments",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="matching_comments",
+    responses=described(MatchingCommentList),
+)
+def matching_comments(
+    request: Request,
+    p: Caller,
+    match_set_id: MatchSetId,
+    entity_id: EntityId,
+    *,
+    item_id: Annotated[str | None, Query(pattern=RESULT_ID)] = None,
+    group_id: Annotated[str | None, Query(pattern=RESULT_ID)] = None,
+) -> dict[str, Any]:
+    """An item's or a group's comments, the oldest first."""
+    readable_entities(p, Action.MATCHING_READ, entity_id)
+    if (item_id is None) == (group_id is None):
+        raise Problem(422, "Name an item or a group", "item_id or group_id, one of them", kind="validation-failed")
+    with _ctx(request).engine.connect() as conn:
+        rows = review.comments(conn, match_set_id, entity_id, item_id, group_id)
+    return {"items": [review.plain(r) for r in rows]}
+
+
+@router.post(
+    "/matching/sets/{match_set_id}/comments",
+    status_code=201,
+    openapi_extra=access(Action.MATCHING_COMMAND),
+    name="add_matching_comment",
+    responses=described(MatchingComment, status=201),
+)
+def add_matching_comment(
+    request: Request,
+    p: Caller,
+    match_set_id: MatchSetId,
+    body: CommentBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Comment on an item or a group of the match set's results: anyone who commands or approves matching in the
+    entity. A comment is never edited or deleted."""
+    target = review.comment_target(match_set_id, body.item_id, body.group_id)
+    if body.entity_id not in p.entities:
+        raise not_found(target)
+    if not (
+        allowed(p.assignments, Action.MATCHING_COMMAND, [body.entity_id])
+        or allowed(p.assignments, Action.MATCHING_APPROVE, [body.entity_id])
+    ):
+        require(p, Action.MATCHING_COMMAND, [body.entity_id], target=target)  # refused, and audited as such
+    ctx = _ctx(request)
+    payload = body.model_dump(mode="json")
+    if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
+        return stored
+    review.check_target(ctx, p, match_set_id, body.entity_id, item_id=body.item_id, group_id=body.group_id)
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = review.add_comment(
+            tx,
+            p=p,
+            match_set_id=match_set_id,
+            entity_id=body.entity_id,
+            item_id=body.item_id,
+            group_id=body.group_id,
+            body=body.body,
+            request_id=request_id_var.get(),
+        )
+        return 201, review.plain(row), target
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
+
+
+# ---------------------------------------------------------------------------------------------- exceptions (15b-3)
+
+
+class AssignBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    owner: str = Field(min_length=1, max_length=320)
+
+
+class ResolveBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    resolution: str = Field(min_length=1, max_length=2000)
+
+
+@router.get(
+    "/matching/exceptions",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="list_matching_exceptions",
+    responses=described(MatchingExceptionList),
+)
+def list_matching_exceptions(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: Annotated[str | None, Query(pattern=ENTITY)] = None,
+    match_set_id: Annotated[str | None, Query(pattern=SLUG)] = None,
+    status: Annotated[list[Literal["open", "investigating", "resolved"]] | None, Query()] = None,
+    owner: Annotated[str | None, Query(min_length=1, max_length=320, description="a person, or me")] = None,
+    unassigned: bool = False,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    cursor: Annotated[str | None, Query(max_length=paging.MAX_CURSOR)] = None,
+) -> dict[str, Any]:
+    """Items left open past their match set's threshold, in the caller's entities, the oldest first: of one match
+    set, in some statuses, someone's (``owner=me`` for the caller's own) or nobody's yet."""
+    entities = readable_entities(p, Action.MATCHING_READ, entity_id)
+    whose = p.user_id if owner == "me" else owner
+    fp = paging.fingerprint(
+        p.user_id,
+        {"list": "matching-exceptions", "entity_id": entity_id, "match_set_id": match_set_id, "status": status,
+         "owner": whose, "unassigned": unassigned},
+    )  # fmt: skip
+    with _ctx(request).engine.connect() as conn:
+        rows, next_cursor = review.page(
+            conn,
+            entities,
+            match_set_id=match_set_id,
+            statuses=status,
+            owner=whose,
+            unassigned=unassigned,
+            fp=fp,
+            limit=limit,
+            cursor=cursor,
+        )
+    return {"items": [review.plain(r) for r in rows], "next_cursor": next_cursor}
+
+
+@router.get(
+    "/matching/exceptions/{exception_id:uuid}",
+    openapi_extra=access(Action.MATCHING_READ),
+    name="get_matching_exception",
+    responses=described(MatchingException),
+)
+def get_matching_exception(request: Request, p: Caller, exception_id: UUID) -> dict[str, Any]:
+    with _ctx(request).engine.connect() as conn:
+        row = review.one_exception(conn, exception_id)
+    require(p, Action.MATCHING_READ, [row["entity_id"]], target=review.exception_target(exception_id))
+    return review.plain(row)
+
+
+def _exception_step(request: Request, p: Caller, exception_id: UUID, payload: dict[str, Any], verb: str) -> Any:
+    """Move an exception, in the transaction that keeps the request's idempotency key."""
+    ctx = _ctx(request)
+
+    def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
+        row = review.one_exception(tx, exception_id, lock=True)
+        target = review.exception_target(exception_id)
+        require(p, Action.MATCHING_COMMAND, [row["entity_id"]], target=target)
+        rid = request_id_var.get()
+        if verb == "assign":
+            owner = p.user_id if payload["owner"] == "me" else str(payload["owner"])
+            new = review.assign(tx, row, owner, p=p, request_id=rid)
+        elif verb == "investigate":
+            new = review.investigate(tx, row, p=p, request_id=rid)
+        elif verb == "resolve":
+            new = review.resolve(tx, row, str(payload["resolution"]), p=p, request_id=rid)
+        else:
+            new = review.reopen(tx, row, p=p, request_id=rid)
+        return 200, review.plain(new), target
+
+    return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
+
+
+@router.post(
+    "/matching/exceptions/{exception_id:uuid}:assign",
+    openapi_extra=access(Action.MATCHING_COMMAND),
+    name="assign_matching_exception",
+    responses=described(MatchingException),
+)
+def assign_matching_exception(
+    request: Request,
+    p: Caller,
+    exception_id: UUID,
+    body: AssignBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Give the exception to someone who commands matching in its entity (``me`` for oneself)."""
+    return _exception_step(request, p, exception_id, body.model_dump(mode="json"), "assign")
+
+
+@router.post(
+    "/matching/exceptions/{exception_id:uuid}:investigate",
+    openapi_extra=access(Action.MATCHING_COMMAND),
+    name="investigate_matching_exception",
+    responses=described(MatchingException),
+)
+def investigate_matching_exception(
+    request: Request,
+    p: Caller,
+    exception_id: UUID,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Mark the exception as being looked into."""
+    return _exception_step(request, p, exception_id, {}, "investigate")
+
+
+@router.post(
+    "/matching/exceptions/{exception_id:uuid}:resolve",
+    openapi_extra=access(Action.MATCHING_COMMAND),
+    name="resolve_matching_exception",
+    responses=described(MatchingException),
+)
+def resolve_matching_exception(
+    request: Request,
+    p: Caller,
+    exception_id: UUID,
+    body: ResolveBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Resolve the exception, saying how."""
+    return _exception_step(request, p, exception_id, body.model_dump(mode="json"), "resolve")
+
+
+@router.post(
+    "/matching/exceptions/{exception_id:uuid}:reopen",
+    openapi_extra=access(Action.MATCHING_COMMAND),
+    name="reopen_matching_exception",
+    responses=described(MatchingException),
+)
+def reopen_matching_exception(
+    request: Request,
+    p: Caller,
+    exception_id: UUID,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Open a resolved exception again."""
+    return _exception_step(request, p, exception_id, {}, "reopen")

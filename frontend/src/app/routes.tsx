@@ -124,6 +124,10 @@ export const routes: RouteObject[] = [
             lazy: async () => ({ Component: (await import("../pages/matching/MatchingRunsPage")).MatchingRunsPage }),
           },
           {
+            path: "matching/exceptions", // Stage 15b-3
+            lazy: async () => ({ Component: (await import("../pages/matching/ExceptionsPage")).ExceptionsPage }),
+          },
+          {
             path: "reconciliations",
             lazy: async () => ({
               Component: (await import("../pages/close/ReconciliationsPage")).ReconciliationsPage,

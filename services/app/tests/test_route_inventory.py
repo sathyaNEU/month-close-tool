@@ -117,6 +117,7 @@ BOUNDED_LISTS = {
     "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}": "one reconciliation's items",
     "/api/v1/matching/sets": "the match sets an install keeps, as its administrators configure them",  # Stage 15c
     "/api/v1/matching/commands/{command_id}": "one command's items: 200 at most",  # Stage 15b-2
+    "/api/v1/matching/sets/{match_set_id}/comments": "one item's or group's comments: the first 500",  # Stage 15b-3
 }
 CONFIG_LISTS = "an administrator's configurations, or one configuration's versions"
 

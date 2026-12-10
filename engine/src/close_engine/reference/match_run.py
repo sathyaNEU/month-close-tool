@@ -89,6 +89,9 @@ MOVED_BY: Final = {  # the state log's reason for a move a command made
     CommandKind.RELEASE: "released",
 }
 MANUAL_RULE: Final = "manual"  # the rule part of a manual group's id
+EXCEPTIONS_REPORTED: Final = 1000  # Stage 15b-3: the oldest exceptions a run reports; its totals count them all
+CLEARED_REPORTED: Final = 2000  # the items a run matched or voided that it reports, for the app to clear exceptions
+SETTLED: Final = frozenset({"matched", "voided"})  # an item's exception ends when it is matched or voided
 
 
 class RefusedError(Exception):
@@ -132,6 +135,8 @@ class Plan:
     totals: dict[str, Any] = field(default_factory=dict)
     result: Result | None = None
     commands: list[dict[str, Any]] = field(default_factory=list)  # Stage 15b: each command's outcome, in order
+    exceptions: list[dict[str, Any]] = field(default_factory=list)  # Stage 15b-3: items open past the threshold
+    cleared: list[str] = field(default_factory=list)  # items this run matched or voided, which were neither
 
 
 def row_hash(row: Mapping[str, Any]) -> str:
@@ -316,6 +321,7 @@ def plan_run(
     planner.finals()
     planner.groups()
     planner.timing()
+    planner.exceptions(as_of)
     return planner.finish()
 
 
@@ -366,6 +372,7 @@ class _Run:
         self.commanded: dict[str, dict[str, Any]] = {}  # item -> its state as the commands left it
         self.group_moves: dict[str, dict[str, Any]] = {}  # a live group -> its new status, reason code and command
         self.manual: list[_Manual] = []  # the groups matched by hand
+        self.aged = 0  # Stage 15b-3: how many items are open past the match set's threshold
 
     def _entity(self, item_id: str) -> str | None:
         found = self.state.versions.get(item_id)
@@ -837,6 +844,37 @@ class _Run:
                 }
             )
 
+    def exceptions(self, as_of: date) -> None:
+        """Items left open past the match set's threshold, the oldest first (Stage 15b-3); and the items this run
+        matched or voided that were neither before, whose exceptions end."""
+        days = self.match_set.exception_after_days
+        if days is not None:
+            aged = sorted(
+                (row["transaction_date"], item_id)
+                for item_id, row in self.final.items()
+                if row["status"] == "open"
+                and row["transaction_date"] is not None
+                and (as_of - row["transaction_date"]).days >= days
+            )
+            self.aged = len(aged)
+            self.out.exceptions = [
+                {
+                    "item_id": item_id,
+                    "item_version": self.final[item_id]["item_version"],
+                    "role": self.final[item_id]["role"],
+                    "currency": self.final[item_id]["currency"],
+                    "amount_minor": self.final[item_id]["amount_minor"],
+                    "transaction_date": when.isoformat(),
+                    "reference": self.final[item_id]["reference"],
+                }
+                for when, item_id in aged[:EXCEPTIONS_REPORTED]
+            ]
+        self.out.cleared = sorted(
+            item_id
+            for item_id, row in self.final.items()
+            if row["status"] in SETTLED and item_id in self.ours and self.ours[item_id]["status"] not in SETTLED
+        )[:CLEARED_REPORTED]
+
     def finish(self) -> Plan:
         result, out = self.result, self.out
         decided = Counter(result.status[i] for i in self.pool)
@@ -869,6 +907,7 @@ class _Run:
                 "unmatched": moved.get("unmatched", 0),
             },
             "commands": {"applied": outcomes.get("applied", 0), "refused": outcomes.get("refused", 0)},
+            "exceptions": self.aged,
             "by_rule": {rule: dict(sorted(metrics.items())) for rule, metrics in sorted(result.metrics.items())},
             "digest": digest(result),
             "rows": {

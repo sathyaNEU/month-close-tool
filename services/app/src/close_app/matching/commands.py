@@ -163,11 +163,28 @@ def _group_row(ctx: AppContext, p: Principal, command: MatchingCommand) -> Mappi
     return found[0] if found else None
 
 
+def reason_problem(command: MatchingCommand, match_set: MatchSet) -> str | None:
+    """Stage 15b-3: a command that must give a reason gives one of the match set's codes for its kind; any code given
+    is one of them, when the match set has codes (without, any slug is taken)."""
+    kind, code = command.kind.value, command.reason_code
+    if code is None:
+        required = kind in match_set.reason_required
+        return f"{kind} gives one of {match_set.match_set_id}'s reason codes" if required else None
+    codes = {r.code: r for r in match_set.reason_codes}
+    if codes and (code not in codes or kind not in codes[code].kinds):
+        return f"{code} is not one of {match_set.match_set_id}'s reason codes for {kind}"
+    return None
+
+
 def check(ctx: AppContext, p: Principal, command: MatchingCommand, match_set: MatchSet) -> Seen:
     """The command against the match set's results as the read path shows them now: a 409 for what changed since the
-    person saw it, a 422 for a match by hand beyond the match set's limits. The run checks it again when it applies
-    it, against the results it continues from."""
+    person saw it, a 422 for a reason that isn't the match set's or a match by hand beyond its limits. The run checks
+    it again when it applies it, against the results it continues from."""
     from close_app.matching.results import items_by_id
+
+    reason = reason_problem(command, match_set)
+    if reason is not None:
+        raise Problem(422, "Not one of the match set's reasons", reason, kind="validation-failed")
 
     ms, entity = command.match_set_id, command.entity_id
     ids = [ref.item_id for ref in command.items]

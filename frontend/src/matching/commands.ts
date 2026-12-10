@@ -2,7 +2,7 @@
 // hand would leave, figured as the server and the run figure it (close_contracts.matching_commands).
 
 import type { MatchingCommandKind, MatchingItem } from "../api/types";
-import type { ManualMatchSpec } from "./spec";
+import type { CommandName, ManualMatchSpec, MatchSetSpec, ReasonCodeSpec } from "./spec";
 
 export const NO_CURRENCY = "XXX"; // ISO 4217's code for no currency: a group across currencies
 
@@ -67,4 +67,21 @@ export function allows(kind: ItemKind, items: readonly Pick<MatchingItem, "statu
 /** A reason code as the server takes one: a slug, or nothing. */
 export function reasonProblem(code: string): boolean {
   return code !== "" && !/^[a-z][a-z0-9_]{2,63}$/.test(code);
+}
+
+type Reasons = Pick<MatchSetSpec, "reason_codes" | "reason_required">;
+
+/** A match set's reasons for one command (Stage 15b-3): the codes it may give, and whether it must give one. A
+ * version from before has none, and any slug is taken. */
+export function reasonsFor(spec: Reasons | undefined, kind: CommandName): { codes: ReasonCodeSpec[]; required: boolean } {
+  return {
+    codes: (spec?.reason_codes ?? []).filter((r) => r.kinds.includes(kind)),
+    required: (spec?.reason_required ?? []).includes(kind),
+  };
+}
+
+/** A match set's reason codes as the builder changes them: a command must give a reason only while a code is for it,
+ * as the server requires. */
+export function withReasonCodes(spec: Reasons, codes: ReasonCodeSpec[]): Required<Reasons> {
+  return { reason_codes: codes, reason_required: (spec.reason_required ?? []).filter((k) => codes.some((c) => c.kinds.includes(k))) };
 }

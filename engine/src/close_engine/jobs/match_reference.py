@@ -20,7 +20,9 @@ Stage 3 scores against the generator's answer key, continued from the match set'
    every MERGE names the partitions it writes. A crash part way is completed by the retry. Then the run's totals in
    ``ops.run_metrics``, and its manifest.
 6. **Check** the fence again, and print one ``CLOSE_JOB_RESULT`` line with the run's totals and each command's
-   outcome (applied, or refused with the reason), which the app records when it settles the run.
+   outcome (applied, or refused with the reason), which the app records when it settles the run; and from Stage
+   15b-3 the items open past the match set's threshold (its exceptions, the oldest first) and the items the run
+   matched or voided, whose exceptions end.
 
 A refusal is a result, not a failure: the run ends ``refused`` with the reason, and its items are not written, so
 nothing it decided takes effect.
@@ -290,6 +292,7 @@ _COUNTED: Final = (
     "suggested",
     "in_transit",
     "open",
+    "exceptions",
 )
 
 
@@ -393,6 +396,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "inputs": pins,
             **plan.totals,
             "command_outcomes": plan.commands,
+            "exception_items": plan.exceptions,  # Stage 15b-3: the oldest open past the threshold
+            "cleared_items": plan.cleared,
             "commit_metadata": job.recorded,
         },
         result_file,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { allows, byHand, manualDifference, NO_CURRENCY, reasonProblem } from "./commands";
-import { DEFAULT_MANUAL } from "./spec";
+import { allows, byHand, manualDifference, NO_CURRENCY, reasonProblem, reasonsFor, withReasonCodes } from "./commands";
+import { DEFAULT_MANUAL, type CommandName, type ReasonCodeSpec } from "./spec";
 
 const item = (role: string, amount: bigint, currency = "USD", status: "open" | "held" | "matched" = "open") => ({
   role,
@@ -59,5 +59,26 @@ describe("what a selection allows", () => {
     expect(reasonProblem("wrong_pair")).toBe(false);
     expect(reasonProblem("Wrong Pair")).toBe(true);
     expect(reasonProblem("ab")).toBe(true);
+  });
+});
+
+describe("a match set's reasons (Stage 15b-3)", () => {
+  const wrongPair: ReasonCodeSpec = { code: "wrong_pair", label: "Not the same payment", kinds: ["reject", "unmatch"] };
+  const timing: ReasonCodeSpec = { code: "timing_difference", label: "A timing difference", kinds: ["manual_match"] };
+  const required: CommandName[] = ["unmatch", "manual_match"];
+  const spec = { reason_codes: [wrongPair, timing], reason_required: required };
+
+  it("offers a command the codes for it, and says whether it must give one", () => {
+    expect(reasonsFor(spec, "unmatch")).toEqual({ codes: [wrongPair], required: true });
+    expect(reasonsFor(spec, "reject")).toEqual({ codes: [wrongPair], required: false });
+    expect(reasonsFor(spec, "hold")).toEqual({ codes: [], required: false });
+    expect(reasonsFor(undefined, "unmatch")).toEqual({ codes: [], required: false }); // still loading
+    expect(reasonsFor({}, "unmatch")).toEqual({ codes: [], required: false }); // a version from before 15b-3
+  });
+
+  it("asks for a reason only while a code is for the command, as the server requires", () => {
+    expect(withReasonCodes(spec, [timing])).toEqual({ reason_codes: [timing], reason_required: ["manual_match"] });
+    expect(withReasonCodes(spec, [])).toEqual({ reason_codes: [], reason_required: [] });
+    expect(withReasonCodes({}, [wrongPair])).toEqual({ reason_codes: [wrongPair], reason_required: [] });
   });
 });

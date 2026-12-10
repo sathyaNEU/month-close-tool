@@ -14,6 +14,7 @@ import {
   Button,
   Checkbox,
   Group,
+  MultiSelect,
   NumberInput,
   Paper,
   Select,
@@ -45,11 +46,13 @@ import {
   withPolicy,
   withSides,
 } from "../../matching/builder";
+import { reasonProblem, withReasonCodes } from "../../matching/commands";
 import { calendarProblem, ConditionEditor, newCondition } from "../../matching/ConditionEditor";
 import { ExprInput } from "../../matching/ExprInput";
 import {
   asMatchSet,
   DEFAULT_MANUAL,
+  type CommandName,
   type ManualMatchSpec,
   type MatchSetSpec,
   type PassRule,
@@ -189,6 +192,7 @@ function Builder({ start, effective: startEffective, configId, editing }: {
       <Timing spec={spec} set={set} catalog={catalog.data} bound={bound} onValidity={onValidity} />
       <Owners spec={spec} set={set} />
       <ByHand spec={spec} set={set} />
+      <Reasons spec={spec} set={set} />
     </BuilderFrame>
   );
 }
@@ -936,6 +940,107 @@ function ByHand({ spec, set }: { spec: MatchSetSpec; set: Setter }) {
           }}
         />
       </SimpleGrid>
+    </Panel>
+  );
+}
+
+const COMMAND_NAMES: CommandName[] = ["confirm", "reject", "manual_match", "unmatch", "hold", "release"];
+
+/** The reasons people give for their commands, the commands that must give one, and when an open item becomes an
+ * exception (Stage 15b-3). */
+function Reasons({ spec, set }: { spec: MatchSetSpec; set: Setter }) {
+  const codes = spec.reason_codes ?? [];
+  const kinds = COMMAND_NAMES.map((k) => ({ value: k, label: t(`matching.command.kind.${k}`) }));
+  const given = new Set(codes.flatMap((c) => c.kinds));
+  const put = (next: typeof codes) => {
+    set(withReasonCodes(spec, next));
+  };
+  return (
+    <Panel title={t("matching.builder.reasons")}>
+      <Stack gap="md">
+        <Text size="sm" fw={600}>
+          {t("matching.builder.reasonCodes")}
+        </Text>
+        {codes.map((code, i) => (
+          <Group key={i} align="flex-end" gap="sm" wrap="nowrap">
+            <TextInput
+              id={`reason-code-${String(i)}`}
+              label={t("matching.builder.reasonCode")}
+              value={code.code}
+              w={180}
+              error={reasonProblem(code.code) ? t("matching.command.reasonHelp") : undefined}
+              onChange={(e) => {
+                put(codes.map((c, j) => (j === i ? { ...c, code: e.currentTarget.value.trim() } : c)));
+              }}
+            />
+            <TextInput
+              id={`reason-label-${String(i)}`}
+              label={t("matching.builder.reasonLabel")}
+              value={code.label}
+              style={{ flex: 1 }}
+              onChange={(e) => {
+                put(codes.map((c, j) => (j === i ? { ...c, label: e.currentTarget.value } : c)));
+              }}
+            />
+            <MultiSelect
+              id={`reason-kinds-${String(i)}`}
+              label={t("matching.builder.reasonKinds")}
+              data={kinds}
+              value={code.kinds}
+              w={280}
+              onChange={(value) => {
+                put(codes.map((c, j) => (j === i ? { ...c, kinds: value } : c)));
+              }}
+            />
+            <ActionIcon
+              variant="subtle"
+              color="red"
+              size="lg"
+              aria-label={t("matching.builder.removeReason", { code: code.code || String(i + 1) })}
+              onClick={() => {
+                put(codes.filter((_, j) => j !== i));
+              }}
+            >
+              <TrashCan size={16} />
+            </ActionIcon>
+          </Group>
+        ))}
+        <Group>
+          <Button
+            variant="default"
+            leftSection={<Add size={16} />}
+            onClick={() => {
+              put([...codes, { code: "", label: "", kinds: ["unmatch"] }]);
+            }}
+          >
+            {t("matching.builder.addReason")}
+          </Button>
+        </Group>
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+          <MultiSelect
+            id="match-set-reason-required"
+            label={t("matching.builder.reasonRequired")}
+            data={kinds.filter((k) => given.has(k.value))}
+            value={spec.reason_required ?? []}
+            onChange={(value) => {
+              set({ reason_required: value });
+            }}
+          />
+          <NumberInput
+            id="match-set-exception-days"
+            label={t("matching.builder.exceptionDays")}
+            description={t("matching.builder.exceptionHelp")}
+            value={spec.exception_after_days ?? ""}
+            min={1}
+            max={3650}
+            allowDecimal={false}
+            allowNegative={false}
+            onChange={(value) => {
+              set({ exception_after_days: value === "" ? null : Number(value) });
+            }}
+          />
+        </SimpleGrid>
+      </Stack>
     </Panel>
   );
 }

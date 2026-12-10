@@ -154,10 +154,11 @@ def settle(
     run: dict[str, Any],
     outcomes: list[dict[str, Any]] | None,
     status: JobStatus = JobStatus.SUCCEEDED,
+    extra: dict[str, Any] | None = None,
 ) -> None:
     """The job reports its result; the app settles the run, then starts the next for commands waiting."""
     ext, _ = submitted(relay, fake, str(run["run_id"]))
-    result = None if outcomes is None else result_of(run, command_outcomes=outcomes)
+    result = None if outcomes is None else result_of(run, command_outcomes=outcomes, **(extra or {}))
     fake.advance(ext, status, result=result)
     assert ctx.coordinator.poll() == 1
     assert runs.reconcile(ctx.engine, ctx.coordinator) == 1

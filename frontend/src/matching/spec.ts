@@ -115,6 +115,18 @@ export interface MatchSetSpec {
   owners: { preparer: string; reviewer: string };
   schedule: { mode: string; at_utc?: string | null };
   manual_match?: ManualMatchSpec; // Stage 15b-2: a version from before has the defaults
+  reason_codes?: ReasonCodeSpec[]; // Stage 15b-3
+  reason_required?: CommandName[];
+  exception_after_days?: number | null;
+}
+
+export type CommandName = "confirm" | "reject" | "manual_match" | "unmatch" | "hold" | "release";
+
+/** A reason a person gives for a command (Stage 15b-3), and the commands it is for. */
+export interface ReasonCodeSpec {
+  code: string;
+  label: string;
+  kinds: CommandName[];
 }
 
 /** What a person may match by hand in a match set, and when a second person approves it first (Stage 15b-2). */

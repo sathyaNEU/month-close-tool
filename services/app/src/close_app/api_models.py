@@ -1276,6 +1276,55 @@ class MatchingCommandList(_Described):
     next_cursor: str | None = None  # send it back as ``cursor`` for the next page; None on the last
 
 
+class MatchingComment(_Described):
+    """A comment on an item or a group of a match set's results (Stage 15b-3), as written: never edited."""
+
+    comment_id: str
+    match_set_id: str
+    entity_id: str
+    item_id: str | None
+    group_id: str | None
+    body: str
+    author: str
+    created_at: str
+
+
+class MatchingCommentList(_Described):
+    items: list[MatchingComment]  # the oldest first, at most 500
+
+
+class MatchingException(_Described):
+    """An item a match set left open past its threshold (Stage 15b-3), as the runs found it, with its owner, status
+    and resolution. ``last_run_id`` is the latest run that still found it open."""
+
+    exception_id: str
+    match_set_id: str
+    entity_id: str
+    item_id: str
+    item_version: int
+    role: str
+    currency: str
+    amount_minor: int
+    transaction_date: str
+    reference: str | None  # the item's reference, as people know it
+    found_run_id: str
+    found_at: str
+    last_run_id: str
+    status: Literal["open", "investigating", "resolved"]
+    owner: str | None
+    assigned_by: str | None
+    assigned_at: str | None
+    resolution: str | None
+    resolved_by: str | None
+    resolved_at: str | None
+    row_version: int
+
+
+class MatchingExceptionList(_Described):
+    items: list[MatchingException]
+    next_cursor: str | None = None  # send it back as ``cursor`` for the next page; None on the last
+
+
 class MatchSetCard(_Described):
     """A match set in the library (Stage 15c): the version that runs (or, before one is active, the latest), the
     latest version's number and status, and the latest run in each entity where the caller reads matching."""

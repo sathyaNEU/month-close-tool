@@ -586,6 +586,47 @@
       "title": "PassRule",
       "type": "object"
     },
+    "ReasonCode": {
+      "additionalProperties": false,
+      "description": "A reason a person gives for a command (Stage 15b-3): its code, what it says, and the commands it is for.",
+      "properties": {
+        "code": {
+          "pattern": "^[a-z][a-z0-9_]{2,63}$",
+          "title": "Code",
+          "type": "string"
+        },
+        "kinds": {
+          "items": {
+            "enum": [
+              "confirm",
+              "reject",
+              "manual_match",
+              "unmatch",
+              "hold",
+              "release"
+            ],
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Kinds",
+          "type": "array"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "label",
+        "kinds"
+      ],
+      "title": "ReasonCode",
+      "type": "object"
+    },
     "Role": {
       "enum": [
         "a",
@@ -879,6 +920,20 @@
       "title": "Entity Ids",
       "type": "array"
     },
+    "exception_after_days": {
+      "anyOf": [
+        {
+          "maximum": 3650,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Exception After Days"
+    },
     "kind": {
       "default": "matching",
       "enum": [
@@ -917,6 +972,32 @@
       "maxItems": 50,
       "minItems": 1,
       "title": "Pass Rules",
+      "type": "array"
+    },
+    "reason_codes": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ReasonCode"
+      },
+      "maxItems": 100,
+      "title": "Reason Codes",
+      "type": "array"
+    },
+    "reason_required": {
+      "default": [],
+      "items": {
+        "enum": [
+          "confirm",
+          "reject",
+          "manual_match",
+          "unmatch",
+          "hold",
+          "release"
+        ],
+        "type": "string"
+      },
+      "maxItems": 6,
+      "title": "Reason Required",
       "type": "array"
     },
     "schedule": {

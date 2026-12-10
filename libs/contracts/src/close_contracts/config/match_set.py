@@ -245,6 +245,23 @@ class Schedule(_Strict):
         return self
 
 
+CommandName = Literal["confirm", "reject", "manual_match", "unmatch", "hold", "release"]  # Stage 15b's commands
+
+
+class ReasonCode(_Strict):
+    """A reason a person gives for a command (Stage 15b-3): its code, what it says, and the commands it is for."""
+
+    code: str = Field(pattern=SLUG)
+    label: str = Field(min_length=1, max_length=200)
+    kinds: tuple[CommandName, ...] = Field(min_length=1, max_length=6)
+
+    @model_validator(mode="after")
+    def _once(self) -> Self:
+        if len(set(self.kinds)) != len(self.kinds):
+            raise ValueError(f"reason code {self.code} names a command twice")
+        return self
+
+
 class ManualMatch(_Strict):
     """What a person may match by hand in this match set (Stage 15b), and when a second person approves it first: a
     match by hand that leaves a difference always waits for one, and ``always`` makes every one wait."""
@@ -265,6 +282,11 @@ class MatchSet(_Strict):
     owners: Owners
     schedule: Schedule = Schedule(mode="manual")
     manual_match: ManualMatch = ManualMatch()  # Stage 15b
+    # Stage 15b-3: the reasons people give for their commands, and the commands that must give one of them; and when
+    # an item left open becomes an exception (days after its transaction date), or never
+    reason_codes: tuple[ReasonCode, ...] = Field(default=(), max_length=100)
+    reason_required: tuple[CommandName, ...] = Field(default=(), max_length=6)
+    exception_after_days: int | None = Field(default=None, ge=1, le=3650)
 
     @model_validator(mode="after")
     def _references(self) -> Self:
@@ -281,4 +303,11 @@ class MatchSet(_Strict):
         unbound += sorted({t.role.value for t in self.timing_rules} - {r.value for r in roles})
         if unbound:
             raise ValueError(f"rules use roles with no bound source: {sorted(set(unbound))}")
+        codes = [r.code for r in self.reason_codes]
+        if len(set(codes)) != len(codes):
+            raise ValueError("reason codes must be unique within a match set")
+        given = {kind for r in self.reason_codes for kind in r.kinds}
+        needless = sorted(set(self.reason_required) - given)
+        if needless or len(set(self.reason_required)) != len(self.reason_required):
+            raise ValueError(f"a command that must give a reason needs a reason code for it: {needless}")
         return self

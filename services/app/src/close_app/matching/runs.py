@@ -32,7 +32,7 @@ from sqlalchemy import Connection, Engine, RowMapping, text
 
 from close_app import audit
 from close_app.errors import Problem
-from close_app.matching import commands
+from close_app.matching import commands, review
 from close_contracts.canonical_json import content_sha256
 from close_contracts.config.match_set import MatchSet
 from close_platform.coordinator import RunCoordinator
@@ -54,6 +54,7 @@ TOTALS: Final = (
     "by_rule",
     "rows",
     "commands",
+    "exceptions",
 )
 _MATCH_SET: Final = text(
     "SELECT config_id, version, spec FROM config_versions "
@@ -244,6 +245,8 @@ def _settle(tx: Connection, run: RowMapping, state: str, result: dict[str, Any] 
         status, reason = "failed", (error or "the matching job did not report")[:2000]
     done = status == "succeeded" and result is not None and counts is not None
     applied = commands.settle(tx, run, status, result)
+    if done and result is not None:
+        review.settle(tx, run, result)  # Stage 15b-3: the exceptions it found, and those it cleared
     totals = {k: result.get(k) for k in TOTALS} if done and result is not None else None
     tx.execute(
         _SETTLE,

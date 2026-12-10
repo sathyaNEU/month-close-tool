@@ -5,6 +5,8 @@
 // Stage 15b-2: people's commands on a match set's results, each applied by the next run and read back: suggestions
 // confirmed and rejected, a match by hand that leaves a difference and a group unmatched, both approved by a second
 // person on the approvals page.
+// Stage 15b-3: the items a match set leaves open past its threshold, as exceptions: one taken, looked into, commented
+// on and resolved, which the next run leaves as it is; and a hold that must give one of the match set's reasons.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import { apiAs, choose, expect, expectAccessible, navigate, signIn, test, unique, workIn } from "./kit";
@@ -238,7 +240,7 @@ async function settledRun(request: APIRequestContext, matchSetId: string): Promi
 }
 
 /** Wait until no command of the match set waits for a run, as its Commands tab shows it. */
-async function allApplied(page: Page, results: Locator): Promise<void> {
+async function allApplied(results: Locator): Promise<void> {
   await results.getByRole("tab", { name: "Commands" }).click();
   await expect(results.getByText("No command is waiting.")).toBeVisible({ timeout: 400_000 }); // it refreshes meanwhile
 }
@@ -289,7 +291,7 @@ test("people's commands on the results are applied by the next run: confirm, rej
     await expect(dialog).toBeHidden();
   }
   await page.goto(`/matching/sets/${id}`);
-  await allApplied(page, results);
+  await allApplied(results);
   await results.getByRole("tab", { name: "Done" }).click();
   await expect(page.getByRole("table", { name: "Done" }).getByRole("row").filter({ hasText: "Applied" })).toHaveCount(3);
   await expectAccessible(page);
@@ -343,7 +345,7 @@ test("people's commands on the results are applied by the next run: confirm, rej
   // Applied by the next runs and read back: a group matched by hand, and the unmatched pair's items held.
   await signIn(page, "alice");
   await page.goto(`/matching/sets/${id}`);
-  await allApplied(page, results);
+  await allApplied(results);
   await results.getByRole("tab", { name: "Matches" }).click();
   const matches = page.getByRole("table", { name: "Matches" });
   await expect(matches.getByRole("row")).toHaveCount(2); // the header, and the one group left: matched by hand
@@ -351,5 +353,98 @@ test("people's commands on the results are applied by the next run: confirm, rej
   await expect(matches.getByRole("row").nth(1)).toContainText("Confirmed");
   await results.getByRole("tab", { name: "Held" }).click();
   await expect(page.getByRole("table", { name: "Held" }).getByRole("row")).toHaveCount(5); // two left, two unmatched
+  await expectAccessible(page);
+});
+
+test("exceptions past the threshold: one taken, looked into, commented on and resolved; a hold gives a reason", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(720_000); // two runs of the stand-in job on the stack
+  // A copy of the bank template whose bank side reads no line, so its three payouts stay open: tiny's are months old,
+  // past a day's threshold. A hold must give the match set's one reason for it.
+  await apiAs(request, "alice");
+  const template = await activeSpec(request, "match-sets", TEMPLATE);
+  const id = `t3_exc_${Date.now().toString(36)}`;
+  const nothing = { fn: "eq", args: [{ col: "b.text_2" }, { lit: "no such line", type: "string" }] };
+  const sources = (template.sources as Record<string, unknown>[]).map((s) => (s.role === "b" ? { ...s, scope: nothing } : s));
+  await activated(request, "match-sets", {
+    ...template,
+    match_set_id: id,
+    name: unique("Payouts left open"),
+    sources,
+    reason_codes: [{ code: "chasing_the_bank", label: "Waiting on the bank", kinds: ["hold"] }],
+    reason_required: ["hold"],
+    exception_after_days: 1,
+  });
+  await settledRun(request, id);
+
+  await signIn(page, "alice");
+  await page.goto("/");
+  await workIn(page, "US01");
+  await page.goto(`/matching/sets/${id}`);
+  await expect(page.getByText("Waiting on the bank (chasing_the_bank)")).toBeVisible();
+  const results = page.getByRole("region", { name: "Results in US01" });
+  await results.getByRole("tab", { name: "Exceptions" }).click();
+  const exceptions = page.getByRole("table", { name: "Exceptions" });
+  await expect(exceptions.getByRole("row")).toHaveCount(4); // the header and the three payouts, the oldest first
+  await expectAccessible(page);
+
+  // alice takes the oldest here, then finds it among her own on the Exceptions page and looks into it.
+  const oldest = exceptions.getByRole("row").nth(1);
+  const reference = ((await oldest.getByRole("link").textContent()) ?? "").trim();
+  const itemPage = (await oldest.getByRole("link").getAttribute("href")) ?? "";
+  expect(reference).not.toBe("");
+  await oldest.getByRole("button", { name: "Take it" }).click();
+  await expect(oldest.getByRole("button", { name: "Take it" })).toBeHidden();
+  await navigate(page, "Transaction Matching", "Exceptions");
+  await expect(page.getByRole("heading", { level: 1, name: "Exceptions" })).toBeVisible();
+  const mine = page.getByRole("table", { name: "Yours" }).getByRole("row").filter({ hasText: id });
+  await expect(mine).toHaveCount(1);
+  await expect(mine).toContainText(reference);
+  await mine.getByRole("button", { name: "Look into it" }).click();
+  await expect(mine).toContainText("Being looked into");
+  await expectAccessible(page);
+
+  // What she found, as a comment on the item's page; then the exception resolved, which leaves her open ones.
+  await page.goto(itemPage);
+  const comments = page.getByRole("region", { name: "Comments" });
+  await comments.getByLabel("Add a comment").fill("Asked Stripe whether the payout was reversed.");
+  await comments.getByRole("button", { name: "Add the comment" }).click();
+  await expect(comments.getByRole("listitem").filter({ hasText: "Asked Stripe whether the payout was reversed." })).toHaveCount(1);
+  await expectAccessible(page);
+  await page.goto("/matching/exceptions");
+  await mine.getByRole("button", { name: "Resolve" }).click();
+  const resolve = page.getByRole("dialog", { name: "Resolve this exception" });
+  await expect(resolve.getByRole("button", { name: "Resolve" })).toBeDisabled();
+  await resolve.getByLabel("Resolution").fill("A payout Stripe reversed; written off");
+  await expectAccessible(page);
+  await resolve.getByRole("button", { name: "Resolve" }).click();
+  await expect(resolve).toBeHidden();
+  await expect(mine).toHaveCount(0);
+
+  // A hold on another payout must give the match set's reason: Send waits for one. The run it starts applies it.
+  await page.goto(`/matching/sets/${id}`);
+  await results.getByRole("tab", { name: "Open items" }).click();
+  const open = page.getByRole("table", { name: "Open items" });
+  await expect(open.getByRole("row")).toHaveCount(4);
+  await open.getByRole("row").filter({ hasText: "Side a" }).filter({ hasNotText: reference }).first().getByRole("checkbox").check();
+  await results.getByRole("button", { name: "Hold" }).click();
+  const hold = page.getByRole("dialog", { name: "Hold 1 items" });
+  await expect(hold.getByText("This match set asks for a reason for this command.")).toBeVisible();
+  await expect(hold.getByRole("button", { name: "Send" })).toBeDisabled();
+  await choose(hold.getByRole("combobox", { name: "Reason code" }), "Waiting on the bank");
+  await expect(hold.getByRole("button", { name: "Send" })).toBeEnabled();
+  await expectAccessible(page);
+  await hold.getByRole("button", { name: "Send" }).click();
+  await expect(hold).toBeHidden();
+  await allApplied(results);
+  await results.getByRole("tab", { name: "Held" }).click();
+  await expect(page.getByRole("table", { name: "Held" }).getByRole("row")).toHaveCount(2); // the header and the payout
+
+  // That run found the resolved payout still open, and left a person's resolution as it was.
+  await results.getByRole("tab", { name: "Exceptions" }).click();
+  await results.getByText("Resolved", { exact: true }).click();
+  await expect(exceptions.getByRole("row").filter({ hasText: reference })).toContainText("A payout Stripe reversed; written off");
   await expectAccessible(page);
 });

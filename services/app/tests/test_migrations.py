@@ -34,6 +34,8 @@ TABLES = {
     "workspace_directory",  # Stage 13c
     "matching_runs",  # Stage 15a
     "matching_commands",  # Stage 15b-2
+    "matching_comments",  # Stage 15b-3
+    "matching_exceptions",
 }  # fmt: skip
 
 
@@ -122,6 +124,11 @@ def test_up_down_up_is_clean_and_keeps_the_privilege_rules(engine: Engine, admin
         "DELETE FROM access_reviews",  # Stage 11a: a review is closed, never deleted...
         "TRUNCATE access_review_items",  # ...and its decisions are kept
         "DELETE FROM matching_runs",  # Stage 15a: a matching run is kept
+        "DELETE FROM matching_commands",  # Stage 15b-2: a command is cancelled or declined, never deleted
+        "UPDATE matching_comments SET body = 'x'",  # Stage 15b-3: a comment is never changed...
+        "DELETE FROM matching_comments",
+        "TRUNCATE matching_comments",
+        "DELETE FROM matching_exceptions",  # ...and an exception is resolved, never deleted
     ):
         with pytest.raises(ProgrammingError, match="permission denied"), engine.begin() as tx:
             tx.execute(text(statement))

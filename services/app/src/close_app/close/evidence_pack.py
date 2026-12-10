@@ -104,6 +104,16 @@ TABLES: Final[tuple[tuple[str, str], ...]] = (
         "SELECT * FROM matching_commands WHERE entity_id = :e AND requested_at >= :since AND requested_at <= :until "
         "ORDER BY requested_at, command_id",
     ),
+    (  # Stage 15b-3: the comments written in the window, and the exceptions found, open or resolved in it
+        "matching_comments.csv",
+        "SELECT * FROM matching_comments WHERE entity_id = :e AND created_at >= :since AND created_at <= :until "
+        "ORDER BY created_at, comment_id",
+    ),
+    (
+        "matching_exceptions.csv",
+        "SELECT * FROM matching_exceptions WHERE entity_id = :e AND found_at <= :until "
+        "AND (resolved_at IS NULL OR resolved_at >= :since) ORDER BY transaction_date, exception_id",
+    ),
     (
         "access.csv",
         "SELECT * FROM role_assignments WHERE scope IN (:e, 'GLOBAL') AND granted_at <= :until "

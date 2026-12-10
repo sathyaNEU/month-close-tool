@@ -1,5 +1,22 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, later still: 15b-3 built)
+
+- **15b-3 built** ([stage-15b3-summary.md](stage-15b3-summary.md), [ADR-0035](../adr/0035-matching-reasons-comments-exceptions.md)): reason codes, comments and exceptions on matching results.
+  - Reason codes are the match set's configuration, each with its label and the commands it is for. The match set says which commands must give one; a command's dialog offers its codes, and the app refuses any other.
+  - Comments on an item or a group, by those who work on matching in the entity, never changed, each audited.
+  - Exceptions: the items open past the match set's threshold, found by each run and kept one per item. A person takes one or gives it to a colleague, looks into it, resolves it with a resolution, or opens it again; a resolution stands while the item is unchanged. The Exceptions page, under Transaction Matching, lists one's own and every one in the entity.
+  - Migration 0023, the threat model's T56 to T58, and the evidence pack's comments and exceptions.
+  - Gate 15b-3 is defined. Its end-to-end and browser tests run on the stack in the gate.
+- **The shared run of every gate from 9c to 15b-1** at a2803d8 is still going: it passed its first 22 steps, the host Spark tests included.
+- **Next:**
+  1. the shared run finishes; commit its reports, fixing anything that fails but step 44;
+  2. gates 15b-2 and 15b-3 on a fresh stack (`make gates GATES="15b2 15b3"`);
+  3. 15d: the matching workspace.
+- **Waiting for you:**
+  - AI assistance (in scope, and which provider);
+  - how `close-dev` gets the current sample (a new catalog, you deleting the old ledger, or leaving it).
+
 ## Progress checkpoint (2026-12-10, late night: 15b-2 built; the shared run's fixes)
 
 - **The shared run (9c to 13c) at 062bbdd** ended with three more failures, now fixed (a2803d8):

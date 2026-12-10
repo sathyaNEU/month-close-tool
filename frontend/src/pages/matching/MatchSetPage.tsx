@@ -93,6 +93,20 @@ function Definition({ spec }: { spec: MatchSetSpec }) {
             { label: t("matching.set.preparer"), value: spec.owners.preparer },
             { label: t("matching.set.reviewer"), value: spec.owners.reviewer },
             {
+              label: t("matching.set.reasons"),
+              value:
+                (spec.reason_codes ?? []).length === 0
+                  ? t("matching.set.noReasons")
+                  : (spec.reason_codes ?? []).map((r) => `${r.label} (${r.code})`).join(", "),
+            },
+            {
+              label: t("matching.set.exceptions"),
+              value:
+                spec.exception_after_days === undefined || spec.exception_after_days === null
+                  ? t("matching.set.noExceptions")
+                  : t("matching.set.exceptionsAfter", { days: spec.exception_after_days }),
+            },
+            {
               label: t("matching.builder.byHand"),
               value: t("matching.set.byHand", {
                 limit: String((spec.manual_match ?? DEFAULT_MANUAL).max_difference_minor),

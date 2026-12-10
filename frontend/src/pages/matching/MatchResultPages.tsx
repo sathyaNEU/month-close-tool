@@ -13,6 +13,7 @@ import { formatDate, formatDateTime } from "../../i18n/format";
 import { type MessageKey, t } from "../../i18n/i18n";
 import { Facts, Panel, RecordTable, type Fact } from "../../ui/page";
 import { GroupCommands } from "./commands";
+import { Comments } from "./review";
 import { Amount, GroupStatus, groupPath, ItemStatus, itemName, itemPath } from "./results";
 import { MATCHING } from "./shared";
 
@@ -91,6 +92,7 @@ export function MatchGroupPage() {
             ]}
           />
         </Panel>
+        <Comments matchSetId={configId} entity={entity} on={{ group_id: group.group_id }} />
       </Stack>
     </>
   );
@@ -199,6 +201,7 @@ export function MatchItemPage() {
             />
           </Paper>
         </Panel>
+        <Comments matchSetId={configId} entity={entity} on={{ item_id: item.item_id }} />
       </Stack>
     </>
   );

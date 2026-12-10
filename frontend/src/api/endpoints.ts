@@ -39,6 +39,10 @@ import type {
   MatchingCatalog,
   MatchingCommand,
   MatchingCommandList,
+  MatchingComment,
+  MatchingCommentList,
+  MatchingException,
+  MatchingExceptionList,
   MatchingGroupDetail,
   MatchingGroupPage,
   MatchingItemHistory,
@@ -126,6 +130,22 @@ export interface MatchingCommandQuery {
 }
 
 export type CommandVerb = "approve" | "decline" | "cancel";
+
+/** Which exceptions to list (Stage 15b-3): in the caller's entities, the oldest item first. */
+export interface MatchingExceptionQuery {
+  entity_id?: string;
+  match_set_id?: string;
+  status?: readonly string[];
+  owner?: string; // a person, or "me"
+  unassigned?: boolean;
+  limit?: number;
+  cursor?: string;
+}
+
+export type ExceptionVerb = "assign" | "investigate" | "resolve" | "reopen";
+
+/** A comment's target: an item or a group of the results. */
+export type CommentOn = { item_id: string } | { group_id: string };
 
 export const api = {
   whoami: (signal?: AbortSignal) => data(request<WhoAmI>("/api/v1/whoami", { signal })),
@@ -274,6 +294,32 @@ export const api = {
       request<MatchingCommand>(`/api/v1/matching/commands/${encodeURIComponent(commandId)}:${verb}`, {
         method: "POST",
         ...(verb === "cancel" ? {} : { body: { comment } }),
+        idempotencyKey: key,
+      }),
+    ),
+  // Stage 15b-3: comments on items and groups, and exceptions.
+  matchingComments: (matchSetId: string, entityId: string, on: CommentOn, signal?: AbortSignal) =>
+    data(
+      request<MatchingCommentList>(`/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/comments`, {
+        query: { entity_id: entityId, ...on },
+        signal,
+      }),
+    ),
+  addMatchingComment: (matchSetId: string, entityId: string, on: CommentOn, body: string, key: string) =>
+    data(
+      request<MatchingComment>(`/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/comments`, {
+        method: "POST",
+        body: { entity_id: entityId, ...on, body },
+        idempotencyKey: key,
+      }),
+    ),
+  matchingExceptions: (query: MatchingExceptionQuery, signal?: AbortSignal) =>
+    data(request<MatchingExceptionList>("/api/v1/matching/exceptions", { query: { ...query }, signal })),
+  moveMatchingException: (exceptionId: string, verb: ExceptionVerb, body: Record<string, string> | null, key: string) =>
+    data(
+      request<MatchingException>(`/api/v1/matching/exceptions/${encodeURIComponent(exceptionId)}:${verb}`, {
+        method: "POST",
+        ...(body === null ? {} : { body }),
         idempotencyKey: key,
       }),
     ),

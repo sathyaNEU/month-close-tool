@@ -763,6 +763,22 @@
         "title": "Approval",
         "type": "object"
       },
+      "AssignBody": {
+        "additionalProperties": false,
+        "properties": {
+          "owner": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Owner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner"
+        ],
+        "title": "AssignBody",
+        "type": "object"
+      },
       "Assignment": {
         "additionalProperties": false,
         "properties": {
@@ -2631,6 +2647,53 @@
         ],
         "title": "CommandKind",
         "type": "string"
+      },
+      "CommentBody": {
+        "additionalProperties": false,
+        "description": "A comment on one item or one group of the match set's results in the entity.",
+        "properties": {
+          "body": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "entity_id": {
+            "pattern": "^[A-Z0-9]{2,16}$",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          }
+        },
+        "required": [
+          "entity_id",
+          "body"
+        ],
+        "title": "CommentBody",
+        "type": "object"
       },
       "ConfigVersion": {
         "additionalProperties": false,
@@ -7312,6 +7375,284 @@
         "title": "MatchingCommandList",
         "type": "object"
       },
+      "MatchingComment": {
+        "additionalProperties": false,
+        "description": "A comment on an item or a group of a match set's results (Stage 15b-3), as written: never edited.",
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "comment_id": {
+            "title": "Comment Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "match_set_id": {
+            "title": "Match Set Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "comment_id",
+          "match_set_id",
+          "entity_id",
+          "item_id",
+          "group_id",
+          "body",
+          "author",
+          "created_at"
+        ],
+        "title": "MatchingComment",
+        "type": "object"
+      },
+      "MatchingCommentList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MatchingComment"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MatchingCommentList",
+        "type": "object"
+      },
+      "MatchingException": {
+        "additionalProperties": false,
+        "description": "An item a match set left open past its threshold (Stage 15b-3), as the runs found it, with its owner, status\nand resolution. ``last_run_id`` is the latest run that still found it open.",
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "assigned_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned At"
+          },
+          "assigned_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned By"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "exception_id": {
+            "title": "Exception Id",
+            "type": "string"
+          },
+          "found_at": {
+            "title": "Found At",
+            "type": "string"
+          },
+          "found_run_id": {
+            "title": "Found Run Id",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_version": {
+            "title": "Item Version",
+            "type": "integer"
+          },
+          "last_run_id": {
+            "title": "Last Run Id",
+            "type": "string"
+          },
+          "match_set_id": {
+            "title": "Match Set Id",
+            "type": "string"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "resolved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved By"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "investigating",
+              "resolved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "transaction_date": {
+            "title": "Transaction Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exception_id",
+          "match_set_id",
+          "entity_id",
+          "item_id",
+          "item_version",
+          "role",
+          "currency",
+          "amount_minor",
+          "transaction_date",
+          "reference",
+          "found_run_id",
+          "found_at",
+          "last_run_id",
+          "status",
+          "owner",
+          "assigned_by",
+          "assigned_at",
+          "resolution",
+          "resolved_by",
+          "resolved_at",
+          "row_version"
+        ],
+        "title": "MatchingException",
+        "type": "object"
+      },
+      "MatchingExceptionList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MatchingException"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MatchingExceptionList",
+        "type": "object"
+      },
       "MatchingGroup": {
         "additionalProperties": false,
         "description": "A group a matching run made (Stage 15b): automatic, suggested for a person, or by hand later; live (``active``,\n``pending``, ``confirmed``) or ended, with the reason it ended.",
@@ -11041,6 +11382,22 @@
           "auto_certified"
         ],
         "title": "RefreshedReconciliations",
+        "type": "object"
+      },
+      "ResolveBody": {
+        "additionalProperties": false,
+        "properties": {
+          "resolution": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Resolution",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resolution"
+        ],
+        "title": "ResolveBody",
         "type": "object"
       },
       "RevealBody": {
@@ -27326,6 +27683,456 @@
         "x-close-access": "matching.approve"
       }
     },
+    "/api/v1/matching/exceptions": {
+      "get": {
+        "description": "Items left open past their match set's threshold, in the caller's entities, the oldest first: of one match\nset, in some statuses, someone's (``owner=me`` for the caller's own) or nobody's yet.",
+        "operationId": "list_matching_exceptions_api_v1_matching_exceptions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Z0-9]{2,16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "match_set_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z][a-z0-9_]{2,63}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Match Set Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "open",
+                      "investigating",
+                      "resolved"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "description": "a person, or me",
+            "in": "query",
+            "name": "owner",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 320,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a person, or me",
+              "title": "Owner"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unassigned",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unassigned",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingExceptionList",
+                  "title": "Response List Matching Exceptions Api V1 Matching Exceptions Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Matching Exceptions",
+        "x-close-access": "matching.read"
+      }
+    },
+    "/api/v1/matching/exceptions/{exception_id}": {
+      "get": {
+        "operationId": "get_matching_exception_api_v1_matching_exceptions__exception_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exception_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Exception Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingException",
+                  "title": "Response Get Matching Exception Api V1 Matching Exceptions  Exception Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Matching Exception",
+        "x-close-access": "matching.read"
+      }
+    },
+    "/api/v1/matching/exceptions/{exception_id}:assign": {
+      "post": {
+        "description": "Give the exception to someone who commands matching in its entity (``me`` for oneself).",
+        "operationId": "assign_matching_exception_api_v1_matching_exceptions__exception_id__assign_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exception_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Exception Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingException",
+                  "title": "Response Assign Matching Exception Api V1 Matching Exceptions  Exception Id  Assign Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Assign Matching Exception",
+        "x-close-access": "matching.command"
+      }
+    },
+    "/api/v1/matching/exceptions/{exception_id}:investigate": {
+      "post": {
+        "description": "Mark the exception as being looked into.",
+        "operationId": "investigate_matching_exception_api_v1_matching_exceptions__exception_id__investigate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exception_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Exception Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingException",
+                  "title": "Response Investigate Matching Exception Api V1 Matching Exceptions  Exception Id  Investigate Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Investigate Matching Exception",
+        "x-close-access": "matching.command"
+      }
+    },
+    "/api/v1/matching/exceptions/{exception_id}:reopen": {
+      "post": {
+        "description": "Open a resolved exception again.",
+        "operationId": "reopen_matching_exception_api_v1_matching_exceptions__exception_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exception_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Exception Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingException",
+                  "title": "Response Reopen Matching Exception Api V1 Matching Exceptions  Exception Id  Reopen Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reopen Matching Exception",
+        "x-close-access": "matching.command"
+      }
+    },
+    "/api/v1/matching/exceptions/{exception_id}:resolve": {
+      "post": {
+        "description": "Resolve the exception, saying how.",
+        "operationId": "resolve_matching_exception_api_v1_matching_exceptions__exception_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exception_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Exception Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingException",
+                  "title": "Response Resolve Matching Exception Api V1 Matching Exceptions  Exception Id  Resolve Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Matching Exception",
+        "x-close-access": "matching.command"
+      }
+    },
     "/api/v1/matching/runs": {
       "get": {
         "description": "Matching runs, newest first, a page at a time.",
@@ -27611,6 +28418,161 @@
           }
         },
         "summary": "Create Matching Command",
+        "x-close-access": "matching.command"
+      }
+    },
+    "/api/v1/matching/sets/{match_set_id}/comments": {
+      "get": {
+        "description": "An item's or a group's comments, the oldest first.",
+        "operationId": "matching_comments_api_v1_matching_sets__match_set_id__comments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_set_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{2,63}$",
+              "title": "Match Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{2,16}$",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingCommentList",
+                  "title": "Response Matching Comments Api V1 Matching Sets  Match Set Id  Comments Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Matching Comments",
+        "x-close-access": "matching.read"
+      },
+      "post": {
+        "description": "Comment on an item or a group of the match set's results: anyone who commands or approves matching in the\nentity. A comment is never edited or deleted.",
+        "operationId": "add_matching_comment_api_v1_matching_sets__match_set_id__comments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_set_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{2,63}$",
+              "title": "Match Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchingComment",
+                  "title": "Response Add Matching Comment Api V1 Matching Sets  Match Set Id  Comments Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Matching Comment",
         "x-close-access": "matching.command"
       }
     },

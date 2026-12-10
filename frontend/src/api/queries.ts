@@ -14,8 +14,11 @@ import {
   type BatchVerb,
   type ConfigVerb,
   type JournalQuery,
+  type CommentOn,
   type CommandVerb,
+  type ExceptionVerb,
   type MatchingCommandQuery,
+  type MatchingExceptionQuery,
   type MatchingGroupQuery,
   type MatchingItemQuery,
   type NewReconItem,
@@ -422,6 +425,40 @@ export function useDecideMatchingCommand() {
     mutationFn: ({ commandId, verb, comment }: { commandId: string; verb: CommandVerb; comment: string }) =>
       api.decideMatchingCommand(commandId, verb, comment, newId()),
     onSuccess: changed,
+  });
+}
+
+/** An item's or a group's comments (Stage 15b-3), the oldest first. */
+export const useMatchingComments = (matchSetId: string, entityId: string | undefined, on: CommentOn) =>
+  useQuery({
+    queryKey: ["matching-comments", matchSetId, entityId ?? "", on] as const,
+    queryFn: ({ signal }) => api.matchingComments(matchSetId, entityId ?? "", on, signal),
+    enabled: Boolean(entityId),
+  });
+
+export function useAddMatchingComment(matchSetId: string, entityId: string, on: CommentOn) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ body, key }: { body: string; key: string }) => api.addMatchingComment(matchSetId, entityId, on, body, key),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["matching-comments", matchSetId] }),
+  });
+}
+
+/** Exceptions: items left open past their match set's threshold (Stage 15b-3), the oldest first. */
+export const useMatchingExceptions = (query: MatchingExceptionQuery | undefined) =>
+  useQuery({
+    queryKey: ["matching-exceptions", query ?? null] as const,
+    queryFn: ({ signal }) => api.matchingExceptions(query ?? {}, signal),
+    enabled: query !== undefined,
+    placeholderData: (previous) => previous,
+  });
+
+export function useMoveMatchingException() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ exceptionId, verb, body }: { exceptionId: string; verb: ExceptionVerb; body: Record<string, string> | null }) =>
+      api.moveMatchingException(exceptionId, verb, body, newId()),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["matching-exceptions"] }),
   });
 }
 

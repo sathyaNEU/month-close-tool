@@ -173,7 +173,11 @@ SR = "/api/v1/supporting/runs"  # Stage 8c-2
 MR = "/api/v1/matching/runs"  # Stage 15a
 MSR = "/api/v1/matching/sets/{match_set_id}"  # Stage 15b: a match set's results
 MC = "/api/v1/matching/commands"  # Stage 15b-2: people's commands on them
-LISTED = {J: "journal_id", B: "batch_id", P: "period", R: "run_id", JR: "run_id", MR: "run_id", MC: "command_id"}
+MX = "/api/v1/matching/exceptions"  # Stage 15b-3: items left open too long
+LISTED = {
+    J: "journal_id", B: "batch_id", P: "period", R: "run_id", JR: "run_id", MR: "run_id", MC: "command_id",
+    MX: "exception_id",
+}  # fmt: skip
 QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need their entity and period
     "/api/v1/close/checklists": "entity_id=US01&period=2026-09",
     "/api/v1/flux": "entity_id=US01&period=2026-09",
@@ -271,6 +275,15 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("POST", MC + "/{command_id}:approve", in_us01(MATCH_APPROVERS), None),
     ("POST", MC + "/{command_id}:decline", in_us01(MATCH_APPROVERS), None),
     ("POST", MC + "/{command_id}:cancel", in_us01(MATCH_COMMANDERS), None),  # past authorization, only its maker's
+    # Stage 15b-3: comments by those who command or approve matching; exceptions worked on by those who command it
+    ("GET", MSR + "/comments", in_us01(MATCH_READERS), None),
+    ("POST", MSR + "/comments", in_us01(MATCH_COMMANDERS | MATCH_APPROVERS), "comment"),
+    ("GET", MX, in_us01(MATCH_READERS), None),
+    ("GET", MX + "/{exception_id}", in_us01(MATCH_READERS), None),
+    ("POST", MX + "/{exception_id}:assign", in_us01(MATCH_COMMANDERS), {"owner": "me"}),
+    ("POST", MX + "/{exception_id}:investigate", in_us01(MATCH_COMMANDERS), None),
+    ("POST", MX + "/{exception_id}:resolve", in_us01(MATCH_COMMANDERS), {"resolution": "matrix"}),
+    ("POST", MX + "/{exception_id}:reopen", in_us01(MATCH_COMMANDERS), None),
     ("GET", "/api/v1/gl/balances", in_us01(READERS), None),
     ("GET", "/api/v1/gl/roll-forward", in_us01(READERS), None),
     ("POST", "/api/v1/erp/trial-balances", in_us01(INTEGRATIONS), "erp-csv"),
@@ -427,6 +440,8 @@ def _body(kind: Any) -> Any:
         return {"user_id": "matrix-target", "role": "auditor", "scope": "US01"}
     if kind == "group-grant":
         return {"group": "Matrix Group", "role": "auditor", "scope": "US01"}
+    if kind == "comment":  # Stage 15b-3: on the world's item
+        return {"entity_id": "US01", "item_id": RESULT_ITEMS[0], "body": "matrix"}
     if kind == "command":  # Stage 15b-2: unmatch the world's match, as the results show it
         items = [{"item_id": i, "item_version": 1} for i in RESULT_ITEMS]
         return {"entity_id": "US01", "kind": "unmatch", "group_id": RESULT_GROUP, "items": items}
@@ -744,12 +759,22 @@ def world(client: TestClient, engine: Engine, lake: ReferenceBackend) -> dict[st
             {"id": command_id, "ms": MS_ID, "items": '[{"item_id": "i-matrix-a", "item_version": 1}]',
              "ids": ["i-matrix-a"]},
         )  # fmt: skip
+        exception_id = uuid.uuid4()  # Stage 15b-3: an exception the world's run found
+        tx.execute(
+            text(
+                "INSERT INTO matching_exceptions (exception_id, match_set_id, entity_id, item_id, item_version, role, "
+                "currency, amount_minor, transaction_date, found_run_id, last_run_id, status) VALUES (:id, :ms, "
+                "'US01', 'i-matrix-b', 1, 'b', 'USD', 1250, '2026-09-30', :run, :run, 'open')"
+            ),
+            {"id": exception_id, "ms": MS_ID, "run": world["matching_run_id"]},
+        )
     return {
         **world,
         "review_id": opened.json()["review_id"],
         "review_item": item["assignment_id"],
         "review_group_item": group_item["assignment_id"],
         "command_id": str(command_id),
+        "exception_id": str(exception_id),
     }
 
 
@@ -784,8 +809,8 @@ def _call(
     if path.startswith(PD):
         values["run_id"] = world["erasure_id"]
     url = path.format(**values)
-    if path.startswith(MSR):
-        url += "?entity_id=US01"
+    if path.startswith(MSR):  # Stage 15b-3: comments are read on an item, the world's
+        url += "?entity_id=US01" + (f"&item_id={RESULT_ITEMS[0]}" if path.endswith("/comments") else "")
     if path.startswith(("/api/v1/gl/", "/api/v1/erp/")) or path in QUERY:
         url += "?" + QUERY.get(path, "entity_id=US01")
     if body == "csv":

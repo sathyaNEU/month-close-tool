@@ -17,6 +17,7 @@ import { type MessageKey, t } from "../../i18n/i18n";
 import type { ManualMatchSpec } from "../../matching/spec";
 import { Empty, Panel, RecordTable, type TableColumn } from "../../ui/page";
 import { Commands, GroupCommands, selectColumn, SelectionBar, useSelection } from "./commands";
+import { Exceptions } from "./review";
 
 const ITEM_COLOUR: Record<MatchingItem["status"], string> = {
   open: "orange",
@@ -205,6 +206,7 @@ export function Results({ matchSetId, entity, limits }: { matchSetId: string; en
           <Tabs.Tab value="open">{t("matching.results.open")}</Tabs.Tab>
           <Tabs.Tab value="held">{t("matching.results.held")}</Tabs.Tab>
           <Tabs.Tab value="commands">{t("matching.results.commands")}</Tabs.Tab>
+          <Tabs.Tab value="exceptions">{t("matching.results.exceptions")}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="suggestions">
           <Groups
@@ -248,6 +250,9 @@ export function Results({ matchSetId, entity, limits }: { matchSetId: string; en
         </Tabs.Panel>
         <Tabs.Panel value="commands">
           <Commands matchSetId={matchSetId} entity={entity} />
+        </Tabs.Panel>
+        <Tabs.Panel value="exceptions">
+          <Exceptions entity={entity} matchSetId={matchSetId} />
         </Tabs.Panel>
       </Tabs>
     </Panel>
