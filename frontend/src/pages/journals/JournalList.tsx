@@ -1,6 +1,6 @@
 // Journals (Stage 14, Closewise): every journal in the caller's entities, filtered, a page at a time, in a grid.
 
-import { Add, DocumentImport } from "@carbon/icons-react";
+import { Add, DocumentImport } from "../../ui/icons";
 import { Button, Checkbox, Group, Paper, Select, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";

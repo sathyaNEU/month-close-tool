@@ -1,7 +1,7 @@
 // One journal (Stage 9a; Closewise's design since Stage 14): its lines, summary, approvals, history and documents, and
 // what the caller may do to it.
 
-import { Attachment as AttachmentIcon, CheckmarkFilled } from "@carbon/icons-react";
+import { Attachment as AttachmentIcon, CheckmarkFilled } from "../../ui/icons";
 import {
   Alert,
   Anchor,

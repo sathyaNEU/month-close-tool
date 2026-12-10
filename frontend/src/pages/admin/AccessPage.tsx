@@ -3,7 +3,7 @@
 // server's rules). Stage 12a: found on the server by a part of a person's id or name, a role or a scope, a page at a
 // time.
 
-import { Add, Search } from "@carbon/icons-react";
+import { Add, Search } from "../../ui/icons";
 import { Button, Group, Modal, Paper, Stack, Text, TextInput, VisuallyHidden } from "@mantine/core";
 import { useState } from "react";
 

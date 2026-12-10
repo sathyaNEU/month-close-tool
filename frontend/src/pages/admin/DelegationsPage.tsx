@@ -2,7 +2,7 @@
 // theirs handed to you, each for some entities and dates. A delegate approves on behalf of the delegator, never their
 // own journals, and the journal's record says so. Either side, or an access administrator, can end one early.
 
-import { Add } from "@carbon/icons-react";
+import { Add } from "../../ui/icons";
 import { Badge, Button, Group, Modal, MultiSelect, Stack, Text, TextInput } from "@mantine/core";
 import { useState } from "react";
 

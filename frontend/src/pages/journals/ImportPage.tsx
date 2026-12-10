@@ -2,7 +2,7 @@
 // together or not at all. A file with problems creates nothing, and the page lists each problem where the file has
 // it, by line and column. Every import is recorded, rejected ones too, and its record has a page of its own.
 
-import { Download } from "@carbon/icons-react";
+import { Download } from "../../ui/icons";
 import { Alert, Anchor, Badge, Button, Group, Select, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import { Link, useParams } from "react-router";

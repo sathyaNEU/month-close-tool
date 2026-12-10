@@ -1,6 +1,6 @@
 // Small pieces every page uses (Stage 9a; drawn with Mantine since Stage 14).
 
-import { WarningFilled } from "@carbon/icons-react";
+import { WarningFilled } from "../ui/icons";
 import { Alert, Button, Group, List, Loader, Stack, Text } from "@mantine/core";
 
 import { describe, isApiError } from "../api/problem";

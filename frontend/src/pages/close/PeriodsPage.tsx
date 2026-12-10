@@ -1,7 +1,7 @@
 // Periods (Stage 9b; Closewise's design since Stage 14): an entity's accounting periods, and the controller's moves
 // between their states.
 
-import { Add, Download } from "@carbon/icons-react";
+import { Add, Download } from "../../ui/icons";
 import { Anchor, Button, Group, Modal, Paper, Stack, Text, Textarea, VisuallyHidden } from "@mantine/core";
 import { useState } from "react";
 

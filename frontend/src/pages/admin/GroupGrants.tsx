@@ -2,7 +2,7 @@
 // role in a scope, and its members hold it while the app knows them as members (it reads a person's groups when they
 // sign in). Nobody grants a role to their own group (the server's rule).
 
-import { Add, Search } from "@carbon/icons-react";
+import { Add, Search } from "../../ui/icons";
 import { Button, Group, Modal, Stack, Text, TextInput, VisuallyHidden } from "@mantine/core";
 import { useState } from "react";
 

@@ -2,7 +2,7 @@
 // review to done. A task opens its instructions, evidence and history, with the actions open to the signed-in person,
 // by role and status.
 
-import { Calendar, UserAvatar } from "@carbon/icons-react";
+import { Calendar, UserAvatar } from "../../ui/icons";
 import {
   Alert,
   Badge,

@@ -2,7 +2,7 @@
 // accounts it may use and the columns of its lines. Debits and credits are typed in their own columns; the totals
 // show whether it balances.
 
-import { Add, TrashCan } from "@carbon/icons-react";
+import { Add, TrashCan } from "../../ui/icons";
 import {
   ActionIcon,
   Alert,

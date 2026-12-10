@@ -1,7 +1,7 @@
 // Journal batches (Stage 9b; Closewise's design since Stage 14): journals submitted, approved and rejected together.
 // The list pages through the working entity's batches, newest first, and a preparer starts a new one here.
 
-import { Add } from "@carbon/icons-react";
+import { Add } from "../../ui/icons";
 import { Anchor, Button, Group, Modal, Paper, Select, Stack, Text, TextInput } from "@mantine/core";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";

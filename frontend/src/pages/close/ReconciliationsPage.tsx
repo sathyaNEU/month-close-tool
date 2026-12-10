@@ -2,7 +2,7 @@
 // counted by status and risk, and the ones waiting on the signed-in person. The controller generates them from the
 // active profiles and reads every GL balance again at once, which certifies the ones whose profile's rule holds.
 
-import { Renew } from "@carbon/icons-react";
+import { Renew } from "../../ui/icons";
 import { Alert, Anchor, Badge, Button, Group, Paper, Select, SimpleGrid, Stack, Switch, Text, Title } from "@mantine/core";
 import { useState } from "react";
 import { Link } from "react-router";

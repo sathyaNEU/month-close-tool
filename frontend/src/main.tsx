@@ -1,5 +1,7 @@
 // The UI's entry (Stage 9a): a browser without what the UI needs gets the update page; any other gets the app.
-// Stage 14: Mantine's styles, then Closewise's (the frame, and the few classes of the UI's own).
+// Stage 14: Mantine's styles, then Closewise's (the frame, and the few classes of the UI's own). Stage 14d: Inter, served
+// from the app itself (the content security policy's font-src 'self'), each script's subset loaded when a page needs it.
+import "@fontsource-variable/inter";
 import "@mantine/core/styles.css";
 import "@mantine/notifications/styles.css";
 import "./styles/app.css";

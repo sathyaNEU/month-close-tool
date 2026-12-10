@@ -2,7 +2,7 @@
 // and the person's menu, and a navigation grouped by module, each entry shown only to whoever may use it. It loads who
 // is signed in first; a 401 shows the signed-out page.
 
-import { Analytics, Book, ChartLine, DocumentTasks, Home, ListChecked, Settings, UserAvatar } from "@carbon/icons-react";
+import { Analytics, Book, ChartLine, DocumentTasks, Home, ListChecked, Settings, UserAvatar } from "../ui/icons";
 import {
   ActionIcon,
   AppShell,

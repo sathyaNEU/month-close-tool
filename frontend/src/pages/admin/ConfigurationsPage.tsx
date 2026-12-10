@@ -2,7 +2,7 @@
 // configurations with their latest versions. Each change goes through maker-checker: a draft, submitted, approved by
 // someone else, then activated.
 
-import { Add } from "@carbon/icons-react";
+import { Add } from "../../ui/icons";
 import { Anchor, Badge, Button, Group, Paper, Select, Stack } from "@mantine/core";
 import { Link, useNavigate, useSearchParams } from "react-router";
 

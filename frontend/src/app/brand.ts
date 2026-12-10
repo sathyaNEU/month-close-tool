@@ -84,14 +84,16 @@ export function statusColour(status: string): string {
 
 const SYSTEM_FONTS =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif';
+/** Stage 14d: Inter, self-hosted (`@fontsource-variable/inter`), with the system's fonts while it loads. */
+export const FONTS = `"Inter Variable", ${SYSTEM_FONTS}`;
 
 export const theme = createTheme({
   primaryColor: "closewise",
   primaryShade: { light: 7, dark: 5 },
   colors: { closewise, slate },
-  fontFamily: SYSTEM_FONTS,
+  fontFamily: FONTS,
   fontFamilyMonospace: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace',
-  headings: { fontFamily: SYSTEM_FONTS, fontWeight: "650" },
+  headings: { fontFamily: FONTS, fontWeight: "650" },
   defaultRadius: "md",
   cursorType: "pointer",
   focusRing: "auto",

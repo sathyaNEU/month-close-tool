@@ -58,3 +58,17 @@ Status: proposed with Stage 14a. Date: 2026-12-10. Implements 14a of [stage-14-p
   - Any other inline style, and every inline script, is still refused. The page is never stored (`Cache-Control: no-store`), since a stored page would carry a nonce its next policy doesn't allow.
   - Styles React sets on an element go through the DOM, which the policy doesn't govern, as before.
 - **The threat model's T05** names the nonce among its controls, with the app's test of it.
+
+## Extended with Stage 14d
+
+You approved the Inter typeface and the Tabler icons on 2026-12-10, where the work needs them (CLAUDE.md rule 3).
+
+- **Inter is the product's typeface,** self-hosted with `@fontsource-variable/inter`: one variable font, so every weight is one file per script.
+  - The font files are the app's own assets, so the content security policy's `font-src 'self'` serves them.
+  - Each script's subset loads only when a page shows its characters: the Latin subset is 48 KB, and the others (Latin extended, Greek, Cyrillic, Vietnamese) load only for text that needs them.
+  - The system's fonts stand in while Inter loads.
+- **Tabler's outline icons replace Carbon's,** the last Carbon package:
+  - every screen takes them from one module (`src/ui/icons.tsx`), under the names it used, so a change of icon is one line;
+  - each icon is decorative (`aria-hidden`), as Carbon's were, because the button, link or label it sits in carries the words;
+  - they are drawn at a stroke of 1.75, lighter than Tabler's default, which reads heavy beside Inter.
+- **The shell's JavaScript fell** by about 3 KB gzipped, to 218.5 KiB, since Tabler's icons are smaller than Carbon's. No new colour or size was introduced, so the contrast tests and axe still hold.

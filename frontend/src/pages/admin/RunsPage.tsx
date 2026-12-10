@@ -3,7 +3,7 @@
 // (the controller), and posting its approved journals to the ledger (never the requester's own journals: the server
 // leaves them out).
 
-import { Play } from "@carbon/icons-react";
+import { Play } from "../../ui/icons";
 import { Alert, Badge, Button, Group, Paper, Stack, Tabs, Text } from "@mantine/core";
 
 import { useJournalingRuns, usePeriods, usePostingRuns, useStartRun } from "../../api/queries";

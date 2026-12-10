@@ -1,6 +1,6 @@
 # Where we are, and what happens next (resume note)
 
-## Progress checkpoint (2026-12-10, evening: your answers; 15a built)
+## Progress checkpoint (2026-12-10, evening: your answers; 15a and 14d built)
 
 - **Your answers** (recorded in [docs/plan/blackline-parity.md](../plan/blackline-parity.md), "Decided on 2026-12-10", the roadmap's changelog and CLAUDE.md rule 3):
   - a data source for matching is an uploaded file or a table in Databricks, and rows aren't pushed one by one through the API (15e);
@@ -13,11 +13,11 @@
   - It runs on the stack, in the Databricks bundle and through both installers.
   - Gate 15a is defined.
 - **The shared run (9c to 13c)** was stopped by the session's two-hour limit on a background command, at step 29. It resumed at step 27 on the same commit, detached from the session.
+- **14d built** ([stage-14d-summary.md](stage-14d-summary.md)): Inter, self-hosted, is the product's typeface, and Tabler's icons replace Carbon's, the last Carbon package (ADR-0030, "Extended with Stage 14d"). Gate 14d is defined.
 - **Next:**
   1. the shared run finishes; commit its reports;
-  2. `make gates GATES="14a 14b 14c 15a"` on a fresh stack: the browser suite on the redesign, and the first matching run on the stack;
-  3. 14d, the typeface and icons (Carbon's icons are the last Carbon package);
-  4. 15b, matching results and the people's commands.
+  2. `make gates GATES="14a 14b 14c 14d 15a"` on a fresh stack: the browser suite on the redesign, and the first matching run on the stack;
+  3. 15b, matching results and the people's commands.
 - **Waiting for you:**
   - AI assistance (in scope, and which provider);
   - how `close-dev` gets the current sample (a new catalog, you deleting the old ledger, or leaving it);

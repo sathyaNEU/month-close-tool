@@ -3,7 +3,7 @@
 // contain a text; a privacy officer erases people from the vault. Every reveal and search is audited by the server
 // with its case and tokens, never a value, and the answers live only while this page shows them.
 
-import { TrashCan, View, ViewOff } from "@carbon/icons-react";
+import { TrashCan, View, ViewOff } from "../../ui/icons";
 import { Alert, Badge, Button, Grid, Group, Modal, Select, Stack, Text, Textarea, TextInput } from "@mantine/core";
 import { useState } from "react";
 

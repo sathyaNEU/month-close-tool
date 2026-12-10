@@ -3,7 +3,7 @@
 // server checks the chain a slice at a time from where the last slice stopped, recomputing every record and link, so
 // the page shows progress and no request runs long however big the log is.
 
-import { Security } from "@carbon/icons-react";
+import { Security } from "../../ui/icons";
 import { Alert, Badge, Button, Group, Progress, Stack, Text, TextInput } from "@mantine/core";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";

@@ -2,7 +2,7 @@
 // someone accountable for it. A platform administrator opens and closes a review; an entity's controller decides its
 // items, and nobody decides their own access (the server's rules).
 
-import { Add } from "@carbon/icons-react";
+import { Add } from "../../ui/icons";
 import {
   Alert,
   Anchor,
