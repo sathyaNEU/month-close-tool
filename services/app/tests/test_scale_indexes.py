@@ -20,6 +20,7 @@ from close_app.close import checklists, supporting
 from close_app.journals import posting, rules, tasks
 from close_app.journals.delegations import _MINE
 from close_app.journals.workflow import _DELEGATORS
+from close_app.routers import journal_rules as journal_rules_router
 
 pytestmark = pytest.mark.pg
 
@@ -88,6 +89,7 @@ QUERIES: list[tuple[str, TextClause | str, dict[str, Any]]] = [
     ("journal_rule_runs_waiting", rules._CLAIM, {}),
     ("journal_rule_runs_waiting", rules._STALE, {}),
     ("journal_match_groups_by_group", rules._GROUPS_BOOKED, {"ms": "t1_orders_stripe", "ids": ["g1"]}),
+    ("journal_rule_runs_by_rule", journal_rules_router._LATEST_RUNS, {"e": E, "ids": ["r1", "r2"]}),  # 16b-3
     (
         "access_review_items_in_order",
         "SELECT * FROM access_review_items WHERE review_id = :id AND scope = ANY (:s) "
@@ -189,6 +191,37 @@ def test_an_entitys_audit_events_in_a_window_read_the_entity_index(admin_engine:
         tx.rollback()
     assert not _seq_scans(plan), json.dumps(plan)[:1500]
     assert "audit_events_entities" in _indexes_used(plan), json.dumps(plan)[:1500]
+
+
+_BY_RULE = (  # Stage 16b-3: the journals list filtered to one rule's journals
+    "SELECT journal_id FROM journals j WHERE j.entity_id = ANY (CAST(:e AS text[])) AND j.rule_id = :rule "
+    "ORDER BY j.entity_id, j.number DESC LIMIT 51"
+)
+
+
+def test_a_rules_journals_are_listed_from_the_rule_index(admin_engine: Engine) -> None:
+    """Judged at volume: on a small table the planner reads the entity's journals in number order and filters, which
+    at scale would read every journal of the entity for a rule's few. 20,000 drafts in one entity, one in a thousand
+    made by one of five rules, analysed in a transaction that is rolled back."""
+    seed = text(
+        "INSERT INTO journals (journal_id, entity_id, number, template_id, template_version, period, accounting_date, "
+        "currency, functional_currency, description, header, status, source, auto_reverse, content_hash, "
+        "total_debit_minor, total_credit_minor, line_count, created_by, rule_id, rule_version) "
+        "SELECT gen_random_uuid(), 'US01', 1000000 + n, 'seed', 1, '2026-09', DATE '2026-09-15', 'USD', 'USD', 'seed', "
+        "'{}', 'draft', CASE WHEN n % 1000 = 0 THEN 'rule' ELSE 'manual' END, false, repeat('0', 64), 100, 100, 2, "
+        "'seed', CASE WHEN n % 1000 = 0 THEN 'seed_rule_' || (n / 1000 % 5) END, CASE WHEN n % 1000 = 0 THEN 1 END "
+        "FROM generate_series(1, 20000) AS n"
+    )
+    with admin_engine.connect() as conn, conn.begin() as tx:
+        conn.execute(seed)
+        conn.execute(text("ANALYZE journals"))
+        conn.execute(text("SET LOCAL enable_seqscan = off"))
+        (plan,) = conn.execute(
+            text(f"EXPLAIN (FORMAT JSON) {_BY_RULE}"), {"e": [E], "rule": "seed_rule_1"}
+        ).scalar_one()
+        tx.rollback()
+    assert not _seq_scans(plan), json.dumps(plan)[:1500]
+    assert "journals_by_rule" in _indexes_used(plan), json.dumps(plan)[:1500]
 
 
 def test_who_holds_a_role_in_an_entity_reads_that_entitys_assignments_only(admin_engine: Engine) -> None:

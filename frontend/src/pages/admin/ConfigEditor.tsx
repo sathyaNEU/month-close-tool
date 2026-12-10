@@ -15,6 +15,7 @@ import type { ConfigVersion } from "../../api/types";
 import { Loading, PageHeader, ProblemNotice } from "../../components/common";
 import { t } from "../../i18n/i18n";
 import type { Crumb } from "../../ui/page";
+import { RuleBuilder } from "../journals/RuleBuilder";
 import { TemplateBuilder } from "../journals/TemplateBuilder";
 import { kindOf, type Kind } from "./kinds";
 import { MatrixBuilder } from "./MatrixBuilder";
@@ -67,6 +68,7 @@ function Editor(props: { kind: Kind; configId: string | undefined; editing?: Con
   };
   if (kind.resource === "journal-templates") return <TemplateBuilder {...common} />;
   if (kind.resource === "approval-matrices") return <MatrixBuilder {...common} />;
+  if (kind.resource === "journal-rules") return <RuleBuilder {...common} />; // Stage 16b-3
   return <SpecEditor {...props} />;
 }
 

@@ -5459,10 +5459,16 @@ def _gate_16b1() -> Gate:
 GATES["16b1"] = _gate_16b1()
 
 
-def _adr_16b2(_: dict[str, StepResult]) -> tuple[bool, str]:
+def _adr_41_records(part: str, heading: str) -> bool:
+    """ADR-0041's status line names the part, and the record has the part's section (Stage 16b's parts add to it)."""
     adr = REPO / "docs/adr/0041-journal-rules.md"
     content = adr.read_text(encoding="utf-8") if adr.exists() else ""
-    recorded = "Status: proposed with Stage 16b-1 and 16b-2" in content and "### Running a rule (16b-2)" in content
+    status = next((line for line in content.splitlines() if line.startswith("Status: proposed with Stage ")), "")
+    return part in status and heading in content
+
+
+def _adr_16b2(_: dict[str, StepResult]) -> tuple[bool, str]:
+    recorded = _adr_41_records("16b-2", "### Running a rule (16b-2)")
     return recorded, f"ADR-0041 {'records' if recorded else 'does not record'} 16b-2's decisions"
 
 
@@ -5506,6 +5512,59 @@ def _gate_16b2() -> Gate:
 
 
 GATES["16b2"] = _gate_16b2()
+
+
+def _adr_16b3(_: dict[str, StepResult]) -> tuple[bool, str]:
+    recorded = _adr_41_records("16b-3", "### On screen (16b-3)")
+    return recorded, f"ADR-0041 {'records' if recorded else 'does not record'} 16b-3's decisions"
+
+
+_16B3_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "On the stack, a matching run is followed by its rule's journals: settling the run queues the rule's run, the "
+        "scheduler runs it through the read path, and a run for October books the rest; each open payout has one "
+        "journal, for review, made by the rule and listed by it, and a run again books nothing",
+        lambda _: _tests("e2e", "test_a_matching_run_is_followed_by_its_rules_journals"),
+    ),
+    (
+        "In the browser with axe: a journal rule built on screen, through maker-checker by two people, and run for a "
+        "period from the Journal rules page; its run succeeds and the journal it made says which rule made it",
+        lambda _: _browser_tests("a journal rule built on screen, through maker-checker, and run for a period"),
+    ),
+    (
+        "An entity's active rules are summarised with their latest run for its journal readers; the journals list "
+        "takes a rule, and at volume reads the rule's index; every rule-run test still passes",
+        lambda _: _combine(
+            _tests("app", "test_an_entitys_active_rules_are_summarised_with_their_latest_run_for_its_journal_readers"),
+            _tests("app", "test_a_rules_journals_are_listed_from_the_rule_index"),
+            _tests("app", "test_journal_rule_runs::", at_least=8),
+            _tests("app", "test_authorization_matrix", at_least=2),
+            _tests("app", "test_route_inventory", at_least=5),
+        ),
+    ),
+    (
+        "The UI's unit tests: the rule builder reads both published rules back as they are, keeps only a source "
+        "kind's own fields, tells what the contract would refuse before saving, and says a rule in words",
+        lambda r: _combine(_vitest(r, at_least=123), _vitest_file(r, "src/journals/ruleSpecs.test.ts")),
+    ),
+    ("ADR-0041 records 16b-3's decisions", _adr_16b3),
+]
+
+
+def _gate_16b3() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (16b-2): {name}", check)
+        for name, check in GATES["16b2"].criteria
+    ]
+    return Gate(
+        number="16b3",
+        title="Stage 16b-3: journal rules on screen",
+        steps=_12a_steps("16b3"),
+        criteria=[*_16B3_CRITERIA, *regression],
+    )
+
+
+GATES["16b3"] = _gate_16b3()
 
 
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:

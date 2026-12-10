@@ -1,6 +1,6 @@
 # ADR-0041: journal rules
 
-Status: proposed with Stage 16b-1 and 16b-2. Date: 2026-12-10. Implements 16b of [stage-16-plan.md](../stages/stage-16-plan.md) ("16b decisions", as detailed on 2026-12-10), part by part: this record covers 16b-1, the rule as configuration, and 16b-2, running it; 16b-3 adds to it.
+Status: proposed with Stage 16b-1, 16b-2 and 16b-3. Date: 2026-12-10. Implements 16b of [stage-16-plan.md](../stages/stage-16-plan.md) ("16b decisions", as detailed on 2026-12-10), part by part: 16b-1, the rule as configuration; 16b-2, running it; and 16b-3, rules on screen.
 
 ## Context
 
@@ -71,6 +71,24 @@ The journal workflow's rules hold for these journals as for any other: maker-che
   - Journal readers in the entity read the runs: `GET /api/v1/journal-rules/{rule_id}/runs` and `GET /api/v1/journal-rule-runs/{run_id}`.
   - The period's evidence pack carries its runs and the groups' links. Its journals carry the rule, its version and the original period.
 
+### On screen (16b-3)
+
+- **A rule builder** on Administration's configuration pages, beside the JSON, as 16a's builders are. It offers:
+  - the source's kinds;
+  - the match sets that match in the rule's entity, or the reconciliation profiles that reconcile there;
+  - for open items, the side (named by its data source), the days and the caps per currency, in each currency's major units;
+  - the entity's active templates;
+  - each line's account from the template's, with the dimensions the chart asks of it and the template's line values;
+  - the header values;
+  - the dating and the posting.
+
+  It tells what the contract would refuse before saving, and a draft goes through maker-checker as any configuration does. The owner is entered by id, with their name shown.
+- **Journal rules,** a page under Journal Entry, for the people who prepare and read an entity's journals: its active rules, each in words with its latest run. A new endpoint serves it for journal readers in the entity, since they needn't read configuration: `GET /api/v1/journal-rule-summary?entity_id=`.
+  - A journal preparer there runs a rule for one of the entity's open periods (Run now).
+  - A rule's page lists its runs a page at a time, with what each read, made and skipped, and why. It refreshes while a run waits or runs, and links to the journals the rule made.
+- **The journals list takes a rule** (`rule_id`), read from the rule's index (`journals_by_rule`), which the volume test checks with 20,000 journals.
+- **A journal made by a rule says so,** with the rule's id and version and a link to its page. A prior-period adjustment says which period it belongs to.
+
 ## Consequences
 
 - A rule reads a match set or a profile set by id. A match set renamed, or a profile moved to another set, needs a new rule version.
@@ -78,7 +96,8 @@ The journal workflow's rules hold for these journals as for any other: maker-che
 - 16b-1 makes no journal: the rule waits for 16b-2's runs.
 - A rule's journals are its owner's. While the owner can't prepare journals in the entity, its runs make nothing and say why. A person can still book what a rule would.
 - A run after a matching run is for the entity's first open period. What cleared after that period waits for a run of a later one: a person's, or the matching run after the period closes. What cleared in a period that is closed books as a prior-period adjustment.
-- Until 16b-3 there is no screen for runs: they are queued and read through the API, and their journals show as any other.
+- Journal readers see their entities' active rules, what each reads and the accounts it books to, as they see the journals the rules make. Configuration readers also see every version.
+- The builder offers the profiles of each profile set's latest version. Activating checks the rule against the active configuration, so a profile only a draft set has is refused then.
 
 ## Changes from the plan
 

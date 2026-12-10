@@ -189,6 +189,9 @@ def test_a_match_sets_differences_are_booked_once_each_in_their_own_period_or_as
     assert (october["journals_made"], [str(j["accounting_date"]) for j in journals(engine, FEES.rule_id)][-1]) == (
         1, "2026-10-03",
     )  # fmt: skip
+    listed = client.get(f"/api/v1/journals?entity_id=US01&rule_id={FEES.rule_id}", headers=h(AUDITOR)).json()
+    assert {j["journal_id"] for j in listed["items"]} == {str(j["journal_id"]) for j in journals(engine, FEES.rule_id)}
+    assert client.get("/api/v1/journals?entity_id=US01&rule_id=aged_orders", headers=h(AUDITOR)).json()["items"] == []
     detail = client.get(f"/api/v1/journals/{made[1]['journal_id']}", headers=h(AUDITOR))
     shown = described(api_models.Journal, detail.json())
     assert (shown["source"], shown["rule_id"], shown["rule_version"], shown["original_period"]) == (
@@ -313,6 +316,22 @@ def test_runs_are_queued_by_preparers_or_settled_matching_runs_and_run_by_the_sc
     assert rules.run_queued(ctx) == 0
     gone = client.get(f"/api/v1/journal-rule-runs/{stuck['run_id']}", headers=h(AUDITOR)).json()
     assert (gone["status"], gone["reason"]) == ("failed", "the run was interrupted; queue it again")
+
+
+def test_an_entitys_active_rules_are_summarised_with_their_latest_run_for_its_journal_readers(
+    client: TestClient, ctx: AppContext, ready: ReferenceBackend
+) -> None:
+    done = run(client, ctx, FEES.rule_id)
+    r = client.get("/api/v1/journal-rule-summary?entity_id=US01", headers=h(AUDITOR))
+    summary = described(api_models.JournalRuleSummary, r.json())
+    assert [(i["rule"]["rule_id"], i["version"]) for i in summary["items"]] == [
+        ("aged_orders", 1), ("fee_differences", 1), ("payables_adjustments", 1),
+    ]  # fmt: skip
+    latest = {i["rule"]["rule_id"]: i["latest_run"] for i in summary["items"]}
+    assert latest["fee_differences"]["run_id"] == done["run_id"]
+    assert latest["aged_orders"] is None  # never run
+    assert client.get("/api/v1/journal-rule-summary?entity_id=US01", headers=h(OUTSIDER)).status_code == 404
+    assert client.get("/api/v1/journal-rule-summary?entity_id=EU01", headers=h(AUDITOR)).status_code == 404
 
 
 def test_a_run_skips_whatever_the_rules_owner_can_no_longer_prepare(

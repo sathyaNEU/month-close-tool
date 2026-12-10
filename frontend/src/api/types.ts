@@ -52,6 +52,12 @@ export type PostingTieOutLine = Schemas["PostingTieOutLine"];
 // Stage 9b: recurring journals.
 export type RecurringSchedule = Schemas["RecurringSchedule"];
 export type RecurringItem = Schemas["RecurringItem"];
+// Stage 16b: journal rules' runs, and an entity's active rules.
+export type JournalRuleRun = Schemas["JournalRuleRun"];
+export type JournalRuleRunList = Schemas["JournalRuleRunList"];
+export type JournalRuleSummary = Schemas["JournalRuleSummary"];
+export type ActiveJournalRule = Schemas["ActiveJournalRule"];
+export type JournalRule = Schemas["JournalRule"];
 // Stage 9c: governance and administration.
 export type ConfigVersion = Schemas["ConfigVersion"];
 export type ConfigVersionSummary = Schemas["ConfigVersionSummary"];

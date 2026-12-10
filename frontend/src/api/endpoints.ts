@@ -35,6 +35,9 @@ import type {
   JournalImport,
   JournalImportRecord,
   JournalList,
+  JournalRuleRun,
+  JournalRuleRunList,
+  JournalRuleSummary,
   JournalSetup,
   JournalingRun,
   LedgerLines,
@@ -98,8 +101,9 @@ export interface JournalQuery {
   period?: string | undefined;
   mine?: boolean | undefined;
   awaiting?: "me" | undefined;
-  source?: "manual" | "import" | "recurring" | "reversal" | undefined;
+  source?: "manual" | "import" | "recurring" | "reversal" | "matching" | "rule" | undefined;
   import_id?: string | undefined;
+  rule_id?: string | undefined; // Stage 16b-3: the journals a journal rule made
   batch_id?: string | undefined;
   unbatched?: boolean | undefined;
   limit?: number | undefined;
@@ -505,6 +509,21 @@ export const api = {
     data(request<PostingTieOut>("/api/v1/posting/tie-out", { query: { entity_id: entityId }, signal })),
   recurringSchedule: (entityId: string, signal?: AbortSignal) =>
     data(request<RecurringSchedule>("/api/v1/recurring-schedule", { query: { entity_id: entityId }, signal })),
+  // Stage 16b: an entity's active journal rules, a rule's runs, one run, and a run queued for a period.
+  journalRuleSummary: (entityId: string, signal?: AbortSignal) =>
+    data(request<JournalRuleSummary>("/api/v1/journal-rule-summary", { query: { entity_id: entityId }, signal })),
+  journalRuleRuns: (ruleId: string, query: { entity_id: string; cursor?: string }, signal?: AbortSignal) =>
+    data(request<JournalRuleRunList>(`/api/v1/journal-rules/${encodeURIComponent(ruleId)}/runs`, { query, signal })),
+  journalRuleRun: (runId: string, signal?: AbortSignal) =>
+    data(request<JournalRuleRun>(`/api/v1/journal-rule-runs/${encodeURIComponent(runId)}`, { signal })),
+  queueJournalRuleRun: (ruleId: string, body: { entity_id: string; period: string }, key: string) =>
+    data(
+      request<JournalRuleRun>(`/api/v1/journal-rules/${encodeURIComponent(ruleId)}/runs`, {
+        method: "POST",
+        body,
+        idempotencyKey: key,
+      }),
+    ),
   journalImport: (id: string, signal?: AbortSignal) =>
     data(request<JournalImportRecord>(`/api/v1/journal-imports/${id}`, { signal })),
 

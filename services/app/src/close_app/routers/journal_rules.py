@@ -3,6 +3,7 @@
     POST /journal-rules/{rule_id}/runs                    queue a run of the rule for an entity and a period
     GET  /journal-rules/{rule_id}/runs?entity_id=         the rule's runs in the caller's entities, newest first
     GET  /journal-rule-runs/{run_id}                      one run: what it read, made and skipped, and why
+    GET  /journal-rule-summary?entity_id=                 the entity's active rules, each with its latest run (16b-3)
 
 A journal preparer in the entity queues a run; the scheduler runs it (it has the read path), and a settled matching
 run of the match set a rule reads queues one too. Its journals are prepared by the rule's owner, who must still hold
@@ -11,7 +12,7 @@ run of the match set a rule reads queues one too. Its journals are prepared by t
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Path, Query, Request
@@ -19,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
 from close_app import audit, idempotency, paging
-from close_app.api_models import JournalRuleRun, JournalRuleRunList, described
+from close_app.api_models import JournalRuleRun, JournalRuleRunList, JournalRuleSummary, described
 from close_app.authz import Action, access
 from close_app.context import AppContext
 from close_app.guard import Caller, not_found, require
@@ -31,6 +32,14 @@ from close_contracts.config.journal_workflow import PERIOD
 from close_contracts.config.journaling import ENTITY
 
 router = APIRouter(prefix="/api/v1")
+_ACTIVE_IN: Final = text(
+    "SELECT config_id, version, effective_from, spec FROM config_versions WHERE kind = 'journal_rule' "
+    "AND status = 'active' AND :e = ANY (entity_ids) ORDER BY config_id"
+)
+_LATEST_RUNS: Final = text(  # the newest run of each, read from the index by rule
+    "SELECT DISTINCT ON (rule_id) * FROM journal_rule_runs WHERE entity_id = :e AND rule_id = ANY (:ids) "
+    "ORDER BY rule_id, requested_at DESC, run_id"
+)
 IdempotencyKey = Annotated[str | None, Header()]
 RuleId = Annotated[str, Path(pattern=SLUG)]
 
@@ -131,3 +140,31 @@ def get_journal_rule_run(request: Request, p: Caller, run_id: UUID) -> dict[str,
         raise not_found(f"journal rule run {run_id}")
     require(p, Action.JOURNAL_READ, [row["entity_id"]], target=f"journal_rule_run:{run_id}")
     return rules.run_json(row)
+
+
+@router.get(
+    "/journal-rule-summary",
+    openapi_extra=access(Action.JOURNAL_READ),
+    name="journal_rule_summary",
+    responses=described(JournalRuleSummary),
+)
+def journal_rule_summary(
+    request: Request, p: Caller, entity_id: Annotated[str, Query(pattern=ENTITY)]
+) -> dict[str, Any]:
+    """The entity's active journal rules (Stage 16b-3): what each reads and the journal it makes, and its latest run
+    there. Journal readers see them here; configuration readers also see every version on the configuration pages."""
+    require(p, Action.JOURNAL_READ, [entity_id], target=f"entity:{entity_id}")
+    with _ctx(request).engine.connect() as conn:
+        active = conn.execute(_ACTIVE_IN, {"e": entity_id}).mappings().all()
+        ids = [str(r["config_id"]) for r in active]
+        latest = {str(r["rule_id"]): r for r in conn.execute(_LATEST_RUNS, {"e": entity_id, "ids": ids}).mappings()}
+    items = [
+        {
+            "version": int(r["version"]),
+            "effective_from": str(r["effective_from"]),
+            "rule": r["spec"],
+            "latest_run": rules.run_json(latest[str(r["config_id"])]) if str(r["config_id"]) in latest else None,
+        }
+        for r in active
+    ]
+    return {"entity_id": entity_id, "items": items}

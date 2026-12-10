@@ -16,6 +16,7 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from close_contracts.config.journal_rules import JournalRule
 from close_contracts.config.journal_workflow import Entity, JournalTemplate
 from close_contracts.config.journaling import ChartOfAccounts, DimensionSet
 from close_contracts.config.match_set import WorkspaceField
@@ -1239,6 +1240,23 @@ class JournalRuleRun(_Described):
 class JournalRuleRunList(_Described):
     items: list[JournalRuleRun]
     next_cursor: str | None = None  # send it back as ``cursor`` for the next page; None on the last
+
+
+class ActiveJournalRule(_Described):
+    """An active journal rule in an entity (Stage 16b-3), as an administrator configured it, with its latest run there
+    (none yet: null)."""
+
+    version: int
+    effective_from: str
+    rule: JournalRule
+    latest_run: JournalRuleRun | None
+
+
+class JournalRuleSummary(_Described):
+    """An entity's active journal rules (Stage 16b-3), for the people who prepare and read its journals."""
+
+    entity_id: str
+    items: list[ActiveJournalRule]
 
 
 class MatchingRunList(_Described):

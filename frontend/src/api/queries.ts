@@ -3,7 +3,7 @@
 // The client already retries what is safe to retry, so queries don't retry again. After a change, the journal's
 // cache entry takes the answer and the lists that show it refresh.
 
-import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { t } from "../i18n/i18n";
 import { groupCommands, type GroupKind } from "../matching/workspace";
@@ -855,6 +855,41 @@ export const useRecurringSchedule = (entityId: string) =>
 
 // ---------------------------------------------------------------------------------------------- governance (9c)
 
+const WAITING_RUN = new Set(["queued", "running"]);
+
+/** An entity's active journal rules with each one's latest run (Stage 16b-3), refreshed while a run waits or runs. */
+export const useJournalRuleSummary = (entityId: string | undefined) =>
+  useQuery({
+    queryKey: ["journal-rules", "summary", entityId ?? ""] as const,
+    queryFn: ({ signal }) => api.journalRuleSummary(entityId ?? "", signal),
+    enabled: Boolean(entityId),
+    refetchInterval: (query) =>
+      query.state.data?.items.some((i) => i.latest_run !== null && WAITING_RUN.has(i.latest_run.status)) ? 3_000 : false,
+  });
+
+/** A rule's runs in an entity, a page at a time, newest first, refreshed while one waits or runs. */
+export const useJournalRuleRuns = (ruleId: string, entityId: string | undefined, cursor?: string) =>
+  useQuery({
+    queryKey: ["journal-rules", "runs", ruleId, entityId ?? "", cursor ?? ""] as const,
+    queryFn: ({ signal }) =>
+      api.journalRuleRuns(ruleId, { entity_id: entityId ?? "", ...(cursor === undefined ? {} : { cursor }) }, signal),
+    placeholderData: (previous) => previous,
+    enabled: Boolean(entityId),
+    refetchInterval: (query) => (query.state.data?.items.some((run) => WAITING_RUN.has(run.status)) ? 3_000 : false),
+  });
+
+/** Queue a run of a rule for a period. One key per choice: sending it again answers the run already waiting. */
+export function useQueueRuleRun(ruleId: string, entityId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (choice: { period: string; key: string }) =>
+      api.queueJournalRuleRun(ruleId, { entity_id: entityId, period: choice.period }, choice.key),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["journal-rules"] });
+    },
+  });
+}
+
 export const useConfigs = (resource: string) =>
   useQuery({ queryKey: ["configs", resource], queryFn: ({ signal }) => governanceApi.configs(resource, signal) });
 
@@ -870,6 +905,37 @@ export const useConfigVersion = (resource: string, configId: string, version: nu
     queryFn: ({ signal }) => governanceApi.version(resource, configId, version ?? 0, signal),
     enabled: version !== undefined && version > 0,
   });
+
+export interface ProfileChoice {
+  profile_id: string;
+  name: string;
+  entities: string[]; // none: every entity of the entity set
+}
+
+/** The reconciliation profiles a journal rule may read (Stage 16b-3): each profile set's latest version's, as its
+ * builder offers them; activating the rule checks them against the active configuration. */
+export function useProfileChoices(): ProfileChoice[] {
+  const sets = useConfigs("reconciliation-profiles");
+  const latest = sets.data?.items ?? [];
+  const versions = useQueries({
+    queries: latest.map((v) => ({
+      queryKey: ["configs", "reconciliation-profiles", v.config_id, v.version],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        governanceApi.version("reconciliation-profiles", v.config_id, v.version, signal),
+    })),
+  });
+  return versions.flatMap((q) => {
+    const profiles: unknown = q.data?.spec.profiles;
+    if (!Array.isArray(profiles)) return [];
+    return profiles.flatMap((raw: unknown): ProfileChoice[] => {
+      if (typeof raw !== "object" || raw === null) return [];
+      const p = raw as Record<string, unknown>;
+      if (typeof p.profile_id !== "string") return [];
+      const entities = Array.isArray(p.entities) ? p.entities.filter((e): e is string => typeof e === "string") : [];
+      return [{ profile_id: p.profile_id, name: typeof p.name === "string" ? p.name : p.profile_id, entities }];
+    });
+  });
+}
 
 /** A version's moves: each answers with the version, which replaces the cached one; the lists refresh. */
 export function useConfigChanges(resource: string) {

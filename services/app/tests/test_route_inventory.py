@@ -112,6 +112,7 @@ BOUNDED_LISTS = {
     "/api/v1/journals/{journal_id}/history": "one journal's",
     "/api/v1/people": "the ids asked for, or the first matches of a search",
     "/api/v1/recurring-schedule": "one entity's recurring journals, as an administrator configured them",
+    "/api/v1/journal-rule-summary": "one entity's active journal rules, as an administrator configured them",  # 16b-3
     "/api/v1/posting/tie-out": "one entity's posting totals, by period",
     "/api/v1/gl/erp-tie-out": "one entity's accounts in one period",
     "/api/v1/supporting/runs/{run_id}": "one run's balances",

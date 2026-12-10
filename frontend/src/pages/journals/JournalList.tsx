@@ -1,6 +1,6 @@
 // Journals (Stage 14, Closewise): every journal in the caller's entities, filtered, a page at a time, in a grid.
 
-import { Add, DocumentImport } from "../../ui/icons";
+import { Add, Close, DocumentImport } from "../../ui/icons";
 import { Button, Checkbox, Group, Paper, Select, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -23,7 +23,8 @@ export function JournalList() {
   const [params, setParams] = useSearchParams();
   const status = params.get("status") ?? "";
   const mine = params.get("mine") === "true";
-  const filters = { entity: workspace.entity, period: workspace.period, status, mine };
+  const rule = params.get("rule") ?? ""; // Stage 16b-3: a journal rule's journals, from its page
+  const filters = { entity: workspace.entity, period: workspace.period, status, mine, rule };
   const [paging, setPaging] = useState<{ filters: string; cursors: string[] }>({ filters: "", cursors: [] });
   const key = JSON.stringify(filters);
   const cursors = paging.filters === key ? paging.cursors : []; // a change of filters starts again at page one
@@ -32,6 +33,7 @@ export function JournalList() {
     period: workspace.period,
     status: status === "" ? undefined : status,
     mine: mine || undefined,
+    rule_id: rule === "" ? undefined : rule,
     limit: PAGE,
     cursor: cursors.at(-1),
   });
@@ -103,6 +105,20 @@ export function JournalList() {
               }}
               mb={8}
             />
+            {rule !== "" && (
+              <Button
+                variant="light"
+                size="xs"
+                mb={6}
+                rightSection={<Close size={14} />}
+                aria-label={t("journals.filter.ruleClear", { rule })}
+                onClick={() => {
+                  setFilter("rule", null);
+                }}
+              >
+                {t("journals.filter.rule", { rule })}
+              </Button>
+            )}
             {journals.data !== undefined && (
               <Text size="sm" c="dimmed" ml="auto" mb={6}>
                 {t("journals.shown", { count: journals.data.items.length })}

@@ -650,6 +650,41 @@
         "title": "AccountRange",
         "type": "object"
       },
+      "ActiveJournalRule": {
+        "additionalProperties": false,
+        "description": "An active journal rule in an entity (Stage 16b-3), as an administrator configured it, with its latest run there\n(none yet: null).",
+        "properties": {
+          "effective_from": {
+            "title": "Effective From",
+            "type": "string"
+          },
+          "latest_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JournalRuleRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rule": {
+            "$ref": "#/components/schemas/JournalRule"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "effective_from",
+          "rule",
+          "latest_run"
+        ],
+        "title": "ActiveJournalRule",
+        "type": "object"
+      },
       "AgeTotal": {
         "additionalProperties": false,
         "properties": {
@@ -6187,6 +6222,113 @@
         "title": "JournalList",
         "type": "object"
       },
+      "JournalRule": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_line": {
+            "$ref": "#/components/schemas/RuleLine"
+          },
+          "balancing_line": {
+            "$ref": "#/components/schemas/RuleLine"
+          },
+          "description": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "entity_id": {
+            "pattern": "^[A-Z0-9]{2,16}$",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "header": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "maxProperties": 50,
+            "title": "Header",
+            "type": "object"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Owner",
+            "type": "string"
+          },
+          "period": {
+            "default": "source_date",
+            "enum": [
+              "source_date",
+              "reconciliation_period",
+              "first_open"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "posting": {
+            "default": "review",
+            "enum": [
+              "review",
+              "direct"
+            ],
+            "title": "Posting",
+            "type": "string"
+          },
+          "rule_id": {
+            "pattern": "^[a-z][a-z0-9_]{2,63}$",
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "match_differences": "#/components/schemas/MatchDifferences",
+                "match_open_items": "#/components/schemas/MatchOpenItems",
+                "reconciliation_adjustments": "#/components/schemas/ReconciliationAdjustments"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchDifferences"
+              },
+              {
+                "$ref": "#/components/schemas/MatchOpenItems"
+              },
+              {
+                "$ref": "#/components/schemas/ReconciliationAdjustments"
+              }
+            ],
+            "title": "Source"
+          },
+          "template_id": {
+            "pattern": "^[a-z][a-z0-9_]{2,63}$",
+            "title": "Template Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "name",
+          "entity_id",
+          "owner",
+          "template_id",
+          "description",
+          "source",
+          "amount_line",
+          "balancing_line"
+        ],
+        "title": "JournalRule",
+        "type": "object"
+      },
       "JournalRuleRun": {
         "additionalProperties": false,
         "description": "A run of a journal rule (Stage 16b, ADR-0041): queued by a journal preparer for a period, or by a matching run of\nthe match set it reads, then run by the scheduler. ``sources_read`` counts what it read, booked sources included;\n``journals_made`` the journals it made (some left drafts, listed in ``skips`` with why); ``skipped`` the sources it\ncouldn't book, the first 200 of them in ``skips``. ``more_to_read`` says more wait for the next run.",
@@ -6386,6 +6528,29 @@
           "items"
         ],
         "title": "JournalRuleRunList",
+        "type": "object"
+      },
+      "JournalRuleSummary": {
+        "additionalProperties": false,
+        "description": "An entity's active journal rules (Stage 16b-3), for the people who prepare and read its journals.",
+        "properties": {
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveJournalRule"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entity_id",
+          "items"
+        ],
+        "title": "JournalRuleSummary",
         "type": "object"
       },
       "JournalSetup": {
@@ -7504,6 +7669,76 @@
           "journal_id"
         ],
         "title": "LinkBody",
+        "type": "object"
+      },
+      "MatchDifferences": {
+        "additionalProperties": false,
+        "description": "A match set's matched groups (active or confirmed) whose difference isn't zero: each difference booked once,\ndated the day the match cleared.",
+        "properties": {
+          "kind": {
+            "const": "match_differences",
+            "default": "match_differences",
+            "title": "Kind",
+            "type": "string"
+          },
+          "match_set_id": {
+            "pattern": "^[a-z][a-z0-9_]{2,63}$",
+            "title": "Match Set Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "match_set_id"
+        ],
+        "title": "MatchDifferences",
+        "type": "object"
+      },
+      "MatchOpenItems": {
+        "additionalProperties": false,
+        "description": "A match set's items on one side still open more than ``older_than_days`` after their date: each booked once\n(a write-off), up to an amount per currency when one is named; larger items are left open.",
+        "properties": {
+          "kind": {
+            "const": "match_open_items",
+            "default": "match_open_items",
+            "title": "Kind",
+            "type": "string"
+          },
+          "match_set_id": {
+            "pattern": "^[a-z][a-z0-9_]{2,63}$",
+            "title": "Match Set Id",
+            "type": "string"
+          },
+          "older_than_days": {
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Older Than Days",
+            "type": "integer"
+          },
+          "side": {
+            "enum": [
+              "a",
+              "b",
+              "c"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "up_to_minor": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "maxProperties": 40,
+            "title": "Up To Minor",
+            "type": "object"
+          }
+        },
+        "required": [
+          "match_set_id",
+          "side",
+          "older_than_days"
+        ],
+        "title": "MatchOpenItems",
         "type": "object"
       },
       "MatchSetCard": {
@@ -11900,6 +12135,28 @@
         "title": "Reconciliation",
         "type": "object"
       },
+      "ReconciliationAdjustments": {
+        "additionalProperties": false,
+        "description": "A reconciliation profile's adjustment items still listed that no journal books, or only a cancelled one.",
+        "properties": {
+          "kind": {
+            "const": "reconciliation_adjustments",
+            "default": "reconciliation_adjustments",
+            "title": "Kind",
+            "type": "string"
+          },
+          "profile_id": {
+            "pattern": "^[a-z][a-z0-9_]{2,63}$",
+            "title": "Profile Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile_id"
+        ],
+        "title": "ReconciliationAdjustments",
+        "type": "object"
+      },
       "ReconciliationDetail": {
         "additionalProperties": false,
         "properties": {
@@ -13526,6 +13783,39 @@
           "accounts"
         ],
         "title": "RollForwardPeriod",
+        "type": "object"
+      },
+      "RuleLine": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "pattern": "^[A-Za-z0-9._-]{1,32}$",
+            "title": "Account",
+            "type": "string"
+          },
+          "dimensions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "maxProperties": 20,
+            "title": "Dimensions",
+            "type": "object"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "maxProperties": 50,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "account"
+        ],
+        "title": "RuleLine",
         "type": "object"
       },
       "SearchBody": {
@@ -26547,6 +26837,50 @@
         "x-close-access": "journal.read"
       }
     },
+    "/api/v1/journal-rule-summary": {
+      "get": {
+        "description": "The entity's active journal rules (Stage 16b-3): what each reads and the journal it makes, and its latest run\nthere. Journal readers see them here; configuration readers also see every version on the configuration pages.",
+        "operationId": "journal_rule_summary_api_v1_journal_rule_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{2,16}$",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalRuleSummary",
+                  "title": "Response Journal Rule Summary Api V1 Journal Rule Summary Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Journal Rule Summary",
+        "x-close-access": "journal.read"
+      }
+    },
     "/api/v1/journal-rules": {
       "get": {
         "operationId": "list_journal_rule_api_v1_journal_rules_get",
@@ -28628,7 +28962,8 @@
                     "import",
                     "recurring",
                     "reversal",
-                    "matching"
+                    "matching",
+                    "rule"
                   ],
                   "type": "string"
                 },
@@ -28656,6 +28991,25 @@
               ],
               "description": "Only the journals this import created.",
               "title": "Import Id"
+            }
+          },
+          {
+            "description": "Only the journals this rule made.",
+            "in": "query",
+            "name": "rule_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z][a-z0-9_]{2,63}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the journals this rule made.",
+              "title": "Rule Id"
             }
           },
           {

@@ -63,6 +63,7 @@ from close_app.identity import Principal
 from close_app.journals import attachments, batches, evidence, imports, store, tasks, workflow, xlsx
 from close_app.journals.setup import active
 from close_app.logs import request_id_var
+from close_contracts.config.envelope import SLUG
 from close_contracts.config.journal_workflow import RecurringJournal
 from close_contracts.config.journaling import ENTITY
 from close_contracts.fx import Rate, RateKey
@@ -187,8 +188,9 @@ def list_journals(
     awaiting: Annotated[
         Literal["me"] | None, Query(description="Only journals waiting at a level the caller may approve now.")
     ] = None,
-    source: Annotated[Literal["manual", "import", "recurring", "reversal", "matching"] | None, Query()] = None,
+    source: Annotated[Literal["manual", "import", "recurring", "reversal", "matching", "rule"] | None, Query()] = None,
     import_id: Annotated[UUID | None, Query(description="Only the journals this import created.")] = None,
+    rule_id: Annotated[str | None, Query(pattern=SLUG, description="Only the journals this rule made.")] = None,
     batch_id: Annotated[UUID | None, Query(description="Only the journals in this batch.")] = None,
     unbatched: Annotated[bool, Query(description="Only journals in no batch.")] = False,
     limit: Annotated[int, Query(ge=1, le=500)] = 500,
@@ -200,11 +202,13 @@ def list_journals(
     filters = {"entity_id": entity_id, "status": status, "period": period, "mine": mine, "awaiting": awaiting}
     fp = paging.fingerprint(
         p.user_id,
-        filters | {"source": source, "import_id": str(import_id), "batch_id": str(batch_id), "unbatched": unbatched},
+        filters
+        | {"source": source, "import_id": str(import_id), "batch_id": str(batch_id), "unbatched": unbatched}
+        | {"rule_id": rule_id},
     )
     where, params = _selected(
         p, entities, status=status, period=period, mine=mine, source=source, import_id=import_id, batch_id=batch_id,
-        unbatched=unbatched,
+        unbatched=unbatched, rule_id=rule_id,
     )  # fmt: skip
     params["limit"] = limit + 1
     if cursor is not None:
@@ -238,6 +242,7 @@ def _selected(
     import_id: UUID | None = None,
     batch_id: UUID | None = None,
     unbatched: bool = False,
+    rule_id: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """The journal list's filters as a WHERE clause over ``journals j``, and its parameters."""
     where, params = "j.entity_id = ANY (:e)", dict[str, Any]({"e": entities})
@@ -255,6 +260,8 @@ def _selected(
         where, params["bat"] = where + " AND j.batch_id = :bat", batch_id
     if unbatched:
         where += " AND j.batch_id IS NULL"
+    if rule_id is not None:  # Stage 16b-3: a journal rule's journals (journals_by_rule)
+        where, params["rule"] = where + " AND j.rule_id = :rule", rule_id
     return where, params
 
 

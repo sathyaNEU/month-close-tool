@@ -208,6 +208,9 @@ function summary(journal: Journal, templateName: string | undefined): Fact[] {
   const facts: Fact[] = [
     { label: t("journal.entity"), value: journal.entity_id },
     { label: t("journal.period"), value: formatPeriod(journal.period) },
+    ...(journal.original_period !== null // Stage 16b: booked in a later period than the one it belongs to
+      ? [{ label: t("journal.priorPeriodLabel"), value: t("journal.priorPeriod", { period: formatPeriod(journal.original_period) }) }]
+      : []),
     { label: t("journal.date"), value: formatDate(journal.accounting_date) },
     { label: t("journal.template"), value: templateName ?? journal.template_id },
     { label: t("journal.currency"), value: journal.currency },
@@ -274,6 +277,20 @@ function Source({ journal }: { journal: Journal }) {
       );
     case "matching":
       return <>{t("journal.source.matching")}</>;
+    case "rule": // Stage 16b: made by a journal rule's run
+      return (
+        <>
+          {t("journal.source.rule", { id: journal.rule_id ?? "", version: journal.rule_version ?? "" })}
+          {journal.rule_id !== null && (
+            <>
+              {" · "}
+              <Anchor component={Link} to={`/journal-rules/${encodeURIComponent(journal.rule_id)}`} size="sm">
+                {t("journal.source.ruleLink")}
+              </Anchor>
+            </>
+          )}
+        </>
+      );
     default:
       return <>{t("journal.source.manual")}</>;
   }

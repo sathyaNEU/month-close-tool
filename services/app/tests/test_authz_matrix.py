@@ -228,6 +228,7 @@ QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need 
     "/api/v1/journal-counts": "entity_id=US01",  # Stage 12a
     MU: "entity_id=US01",  # Stage 15e-1: the uploads in US01; and an upload's entity
     JRR: "entity_id=US01",  # Stage 16b-2: the rule's runs in US01
+    "/api/v1/journal-rule-summary": "entity_id=US01",  # Stage 16b-3
 }
 JOURNAL_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", J, in_us01(READERS), None),
@@ -237,6 +238,7 @@ JOURNAL_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("POST", JRR, in_us01(PREPARERS), {"entity_id": "US01", "period": "2026-09"}),  # Stage 16b-2
     ("GET", JRR, in_us01(READERS), None),
     ("GET", JRN + "/{run_id}", in_us01(READERS), None),
+    ("GET", "/api/v1/journal-rule-summary", in_us01(READERS), None),  # Stage 16b-3: the active rules, for readers
     ("POST", J, in_us01(PREPARERS), "journal"),
     ("GET", JID, in_us01(READERS), None),
     ("PUT", JID, in_us01(PREPARERS), "journal"),

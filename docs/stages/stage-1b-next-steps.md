@@ -1,5 +1,19 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, late night: 16b-3 built, so 16b is complete)
+
+- **16b-3 built** ([stage-16b3-summary.md](stage-16b3-summary.md), [ADR-0041](../adr/0041-journal-rules.md)): journal rules on screen, the last of 16b's three parts.
+  - A rule builder beside the JSON on Administration's pages.
+  - A Journal rules page under Journal Entry: the entity's active rules in words, Run now for an open period, and each rule's runs with what they read, made and skipped.
+  - A journal made by a rule says so; a prior-period adjustment says its period.
+  - Two read paths for journal readers: the active rules' summary, and the journals list filtered to a rule.
+  - T78, and gate 16b-3 with a stack test (a matching run followed by its rule's journals) and a browser test (a rule built, approved and run on screen).
+- **Next:**
+  1. the shared run finishes; stop close-dev's app and the warehouse; commit its reports;
+  2. gates 15e-2 to 16b-3 on a fresh stack (`make gates GATES="15e2 15e3 16a 16b1 16b2 16b3"`), which runs 16b-3's stack and browser tests for the first time;
+  3. 16c, the ERP posting adapter, planned in detail first.
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, late night: 16b-2 built)
 
 - **16b-2 built** ([stage-16b2-summary.md](stage-16b2-summary.md), [ADR-0041](../adr/0041-journal-rules.md)): running journal rules, the second of 16b's three parts.

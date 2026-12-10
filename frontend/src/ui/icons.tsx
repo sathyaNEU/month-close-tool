@@ -27,6 +27,7 @@ import {
   IconShieldLock,
   IconTrash,
   IconUserCircle,
+  IconX,
   type IconProps,
   type TablerIcon,
 } from "@tabler/icons-react";
@@ -49,6 +50,7 @@ export const Attachment = decorative(IconPaperclip, "Attachment");
 export const Book = decorative(IconBook, "Book");
 export const Calendar = decorative(IconCalendar, "Calendar");
 export const ChartLine = decorative(IconChartLine, "ChartLine");
+export const Close = decorative(IconX, "Close");
 export const CheckmarkFilled = decorative(IconCircleCheckFilled, "CheckmarkFilled");
 export const DocumentImport = decorative(IconFileImport, "DocumentImport");
 export const DocumentTasks = decorative(IconFileCheck, "DocumentTasks");
