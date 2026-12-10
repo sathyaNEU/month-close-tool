@@ -243,21 +243,51 @@ def test_verify_checks_the_token_is_forwarded_and_the_identity_endpoint_gives_gr
 
 def test_a_new_sample_empties_the_entitys_ledger_in_the_lake_table_by_table() -> None:
     """Stage 13c's gate: after the sample data is generated again, the check journals it afresh, so the ledger the
-    last sample was journaled into goes: the entity's rows of each table the journaling job writes, and no others."""
+    last sample was journaled into goes: the entity's rows of each table the journaling job writes, and no others.
+    The tables are append-only, so each is opened for the delete, closed again and read back."""
     asked: list[tuple[str, dict[str, str]]] = []
 
-    def rows(statement: str, params: dict[str, str]) -> list[dict[str, int]]:
+    def rows(statement: str, params: dict[str, str]) -> list[dict[str, object]]:
         asked.append((statement, params))
-        return [{"num_affected_rows": 927 if "subledger" in statement else 67}]
+        if statement.startswith("SHOW TBLPROPERTIES"):
+            return [{"key": "delta.appendOnly", "value": "true"}]
+        return (
+            [{"num_affected_rows": 927 if "subledger" in statement else 67}] if statement.startswith("DELETE") else []
+        )
 
     assert delete_entity_ledger(rows, "close_dev", "US01") == {
         "ledger.subledger_lines": 927,
         "ledger.gl_rollup_lines": 67,
     }
-    assert asked == [
-        ("DELETE FROM `close_dev`.`ledger`.`subledger_lines` WHERE entity_id = :e", {"e": "US01"}),
-        ("DELETE FROM `close_dev`.`ledger`.`gl_rollup_lines` WHERE entity_id = :e", {"e": "US01"}),
-    ]
+    statements = []
+    for table in ("`close_dev`.`ledger`.`subledger_lines`", "`close_dev`.`ledger`.`gl_rollup_lines`"):
+        statements += [
+            (f"ALTER TABLE {table} SET TBLPROPERTIES ('delta.appendOnly' = 'false')", {}),
+            (f"DELETE FROM {table} WHERE entity_id = :e", {"e": "US01"}),
+            (f"ALTER TABLE {table} SET TBLPROPERTIES ('delta.appendOnly' = 'true')", {}),
+            (f"SHOW TBLPROPERTIES {table} ('delta.appendOnly')", {}),
+        ]
+    assert asked == statements
+
+
+def test_a_failed_delete_still_closes_the_table_and_a_table_left_open_stops_the_reset() -> None:
+    asked: list[str] = []
+
+    def failing(statement: str, params: dict[str, str]) -> list[dict[str, object]]:
+        asked.append(statement.split(" ", 1)[0])
+        if statement.startswith("DELETE"):
+            raise RuntimeError("the warehouse went away")
+        return []
+
+    with pytest.raises(RuntimeError, match="went away"):
+        delete_entity_ledger(failing, "close_dev", "US01")
+    assert asked == ["ALTER", "DELETE", "ALTER"]  # opened, the delete failed, closed again
+
+    def left_open(statement: str, params: dict[str, str]) -> list[dict[str, object]]:
+        return [{"key": "delta.appendOnly", "value": "false"}] if statement.startswith("SHOW") else []
+
+    with pytest.raises(SystemExit, match="is no longer append-only"):
+        delete_entity_ledger(left_open, "close_dev", "US01")
 
 
 class _MigrationJob:

@@ -590,15 +590,30 @@ def ledger_tables() -> tuple[Any, ...]:
     return (Tables.LEDGER_SUBLEDGER_LINES, Tables.LEDGER_GL_ROLLUP_LINES)
 
 
+APPEND_ONLY: Final = "delta.appendOnly"
+
+
 def delete_entity_ledger(rows: Any, catalog: str, entity_id: str) -> dict[str, int]:
     """Delete ``entity_id``'s rows from the ledger's tables in ``catalog``, with ``rows`` a statement runner (a SQL
-    warehouse's ``Warehouse.rows``). Returns how many rows each table lost."""
+    warehouse's ``Warehouse.rows``). Returns how many rows each table lost.
+
+    The ledger's tables are append-only (the engine's control: no run rewrites a written ledger). Each is opened for
+    this one delete and closed again whatever happens, then read back: a table left open stops the reset. Each step is
+    a commit in the table's history, by whoever runs this."""
     from close_contracts.resolver import resolver_for
 
     resolver = resolver_for(f"uc://{catalog}")
     deleted: dict[str, int] = {}
     for table in ledger_tables():  # a resolver's identifier is the only text here; the entity is a parameter
-        found = rows(f"DELETE FROM {resolver.table(table)} WHERE entity_id = :e", {"e": entity_id})  # noqa: S608
+        name = resolver.table(table)
+        rows(f"ALTER TABLE {name} SET TBLPROPERTIES ('{APPEND_ONLY}' = 'false')", {})
+        try:
+            found = rows(f"DELETE FROM {name} WHERE entity_id = :e", {"e": entity_id})  # noqa: S608
+        finally:
+            rows(f"ALTER TABLE {name} SET TBLPROPERTIES ('{APPEND_ONLY}' = 'true')", {})
+        closed = rows(f"SHOW TBLPROPERTIES {name} ('{APPEND_ONLY}')", {})
+        if not closed or str(closed[0].get("value")).lower() != "true":
+            raise SystemExit(f"{name} is no longer append-only: set {APPEND_ONLY} = true on it now")
         deleted[table.key] = int(found[0]["num_affected_rows"]) if found else 0
     return deleted
 
