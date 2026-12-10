@@ -15,6 +15,7 @@ if grep '^keep' <<<"$planned" | grep -qv 'service principal'; then
 fi
 status=0
 install apply --sample-data || status=1
-[ "$status" -eq 0 ] && { install verify || status=1; }
+# The install has sample data, so its checks reveal a landed token too (the checking user reads it for that check only).
+[ "$status" -eq 0 ] && { install verify --check-personal-data || status=1; }
 install remove --confirm "close-$name" || status=1
 exit "$status"

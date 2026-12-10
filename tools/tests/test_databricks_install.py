@@ -18,6 +18,7 @@ from tools.databricks_install import (
     _allow_run_as,
     _grant_checker,
     _grant_jobs,
+    _personal_data_read,
     _upsert_run_as,
     backups_of,
     inventory,
@@ -317,3 +318,32 @@ def test_verify_holds_the_key_to_the_jobs_and_away_from_the_app() -> None:
         "app_cannot": True,
         "vault": True,
     }
+
+
+def test_verify_lets_the_checking_user_read_personal_data_for_its_check_only() -> None:
+    """Stage 11d: the installer grants the installing user no personal data (ADR-0027). ``verify
+    --check-personal-data`` gives them read of the two tables its vault check reads, then takes it back."""
+    names = Names("test")
+    grants = Recorder()
+    w = SimpleNamespace(grants=grants)
+    _personal_data_read(w, names, "me@example.com", allow=True)
+    _personal_data_read(w, names, "me@example.com", allow=False)
+
+    def seen(call: tuple[str, tuple[Any, ...], dict[str, Any]]) -> tuple[str, str, str, list[str], list[str]]:
+        _, (kind, full_name), kwargs = call
+        (change,) = kwargs["changes"]
+        added = [p.value for p in change.add or []]
+        removed = [p.value for p in change.remove or []]
+        return kind, full_name, change.principal, added, removed
+
+    given = [seen(c) for c in grants.calls]
+    assert given == [
+        ("schema", "close_test.landing", "me@example.com", ["USE_SCHEMA"], []),
+        ("table", "close_test.landing.orders", "me@example.com", ["SELECT"], []),
+        ("schema", "close_test.pii", "me@example.com", ["USE_SCHEMA"], []),
+        ("table", "close_test.pii.vault", "me@example.com", ["SELECT"], []),
+        ("schema", "close_test.landing", "me@example.com", [], ["USE_SCHEMA"]),
+        ("table", "close_test.landing.orders", "me@example.com", [], ["SELECT"]),
+        ("schema", "close_test.pii", "me@example.com", [], ["USE_SCHEMA"]),
+        ("table", "close_test.pii.vault", "me@example.com", [], ["SELECT"]),
+    ]

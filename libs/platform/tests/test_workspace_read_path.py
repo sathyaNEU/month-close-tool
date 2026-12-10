@@ -240,8 +240,8 @@ def test_the_vault_reveals_a_landed_token_through_the_warehouse(warehouse: Wareh
 
     if os.environ.get("CLOSE_PERSONAL_DATA_CHECK", "1") == "0":
         pytest.skip(
-            "an install's checking user reads no personal data (ADR-0027): the jobs own the landing data and the "
-            "vault, and the dev install's check reads them through the warehouse"
+            "an install's checking user reads no personal data (ADR-0027) unless verify is asked to check it "
+            "(--check-personal-data, on an install with sample data)"
         )
     orders = RESOLVER.table(LogicalTable(Schema.LANDING, "orders"))
     (row,) = warehouse.rows(f"SELECT `seller_id`, `entity_id` FROM {orders} LIMIT 1", {})  # nosec B608

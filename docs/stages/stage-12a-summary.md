@@ -38,7 +38,7 @@ The gate's report, [stage-12a-report.md](stage-12a-report.md), is the record onc
 
 | Check | Result |
 |---|---|
-| App tests | 376 passed, 1 expected failure (the recomputed chain ADR-0014 accepts): the indexes on the planner (34), backpressure (5), housekeeping (3), paging (9), the statements per tick, the audit function's pieces and its one statement, the route inventory's paging rule |
+| App tests | 376 passed, 1 expected failure (the recomputed chain ADR-0014 accepts): the indexes on the planner (33: 32 hot queries, and who holds a role), backpressure (5), housekeeping (3), paging (9, the read path's included), the statements per tick, the audit function's pieces and its one statement, the route inventory's paging rule |
 | Platform tests | 107 passed: the warehouse's slot wait |
 | Unit tests | sizing at install (26), the load test's arithmetic (3) |
 | UI | type check, lint, the pager (4) and 41 earlier unit tests; the bundle within its budget |

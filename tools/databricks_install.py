@@ -694,8 +694,29 @@ def pii_guard(w: Any, names: Names, jobs: str | None, app: str | None) -> dict[s
     }
 
 
-def verify(w: Any, names: Names) -> int:
-    """10a's, 10b's and 10c's checks against the install, and that its jobs run as its service principal."""
+PERSONAL_DATA: Final = ("landing.orders", "pii.vault")  # what the read path's vault check reads (Stage 11d)
+
+
+def _personal_data_read(w: Any, names: Names, user_name: str, *, allow: bool) -> None:
+    """Give the checking user read of the tables the vault check reads, or take it back. The installer grants them
+    no personal data (ADR-0027); ``verify --check-personal-data`` does for its one check, on an install with sample
+    data, and takes it back afterwards."""
+    from databricks.sdk.service.catalog import PermissionsChange, Privilege
+
+    def change(*privileges: Any) -> list[Any]:
+        key = "add" if allow else "remove"
+        return [PermissionsChange(principal=user_name, **{key: list(privileges)})]
+
+    for table in PERSONAL_DATA:
+        schema = table.split(".", 1)[0]
+        w.grants.update("schema", f"{names.catalog}.{schema}", changes=change(Privilege.USE_SCHEMA))
+        w.grants.update("table", f"{names.catalog}.{table}", changes=change(Privilege.SELECT))
+
+
+def verify(w: Any, names: Names, *, personal_data: bool = False) -> int:
+    """10a's, 10b's and 10c's checks against the install, and that its jobs run as its service principal. With
+    ``personal_data`` (an install with sample data), also that a landed token is revealed through the warehouse: the
+    checking user may read the two tables that takes while the check runs, and no longer."""
     principal = _principal(w, names.jobs_principal)
     run_as = {
         j.settings.name: (j.settings.run_as.service_principal_name if j.settings.run_as else None)
@@ -711,20 +732,26 @@ def verify(w: Any, names: Names) -> int:
     guard = pii_guard(w, names, principal.application_id if principal else None,
                       w.apps.get(names.app).service_principal_client_id)  # fmt: skip
     print(PII_PREFIX + json.dumps(guard | {"ok": all(guard.values())}, sort_keys=True), flush=True)
-    codes = [
-        dev.verify(names.app),
-        dev.verify_engine(names.app, names.catalog),
-        subprocess.run(
-            [sys.executable, "-m", "pytest", "libs/platform/tests/test_workspace_read_path.py", "-q", "-rP",
-             "-p", "no:cacheprovider"],  # -rP: the writer check's counts, for the gate
-            cwd=REPO,
-            env={**os.environ, "CLOSE_WORKSPACE_CHECK": "1", "CLOSE_CATALOG": names.catalog,
-                 "CLOSE_APP_NAME": names.app,
-                 "CLOSE_JOBS_IDENTITY": principal.application_id if principal and principal.application_id else "",
-                 "CLOSE_PERSONAL_DATA_CHECK": "0"},  # the installing user isn't granted personal data
-            check=False,
-        ).returncode,
-    ]  # fmt: skip
+    user_name = w.current_user.me().user_name
+    codes = [dev.verify(names.app), dev.verify_engine(names.app, names.catalog)]
+    if personal_data:
+        _personal_data_read(w, names, user_name, allow=True)
+    try:
+        codes.append(
+            subprocess.run(
+                [sys.executable, "-m", "pytest", "libs/platform/tests/test_workspace_read_path.py", "-q", "-rP",
+                 "-p", "no:cacheprovider"],  # -rP: the writer check's counts, for the gate
+                cwd=REPO,
+                env={**os.environ, "CLOSE_WORKSPACE_CHECK": "1", "CLOSE_CATALOG": names.catalog,
+                     "CLOSE_APP_NAME": names.app,
+                     "CLOSE_JOBS_IDENTITY": principal.application_id if principal and principal.application_id else "",
+                     "CLOSE_PERSONAL_DATA_CHECK": "1" if personal_data else "0"},
+                check=False,
+            ).returncode
+        )  # fmt: skip
+    finally:
+        if personal_data:
+            _personal_data_read(w, names, user_name, allow=False)
     return 0 if as_principal and backed_up and all(guard.values()) and not any(codes) else 1
 
 
@@ -775,6 +802,12 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--install", required=True, help="the install's name: close-<name>, close_<name>")
     parser.add_argument("--sample-data", action="store_true", help="apply: write the tiny sample profile (not real)")
     parser.add_argument("--keep-running", action="store_true", help="apply: leave the app running afterwards")
+    parser.add_argument(
+        "--check-personal-data",
+        action="store_true",
+        help="verify, on an install with sample data: also reveal a landed token through the warehouse (the checking "
+        "user reads the landing orders and the vault for that check only)",
+    )
     parser.add_argument("--confirm", default="", help="remove: the install's app name, typed again")
     sizing = parser.add_argument_group("sizing (plan and apply; Stage 12a)")
     sizing.add_argument("--lakebase-cu", help="Lakebase's autoscaling range in CU, LOW:HIGH (default 1:1)")
@@ -795,7 +828,7 @@ def main(argv: list[str]) -> int:
     if args.command == "apply":
         return apply(w, names, sample_data=args.sample_data, keep_running=args.keep_running, sizing=size)
     if args.command == "verify":
-        return verify(w, names)
+        return verify(w, names, personal_data=args.check_personal_data)
     return remove(w, names, confirm=args.confirm)
 
 

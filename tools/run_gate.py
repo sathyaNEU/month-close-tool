@@ -3931,7 +3931,7 @@ _12A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
     (
         "Each new index serves its query, shown by the planner (sequential scans priced out); who holds a role reads "
         "its entity's assignments only, on 20,000 seeded",
-        lambda _: _tests("app", "test_scale_indexes::", at_least=34),
+        lambda _: _tests("app", "test_scale_indexes::", at_least=33),  # 32 hot queries, and who holds a role
     ),
     (
         "Backpressure: an exhausted pool answers 503 with Retry-After within its wait, a busy or unreachable read path "
@@ -3968,7 +3968,7 @@ _12A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
         "only their own list and person, and the UI pages them",
         lambda r: _combine(
             _tests("app", "test_every_list_is_paged_or_bounded_by_its_parent"),
-            _tests("app", "test_paging::", at_least=9),
+            _tests("app", "test_paging::", "test_paging_rows_returns_the_callers_rows_exactly_once", at_least=9),
             _vitest(r, at_least=45),
         ),
     ),
@@ -4023,8 +4023,15 @@ _IDENTITY_CHECKS: Final = (
     "user authorization is on, with its default scopes",
     "the identity endpoint gives a person's groups as the app reads them",
     "app role can't delete group grants or write who holds a role",
-    "schema at 0019",
 )
+_GROUPS_SCHEMA: Final = "0019"  # 13a's migration: the group grants and their rules
+
+
+def _schema_at_head(checks: dict[str, Any], since: str) -> bool:
+    """The deployed migration job found Lakebase at its code's head (the check is named after it), and that head is
+    ``since`` or later: close-dev runs whatever was last deployed there, which a gate doesn't redeploy."""
+    heads = {name.removeprefix("schema at "): ok for name, ok in checks.items() if name.startswith("schema at ")}
+    return bool(heads) and all(heads.values()) and min(heads) >= since
 
 
 def _dev_identity(r: dict[str, StepResult]) -> tuple[bool, str]:
@@ -4037,10 +4044,13 @@ def _dev_identity(r: dict[str, StepResult]) -> tuple[bool, str]:
     data = json.loads(lines[-1].split(" ", 1)[1])
     checks = data.get("checks", {})
     missing = [name for name in _IDENTITY_CHECKS if not checks.get(name)]
+    if not _schema_at_head(checks, _GROUPS_SCHEMA):
+        missing.append(f"schema at its head, {_GROUPS_SCHEMA} or later")
     read = data.get("memberships_read")
     seen = "none yet: a person signs in through a browser for that" if not read else f"{read} (read through the app)"
+    total = len(_IDENTITY_CHECKS) + 1
     detail = (
-        f"{len(_IDENTITY_CHECKS) - len(missing)}/{len(_IDENTITY_CHECKS)} identity checks passed"
+        f"{total - len(missing)}/{total} identity checks passed"
         f"{f' (failed: {missing})' if missing else ''}; people whose groups close-dev has read with their own "
         f"tokens: {seen}"
     )
@@ -4118,9 +4128,9 @@ _13A_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str
     ),
     (
         "On the dev workspace: close-dev has user authorization on with its default scopes, the identity endpoint "
-        "gives a person's groups as the app reads them, and Lakebase is at 0019 with the group grants' rules. That the "
-        "proxy forwards a person's token, and their groups are read through the app, needs a browser sign-in (the "
-        "owner's): the detail counts the people read",
+        "gives a person's groups as the app reads them, and Lakebase is at its head, 0019 (the group grants' rules) "
+        "or later. That the proxy forwards a person's token, and their groups are read through the app, needs a "
+        "browser sign-in (the owner's): the detail counts the people read",
         _dev_identity,
     ),
     (

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.run_gate import json_document
+from tools.run_gate import _schema_at_head, json_document
 
 FINGERPRINT = {"brew": ["not used"], "uv_lock_sha256": "5b34", "secrets": {"app.env": "d43d"}}
 
@@ -79,3 +79,13 @@ def test_its_imports_of_the_tools_package_work_when_it_runs_as_a_script(tmp_path
     )
     assert done.returncode == 0, done.stderr[-2000:]
     assert done.stdout.strip().endswith("imported")
+
+
+def test_the_dev_workspaces_schema_is_at_the_head_of_what_was_deployed_there() -> None:
+    """Gate 13a's check of close-dev: the deployed migration job names its check after its own head, which a gate
+    doesn't redeploy; 13a's migration (0019) or a later head passes."""
+    assert _schema_at_head({"schema at 0019": True, "other": True}, "0019")
+    assert _schema_at_head({"schema at 0021": True}, "0019")
+    assert not _schema_at_head({"schema at 0021": False}, "0019")  # not at the head of what was deployed
+    assert not _schema_at_head({"schema at 0018": True}, "0019")  # deployed before 13a
+    assert not _schema_at_head({"other": True}, "0019")
