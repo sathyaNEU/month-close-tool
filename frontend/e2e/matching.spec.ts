@@ -1,7 +1,7 @@
 // Transaction Matching (Stage 15c): the match set library, a match set's rules in words, a run started from its page
-// and settled by the stand-in job, the data sources and the runs; and a match set built on screen, through
-// maker-checker by two people, then run. The sample step activates the bank template's data sources and match set
-// (tools/ui_sample_data.py); the lake holds the generator's tiny data on the gate's stack.
+// and settled by the stand-in job, its results (Stage 15b), the data sources and the runs; and a match set built on
+// screen, through maker-checker by two people, then run. The sample step activates the bank template's data sources
+// and match set (tools/ui_sample_data.py); the lake holds the generator's tiny data on the gate's stack.
 import type { APIRequestContext, Page } from "@playwright/test";
 
 import { apiAs, choose, expect, expectAccessible, navigate, signIn, test, unique, workIn } from "./kit";
@@ -31,6 +31,21 @@ test("a match preparer reads a match set's rules in words and runs it", async ({
   const newest = page.getByRole("region", { name: "Runs in US01" }).getByRole("row").nth(1); // newest first
   await expect(newest).toContainText("Running", { timeout: 30_000 });
   await expect(newest).toContainText("Succeeded", { timeout: 240_000 }); // the page refreshes while it runs
+  await expectAccessible(page);
+
+  // Stage 15b: the run's results through the read path: its matches, a group's members, and an item's moves.
+  const results = page.getByRole("region", { name: "Results in US01" });
+  await results.getByRole("tab", { name: "Matches" }).click();
+  const matches = page.getByRole("table", { name: "Matches" });
+  await expect(matches.getByRole("row").nth(1)).toBeVisible({ timeout: 30_000 });
+  await expectAccessible(page);
+  await matches.getByRole("row").nth(1).getByRole("link").first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Match group" })).toBeVisible();
+  const members = page.getByRole("table", { name: "Its items" });
+  await expect(members.getByRole("row").nth(2)).toBeVisible(); // a match holds two items or more
+  await expectAccessible(page);
+  await members.getByRole("row").nth(1).getByRole("link").click();
+  await expect(page.getByRole("table", { name: "What the runs did with it" })).toContainText("Matched by a rule");
   await expectAccessible(page);
 
   await navigate(page, "Transaction Matching", "Data sources");

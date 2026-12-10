@@ -65,8 +65,22 @@ def aggregate_column(a: Aggregate) -> Column:
     return F.sum(F.col(a.column)).alias(a.name)
 
 
+def presented(df: DataFrame, table: QueryableTable) -> DataFrame:
+    """The table as the read path sees it (Stage 15b): a column stored as another type cast to its own."""
+    if not any(c.stored for c in table.columns):
+        return df
+
+    def read(name: str, stored: str | None, type_: str) -> Column:
+        if stored == "timestamp":
+            return F.unix_micros(F.col(name)).alias(name)
+        return F.col(name) if stored is None else F.col(name).cast(type_).alias(name)
+
+    return df.select(*[read(c.name, c.stored, c.type) for c in table.columns])
+
+
 def compile_plan(df: DataFrame, plan: QueryPlan) -> DataFrame:
     spec, table = plan.spec, plan.table
+    df = presented(df, table)
     condition = F.col(table.entity_column).isin(sorted(plan.entities))
     for f in spec.filters:
         condition = condition & filter_column(f)

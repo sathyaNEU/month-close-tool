@@ -37,7 +37,9 @@ from close_app.groups import Identity
 from close_app.main import create_app
 from close_app.settings import Settings
 from close_contracts.default_sources import BY_ID as SOURCES
+from close_contracts.queryable import MATCH_GROUP_ITEMS, MATCH_GROUPS, MATCH_ITEM_STATE_LOG, MATCH_ITEMS
 from close_contracts.templates import BY_ID as TEMPLATES
+from close_platform.query.reference import ReferenceBackend
 
 pytestmark = pytest.mark.pg
 
@@ -167,6 +169,7 @@ RC = "/api/v1/reconciliations"  # Stage 8c
 RCO = RC + "/{entity_id}/{period}/{profile_id}"
 SR = "/api/v1/supporting/runs"  # Stage 8c-2
 MR = "/api/v1/matching/runs"  # Stage 15a
+MSR = "/api/v1/matching/sets/{match_set_id}"  # Stage 15b: a match set's results
 LISTED = {J: "journal_id", B: "batch_id", P: "period", R: "run_id", JR: "run_id", MR: "run_id"}  # allowed: listed
 QUERY = {  # the ledger reads, the ERP extract, the checklist and the flux need their entity and period
     "/api/v1/close/checklists": "entity_id=US01&period=2026-09",
@@ -253,6 +256,11 @@ POSTING_ROWS: list[tuple[str, str, Rule, Any]] = [
     ("GET", MR + "/{run_id}", in_us01(MATCH_READERS), None),
     ("GET", "/api/v1/matching/catalog", anywhere(EVERYONE), None),  # Stage 15c: what the builders offer
     ("GET", "/api/v1/matching/sets", anywhere(EVERYONE), None),  # the library, filtered to what one may see
+    # Stage 15b: a match set's results, read in an entity of the reader's (the world puts one match in US01)
+    ("GET", MSR + "/items", in_us01(MATCH_READERS), None),
+    ("GET", MSR + "/groups", in_us01(MATCH_READERS), None),
+    ("GET", MSR + "/groups/{group_id}", in_us01(MATCH_READERS), None),
+    ("GET", MSR + "/items/{item_id}/history", in_us01(MATCH_READERS), None),
     ("GET", "/api/v1/gl/balances", in_us01(READERS), None),
     ("GET", "/api/v1/gl/roll-forward", in_us01(READERS), None),
     ("POST", "/api/v1/erp/trial-balances", in_us01(INTEGRATIONS), "erp-csv"),
@@ -610,9 +618,80 @@ def _close_world(engine: Engine) -> dict[str, str]:
     }
 
 
+RESULT_GROUP, RESULT_ITEMS = "g-matrix", ("i-matrix-a", "i-matrix-b")
+
+
+def _results() -> dict[str, list[dict[str, Any]]]:
+    """Stage 15b: one match of the matrix's match set in US01, as the read path reads the tables a run writes."""
+    at = 1_790_000_000_000_000  # microseconds since the epoch
+    items = [
+        {c.name: None for c in MATCH_ITEMS.columns}
+        | {
+            "match_set_id": MS_ID,
+            "item_id": item_id,
+            "entity_id": "US01",
+            "data_source_id": "orders",
+            "role": role,
+            "item_version": 1,
+            "status": "matched",
+            "group_id": RESULT_GROUP,
+            "updated_run_id": "r-matrix",
+            "updated_at": at,
+            "currency": "USD",
+            "amount_minor": 1250,
+            "transaction_date": "2026-09-30",
+        }
+        for item_id, role in zip(RESULT_ITEMS, ("a", "b"), strict=True)
+    ]
+    group = {
+        "match_set_id": MS_ID,
+        "group_id": RESULT_GROUP,
+        "entity_id": "US01",
+        "rule_id": "exact",
+        "match_type": "automatic",
+        "status": "active",
+        "currency": "USD",
+        "difference_minor": 0,
+        "reason_code": None,
+        "item_count": 2,
+        "created_run_id": "r-matrix",
+        "created_at": at,
+        "updated_run_id": "r-matrix",
+        "updated_at": at,
+    }
+    members = [
+        {k: i[k] for k in ("match_set_id", "item_id", "entity_id", "item_version", "role", "amount_minor")}
+        | {"group_id": RESULT_GROUP}
+        for i in items
+    ]
+    moves = [
+        {
+            "match_set_id": MS_ID,
+            "item_id": i["item_id"],
+            "run_id": "r-matrix",
+            "seq": 1,
+            "entity_id": "US01",
+            "from_status": None,
+            "to_status": "matched",
+            "group_id": RESULT_GROUP,
+            "reason": "auto_rule",
+            "at": at,
+        }
+        for i in items
+    ]
+    return {
+        MATCH_ITEMS.key: items,
+        MATCH_GROUPS.key: [group],
+        MATCH_GROUP_ITEMS.key: members,
+        MATCH_ITEM_STATE_LOG.key: moves,
+    }
+
+
 @pytest.fixture
-def world(client: TestClient, engine: Engine) -> dict[str, str]:
+def world(client: TestClient, engine: Engine, lake: ReferenceBackend) -> dict[str, str]:
     set_up(engine)  # the Stage 7 configuration, active, and the journal people (journalkit)
+    for table, rows in _results().items():  # Stage 15b: one match of the matrix's match set in US01
+        lake.load(table, rows)
     for scope in ("US01", "GLOBAL"):
         assign(engine, SETUP_AUTHOR, "config_author", scope)
     assign(engine, SETUP_AUTHOR, "match_preparer", "US01")
@@ -673,11 +752,15 @@ def _call(
         values["run_id"] = world["journaling_run_id"]
     if path.startswith(MR):
         values["run_id"] = world["matching_run_id"]
+    if path.startswith(MSR):  # Stage 15b: the world's match, not a reconciliation's item
+        values |= {"match_set_id": MS_ID, "group_id": RESULT_GROUP, "item_id": RESULT_ITEMS[0]}
     if path.startswith(SR):
         values["run_id"] = world["supporting_run_id"]
     if path.startswith(PD):
         values["run_id"] = world["erasure_id"]
     url = path.format(**values)
+    if path.startswith(MSR):
+        url += "?entity_id=US01"
     if path.startswith(("/api/v1/gl/", "/api/v1/erp/")) or path in QUERY:
         url += "?" + QUERY.get(path, "entity_id=US01")
     if body == "csv":

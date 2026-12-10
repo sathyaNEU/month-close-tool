@@ -11,11 +11,14 @@
   theirs.
 - **Timing:** open items are in transit until their expected clear date, then lapse.
 - **Refusals:** an item that moved entity, a row a source rejects, and a match set the stand-in can't run.
+- **What the read path reads** (Stage 15b): an item's row carries its version's fields, and a group its entity and
+  size; rows written before Stage 15b get them from the next run, once.
 """
 
 from __future__ import annotations
 
 import copy
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from functools import cache
@@ -26,6 +29,7 @@ import pytest
 from close_contracts.config.match_set import MatchSet
 from close_contracts.default_sources import DEFAULT_SOURCES, source_key
 from close_contracts.personal import TEST_KEY, Tokenizer
+from close_contracts.table_schemas import ITEM_FIELD_NAMES
 from close_contracts.templates import BY_ID, MATCH_SETS
 from close_datagen.generate import generate
 from close_datagen.profiles import PROFILES
@@ -359,3 +363,56 @@ def test_a_match_set_the_stand_in_cant_run_is_refused() -> None:
 def test_a_row_hash_depends_on_the_values_not_their_order() -> None:
     assert row_hash({"a": 1, "b": date(2026, 7, 1)}) == row_hash({"b": date(2026, 7, 1), "a": 1})
     assert row_hash({"a": 1}) != row_hash({"a": 2})
+
+
+SHOWN = (*ITEM_FIELD_NAMES, "source_key")
+
+
+@pytest.mark.parametrize("match_set_id", [BANK, SUGGESTING])
+def test_an_items_row_carries_its_versions_fields_and_a_group_its_entity_and_size(match_set_id: str) -> None:
+    match_set = BY_ID[match_set_id]
+    entity = match_set.entity_ids[0]
+    done = plan(match_set, entity, rows())
+    versions = {r["item_id"]: r for r in done.item_versions}
+    assert done.items
+    for item in done.items:
+        assert {k: item[k] for k in SHOWN} == {k: versions[item["item_id"]][k] for k in SHOWN}
+        assert item["entity_id"] == entity
+    size = Counter(r["group_id"] for r in done.group_items)
+    assert done.groups
+    for group in done.groups:
+        assert (group["entity_id"], group["item_count"]) == (entity, size[group["group_id"]])
+
+
+def test_rows_written_before_stage_15b_get_their_fields_from_the_next_run_once() -> None:
+    match_set = BY_ID[SUGGESTING]
+    landing = rows()
+    state = applied(State(), plan(match_set, "EU01", landing))
+    assert any(g["status"] == "pending" for g in state.groups.values())  # a suggestion among the live groups
+    before = State(
+        items={i: {k: v for k, v in r.items() if k not in SHOWN} for i, r in state.items.items()},
+        versions=state.versions,
+        groups={
+            g: {k: v for k, v in r.items() if k not in ("entity_id", "item_count")} for g, r in state.groups.items()
+        },
+        members=state.members,
+        timing=state.timing,
+    )
+    filled = plan(match_set, "EU01", landing, before, run_id="r2")
+    assert (filled.item_versions, filled.group_items, filled.state_log, filled.timing) == ([], [], [], [])  # no moves
+    assert {r["item_id"] for r in filled.items} == set(state.items)
+    for item in filled.items:
+        assert {k: item[k] for k in SHOWN} == {k: state.items[item["item_id"]][k] for k in SHOWN}
+        assert (item["status"], item["group_id"]) == (
+            state.items[item["item_id"]]["status"],
+            state.items[item["item_id"]]["group_id"],
+        )
+    assert {r["group_id"] for r in filled.groups} == set(state.groups)
+    for group in filled.groups:
+        earlier = state.groups[group["group_id"]]
+        assert (group["status"], group["entity_id"], group["item_count"]) == (
+            earlier["status"],
+            "EU01",
+            earlier["item_count"],
+        )
+    assert nothing(plan(match_set, "EU01", landing, applied(before, filled), run_id="r3"))

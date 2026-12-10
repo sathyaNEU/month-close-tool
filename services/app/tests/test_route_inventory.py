@@ -115,6 +115,7 @@ BOUNDED_LISTS = {
     "/api/v1/gl/erp-tie-out": "one entity's accounts in one period",
     "/api/v1/supporting/runs/{run_id}": "one run's balances",
     "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}": "one reconciliation's items",
+    "/api/v1/matching/sets": "the match sets an install keeps, as its administrators configure them",  # Stage 15c
 }
 CONFIG_LISTS = "an administrator's configurations, or one configuration's versions"
 

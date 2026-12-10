@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pyarrow as pa
@@ -16,13 +17,15 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from pyspark.sql import SparkSession
-from pyspark.sql.types import LongType, StringType, StructField, StructType
+from pyspark.sql.types import DateType, IntegerType, LongType, StringType, StructField, StructType, TimestampType
 from querykit import ENTITIES, TABLE, dataset, grouped_specs, row_specs
 
-from close_contracts.query import QuerySpec, Row, Sort
+from close_contracts.enums import Schema
+from close_contracts.query import Aggregate, Column, Eq, Prefix, QueryableTable, QuerySpec, Range, Row, Sort
 from close_contracts.query_reference import evaluate, sort_key
 from close_contracts.queryable import RUN_MANIFESTS
 from close_contracts.resolver import PathTableResolver
+from close_contracts.tables import LogicalTable
 from close_platform.query.dataframe import DataFrameBackend
 from close_platform.query.engine import QueryPlan, TableMissingError
 from close_platform.query.sql import render
@@ -151,3 +154,110 @@ def test_three_executors_agree_on_300_specs(backend: DataFrameBackend, tmp_path:
     outcomes = json.loads(results.read_text())
     mismatches = [(t, p, e, got) for (t, p, e), got in zip(cases, outcomes, strict=True) if got != e]
     assert not mismatches, f"{len(mismatches)} of {len(cases)} differ; first: {mismatches[0]}"
+
+
+# ---------------------------------------------------------------- Stage 15b: stored dates, ints and timestamps
+READ_AS = QueryableTable(
+    table=LogicalTable(Schema.OPS, "read_as_check"),
+    columns=(
+        Column("entity_id", "string"),
+        Column("row_id", "string"),
+        Column("day", "string", nullable=True, stored="date"),  # filtered on: a null never matches
+        Column("due", "string", stored="date"),  # sorted and grouped by: the read path's order needs no nulls
+        Column("n", "bigint", stored="int"),
+        Column("at", "bigint", stored="timestamp"),
+    ),
+    entity_column="entity_id",
+    unique_key=("row_id",),
+)
+STORED = StructType(
+    [
+        StructField("entity_id", StringType(), False),
+        StructField("row_id", StringType(), False),
+        StructField("day", DateType(), True),
+        StructField("due", DateType(), False),
+        StructField("n", IntegerType(), False),
+        StructField("at", TimestampType(), False),
+    ]
+)
+
+
+def test_stored_dates_ints_and_timestamps_are_read_as_the_read_paths_types(spark: SparkSession, tmp_path: Path) -> None:
+    """The DataFrame backend and the rendered SQL read a date as its ISO string, an int as a bigint and a timestamp as
+    its microseconds since the epoch, whatever the session's time zone: filters, order and groups as the reference."""
+    start = datetime(2026, 7, 1, 23, 30, 15, 250_000, tzinfo=UTC)
+    stored = [
+        (
+            "US01" if i % 3 else "EU01",
+            f"r{i:03d}",
+            None if i % 7 == 0 else date(2026, 6, 25) + timedelta(days=i % 40),
+            date(2026, 12, 31) - timedelta(days=i % 9),
+            i % 5,
+            start + timedelta(minutes=37 * i),
+        )
+        for i in range(120)
+    ]
+    rows: list[Row] = [
+        {
+            "entity_id": e,
+            "row_id": r,
+            "day": None if d is None else d.isoformat(),
+            "due": due.isoformat(),
+            "n": n,
+            "at": (a - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1),
+        }
+        for e, r, d, due, n, a in stored
+    ]
+    resolver = PathTableResolver(lake_root=tmp_path.as_uri())
+    spark.createDataFrame(stored, STORED).write.format("delta").save(resolver.location(READ_AS.table))
+    backend = DataFrameBackend(lambda work: work(spark), resolver)
+    specs = [
+        QuerySpec(
+            READ_AS.key,
+            ("row_id", "day", "due", "n", "at"),
+            filters=(Range("day", "2026-07-01", "2026-07-20"),),
+            sort=(Sort("due"), Sort("row_id")),
+            limit=40,
+        ),
+        QuerySpec(
+            READ_AS.key,
+            ("row_id", "at"),
+            filters=(Eq("n", 3),),
+            sort=(Sort("at", descending=True), Sort("row_id")),
+            limit=30,
+        ),
+        QuerySpec(
+            READ_AS.key, (), group_by=("n",), aggregates=(Aggregate("count", "rows"), Aggregate("sum", "total", "at"))
+        ),
+        QuerySpec(
+            READ_AS.key,
+            (),
+            group_by=("due",),
+            aggregates=(Aggregate("count", "rows"),),
+            filters=(Prefix("day", "2026-07"),),
+        ),
+    ]
+    everyone = frozenset({"US01", "EU01"})
+    jobs, expectations = [], []
+    for spec in specs:
+        plan = QueryPlan(spec, READ_AS, everyone, None, 0, spec.limit + 1)
+        expected = evaluate(spec, READ_AS, rows, entities=everyone, fetch=plan.fetch)
+        assert expected
+        assert backend.fetch(plan) == expected
+        rendered = render(dataclasses.replace(plan, version=None), "{table}")
+        jobs.append({"sql": rendered.text, "params": dict(rendered.params)})
+        expectations.append(expected)
+    parquet = tmp_path / "read_as.parquet"
+    spark.createDataFrame(stored, STORED).coalesce(1).write.parquet(str(parquet))
+    jobs_file, results = tmp_path / "jobs.json", tmp_path / "results.json"
+    jobs_file.write_text(json.dumps({"parquet": str(parquet), "jobs": jobs}))
+    proc = subprocess.run(
+        [sys.executable, str(RUNNER), str(jobs_file), str(results)],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYSPARK_PYTHON": sys.executable},
+        timeout=900,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    assert json.loads(results.read_text()) == expectations

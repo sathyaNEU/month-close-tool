@@ -103,8 +103,118 @@ GL_ROLLUP_LINES: Final = QueryableTable(  # Stage 8a: the engine's journals, sum
     unique_key=("rollup_line_id",),
 )
 
+# ---------------------------------------------------------------- Stage 15b: matching results
+# The current state of a match set's items and groups, a group's members and an item's moves, each scoped to the entity
+# whose items they are. Rows written before Stage 15b have no entity until their match set's next run writes it, so the
+# read path doesn't see them until then. A row with an entity was written by a run that also wrote an item's currency,
+# amount and transaction date (a row without them is rejected when it is read from its source) and a group's size, so
+# the read path holds those as not null, and can sort and group by them. Dates read as ISO strings, timestamps as
+# microseconds since the epoch.
+
+_ITEM_TEXT: Final = (
+    "reference",
+    "reference_2",
+    "reference_3",
+    "description",
+    "counterparty",
+    *(f"text_{i}" for i in range(1, 7)),
+)
+
+MATCH_ITEMS: Final = QueryableTable(
+    table=Tables.MATCH_ITEMS,
+    columns=(
+        Column("match_set_id", "string"),
+        Column("item_id", "string"),
+        Column("entity_id", "string"),
+        Column("data_source_id", "string"),
+        Column("role", "string"),
+        Column("item_version", "bigint", stored="int"),
+        Column("status", "string"),
+        Column("group_id", "string", nullable=True),
+        Column("suggestion_group_id", "string", nullable=True),
+        Column("updated_run_id", "string"),
+        Column("updated_at", "bigint", stored="timestamp"),
+        Column("currency", "string"),
+        Column("amount_minor", "bigint"),
+        Column("transaction_date", "string", stored="date"),
+        Column("value_date", "string", nullable=True, stored="date"),
+        *(Column(name, "string", nullable=True) for name in _ITEM_TEXT),
+        *(Column(f"number_{i}", "bigint", nullable=True) for i in range(1, 5)),
+        *(Column(f"date_{i}", "string", nullable=True, stored="date") for i in range(1, 3)),
+        Column("source_key", "string", nullable=True),
+    ),
+    entity_column="entity_id",
+    unique_key=("match_set_id", "item_id"),
+)
+
+MATCH_GROUPS: Final = QueryableTable(
+    table=Tables.MATCH_GROUPS,
+    columns=(
+        Column("match_set_id", "string"),
+        Column("group_id", "string"),
+        Column("entity_id", "string"),
+        Column("rule_id", "string", nullable=True),
+        Column("match_type", "string"),
+        Column("status", "string"),
+        Column("currency", "string"),
+        Column("difference_minor", "bigint"),
+        Column("reason_code", "string", nullable=True),
+        Column("item_count", "bigint", stored="int"),
+        Column("created_run_id", "string"),
+        Column("created_at", "bigint", stored="timestamp"),
+        Column("updated_run_id", "string"),
+        Column("updated_at", "bigint", stored="timestamp"),
+    ),
+    entity_column="entity_id",
+    unique_key=("match_set_id", "group_id"),
+)
+
+MATCH_GROUP_ITEMS: Final = QueryableTable(
+    table=Tables.MATCH_GROUP_ITEMS,
+    columns=(
+        Column("match_set_id", "string"),
+        Column("group_id", "string"),
+        Column("item_id", "string"),
+        Column("entity_id", "string"),
+        Column("item_version", "bigint", stored="int"),
+        Column("role", "string"),
+        Column("amount_minor", "bigint"),
+    ),
+    entity_column="entity_id",
+    unique_key=("match_set_id", "group_id", "item_id"),
+)
+
+MATCH_ITEM_STATE_LOG: Final = QueryableTable(
+    table=Tables.MATCH_ITEM_STATE_LOG,
+    columns=(
+        Column("match_set_id", "string"),
+        Column("item_id", "string"),
+        Column("run_id", "string"),
+        Column("seq", "bigint", stored="int"),
+        Column("entity_id", "string"),
+        Column("from_status", "string", nullable=True),
+        Column("to_status", "string"),
+        Column("group_id", "string", nullable=True),
+        Column("reason", "string"),
+        Column("at", "bigint", stored="timestamp"),
+    ),
+    entity_column="entity_id",
+    unique_key=("match_set_id", "item_id", "run_id", "seq"),
+)
+
 QUERYABLE: Final[Mapping[str, QueryableTable]] = {
-    t.key: t for t in (SMOKE_RESULTS, RUN_MANIFESTS, JOURNAL_LINES, JOURNAL_POSTINGS, GL_ROLLUP_LINES)
+    t.key: t
+    for t in (
+        SMOKE_RESULTS,
+        RUN_MANIFESTS,
+        JOURNAL_LINES,
+        JOURNAL_POSTINGS,
+        GL_ROLLUP_LINES,
+        MATCH_ITEMS,
+        MATCH_GROUPS,
+        MATCH_GROUP_ITEMS,
+        MATCH_ITEM_STATE_LOG,
+    )
 }
 
 

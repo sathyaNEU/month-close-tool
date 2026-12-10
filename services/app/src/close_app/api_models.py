@@ -1113,6 +1113,124 @@ class MatchingRunList(_Described):
     next_cursor: str | None = None  # send it back as ``cursor`` for the next page; None on the last
 
 
+class MatchingItem(_Described):
+    """An item of a match set as it stands (Stage 15b): its state after the latest run, and the fields of its current
+    version. Dates are ISO dates; ``updated_at`` is when a run last changed it."""
+
+    match_set_id: str
+    item_id: str
+    entity_id: str
+    data_source_id: str
+    role: str  # the side it is on: a, b or c
+    item_version: int
+    status: Literal["open", "matched", "suggested", "in_transit", "voided"]
+    group_id: str | None  # the live group that holds it
+    suggestion_group_id: str | None  # the suggestion it is in, waiting for a person
+    updated_run_id: str
+    updated_at: str
+    currency: str
+    amount_minor: int
+    transaction_date: str
+    value_date: str | None
+    reference: str | None
+    reference_2: str | None
+    reference_3: str | None
+    description: str | None
+    counterparty: str | None
+    text_1: str | None
+    text_2: str | None
+    text_3: str | None
+    text_4: str | None
+    text_5: str | None
+    text_6: str | None
+    number_1: int | None
+    number_2: int | None
+    number_3: int | None
+    number_4: int | None
+    date_1: str | None
+    date_2: str | None
+    source_key: str | None  # the landing row's identity key values, as canonical JSON
+
+
+class MatchingTotal(_Described):
+    currency: str
+    items: int
+    amount_minor: int
+
+
+class MatchingItemPage(_Described):
+    """A page of a match set's items (Stage 15b), and with the first page what the filter finds in all, by currency."""
+
+    items: list[MatchingItem]
+    totals: list[MatchingTotal] | None = None
+    next_cursor: str | None = None  # send it back as ``cursor`` for the next page; None on the last
+    version: int | None = None  # the Delta version read: every page of one listing reads the same
+
+
+class MatchingGroup(_Described):
+    """A group a matching run made (Stage 15b): automatic, suggested for a person, or by hand later; live (``active``,
+    ``pending``, ``confirmed``) or ended, with the reason it ended."""
+
+    match_set_id: str
+    group_id: str
+    entity_id: str
+    rule_id: str | None
+    match_type: str
+    status: Literal["active", "pending", "confirmed", "rejected", "superseded", "unmatched", "broken"]
+    currency: str  # XXX for a group across currencies
+    difference_minor: int
+    reason_code: str | None
+    item_count: int
+    created_run_id: str
+    created_at: str
+    updated_run_id: str
+    updated_at: str
+
+
+class MatchingGroupPage(_Described):
+    items: list[MatchingGroup]
+    next_cursor: str | None = None
+    version: int | None = None
+
+
+class MatchingMember(_Described):
+    """A group's member as the group holds it (the version matched and its amount), and its item as it is now."""
+
+    match_set_id: str
+    group_id: str
+    item_id: str
+    entity_id: str
+    item_version: int
+    role: str
+    amount_minor: int
+    item: MatchingItem | None
+
+
+class MatchingGroupDetail(_Described):
+    group: MatchingGroup
+    members: list[MatchingMember]
+
+
+class MatchingMove(_Described):
+    """One move of an item by a run: from and to which status, in which group, and why."""
+
+    match_set_id: str
+    item_id: str
+    run_id: str
+    seq: int
+    entity_id: str
+    from_status: str | None
+    to_status: str
+    group_id: str | None
+    reason: str
+    at: str
+
+
+class MatchingItemHistory(_Described):
+    item: MatchingItem
+    moves: list[MatchingMove]
+
+
 class MatchSetCard(_Described):
     """A match set in the library (Stage 15c): the version that runs (or, before one is active, the latest), the
     latest version's number and status, and the latest run in each entity where the caller reads matching."""

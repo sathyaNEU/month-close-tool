@@ -4751,6 +4751,80 @@ def _gate_15c() -> Gate:
 GATES["15c"] = _gate_15c()
 
 
+# ---------------------------------------------------------------------------------------------- Stage 15b-1
+def _adr_15b1(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0033-matching-results.md"
+    recorded = adr.exists() and "Status: proposed with Stage 15b" in adr.read_text(encoding="utf-8")
+    return recorded, f"ADR-0033 {'records' if recorded else 'does not record'} 15b-1's decisions"
+
+
+_15B1_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A run writes each item's row with its version's fields, and each group's with its entity and size; rows "
+        "written before Stage 15b get them from the next run, once, and a rerun after that writes nothing",
+        lambda _: _tests(
+            "reference",
+            "test_an_items_row_carries_its_versions_fields",
+            "test_rows_written_before_stage_15b_get_their_fields",
+            at_least=3,
+        ),
+    ),
+    (
+        "Migration V012 adds the columns, every registered table matches its contract, and the match_ref job's Delta "
+        "rows equal its plan",
+        lambda _: _tests(
+            "spark", "test_every_registered_table_matches_its_contract", "test_match_reference", at_least=4
+        ),
+    ),
+    (
+        "The read path reads stored dates, ints and timestamps as its own types, its executors agreeing; every "
+        "queryable column is its table's, read as one of the read path's types",
+        lambda _: _combine(
+            _tests("platform", "test_stored_dates_ints_and_timestamps"),
+            _tests(
+                "unit",
+                "test_every_queryable_column_is_its_tables_column",
+                "test_a_stored_type_is_read_as_its_own_type_only",
+                at_least=2,
+            ),
+        ),
+    ),
+    (
+        "The API: a match set's items a page at a time, filtered and sorted, the first page with the totals of all the "
+        "filter finds; its groups, a group's members and an item's moves; matching.read in the entity, and nothing of "
+        "another entity",
+        lambda _: _tests("app", "test_matching_results", at_least=5),
+    ),
+    (
+        "On the stack: the results read back through the read path are the plan's: every item, the matches as the "
+        "plan grouped the items, a group's members and an item's moves",
+        lambda _: _tests("e2e", "test_20_matching"),
+    ),
+    (
+        "In the browser with axe: a match set's results after its run, a group with its members and an item with its "
+        "moves",
+        lambda _: _browser_tests("a match preparer reads a match set's rules in words and runs it"),
+    ),
+    ("ADR-0033 records 15b-1's decisions", _adr_15b1),
+]
+
+
+def _gate_15b1() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (15c): {name}", check)
+        for name, check in GATES["15c"].criteria
+    ]
+    return Gate(
+        number="15b1",
+        title="Stage 15b-1: matching results through the read path",
+        steps=_12a_steps("15b1"),
+        criteria=[*_15B1_CRITERIA, *regression],
+    )
+
+
+GATES["15b1"] = _gate_15b1()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

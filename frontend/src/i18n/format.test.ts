@@ -1,6 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { amountInput, formatAgo, formatAmount, formatDate, formatMoney, formatPeriod, minorToDecimal, parseAmount } from "./format";
+import {
+  amountInput,
+  currencyExponent,
+  formatAgo,
+  formatAmount,
+  formatDate,
+  formatMoney,
+  formatPeriod,
+  minorToDecimal,
+  parseAmount,
+} from "./format";
 
 function inLocale(tag: string): void {
   vi.spyOn(navigator, "language", "get").mockReturnValue(tag);
@@ -11,6 +21,12 @@ afterEach(() => {
 });
 
 describe("money", () => {
+  it("knows each currency's minor unit, and takes two for a code it doesn't know", () => {
+    expect([currencyExponent("USD"), currencyExponent("JPY"), currencyExponent("KWD")]).toEqual([2, 0, 3]);
+    expect(currencyExponent("XXX")).toBe(2);
+    expect(currencyExponent("not a code")).toBe(2);
+  });
+
   it("turns minor units into an exact decimal", () => {
     expect(minorToDecimal(123456n, 2)).toBe("1234.56");
     expect(minorToDecimal(5n, 2)).toBe("0.05");

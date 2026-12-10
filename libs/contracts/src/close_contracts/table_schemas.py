@@ -591,9 +591,14 @@ MATCH_TABLES: Final = (
             _n("suggestion_group_id", "string"),
             _c("updated_run_id", "string"),
             _c("updated_at", "timestamp"),
+            # Stage 15b: the current version's fields, so the read path reads results from this one table. Added by
+            # V012, so they are nullable: a row from before it has nulls until its match set's next run writes them.
+            *(_n(c.name, c.type, c.comment) for c in _ITEM_FIELDS),
+            _n("source_key", "string", comment="the identity key values of the landing row, as canonical JSON"),
         ),
         partitioned_by=("match_set_id",),
-        comment="Current state per item and match set (MERGE on the literal match_set_id partition).",
+        comment="Current state per item and match set, with its current version's fields (MERGE on the literal "
+        "match_set_id partition).",
         natural_key=("match_set_id", "item_id"),
     ),
     TableSchema(
@@ -612,6 +617,9 @@ MATCH_TABLES: Final = (
             _c("created_at", "timestamp"),
             _c("updated_run_id", "string"),
             _c("updated_at", "timestamp"),
+            # Stage 15b, by V012: whose items the group holds, and how many.
+            _n("entity_id", "string", comment="the entity whose items the group holds: a run matches one at a time"),
+            _n("item_count", "int"),
         ),
         partitioned_by=("match_set_id",),
         natural_key=("match_set_id", "group_id"),
@@ -625,6 +633,7 @@ MATCH_TABLES: Final = (
             _c("item_version", "int"),
             _c("role", "string"),
             _c("amount_minor", "bigint"),
+            _n("entity_id", "string", comment="Stage 15b, by V012: the entity whose items the group holds"),
         ),
         partitioned_by=("match_set_id",),
         append_only=True,
@@ -660,6 +669,7 @@ MATCH_TABLES: Final = (
             _n("group_id", "string"),
             _c("reason", "string"),
             _c("at", "timestamp"),
+            _n("entity_id", "string", comment="Stage 15b, by V012: the entity of the item"),
         ),
         partitioned_by=("match_set_id",),
         append_only=True,

@@ -45,6 +45,12 @@ describe("the API client", () => {
     expect(calls[0]?.url).toBe("/api/v1/journals/x?a=1");
   });
 
+  it("repeats a query parameter for each value of a list, and leaves out an empty list", async () => {
+    serve(answer(200, '{"items": []}'));
+    await request("/api/v1/matching/sets/s/items", { query: { entity_id: "US01", status: ["open", "in_transit"], role: [] } });
+    expect(calls[0]?.url).toBe("/api/v1/matching/sets/s/items?entity_id=US01&status=open&status=in_transit");
+  });
+
   it("sends a POST's body exactly, with If-Match and an Idempotency-Key", async () => {
     serve(answer(201, "{}"));
     await request("/api/v1/journals", { method: "POST", body: { amount_minor: 2n ** 60n }, ifMatch: '"1-a"' });

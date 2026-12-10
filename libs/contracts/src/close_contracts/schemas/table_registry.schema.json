@@ -1803,6 +1803,11 @@
           "amount_minor",
           "bigint",
           false
+        ],
+        [
+          "entity_id",
+          "string",
+          true
         ]
       ],
       "natural_key": [
@@ -1881,6 +1886,16 @@
           "updated_at",
           "timestamp",
           false
+        ],
+        [
+          "entity_id",
+          "string",
+          true
+        ],
+        [
+          "item_count",
+          "int",
+          true
         ]
       ],
       "natural_key": [
@@ -1938,6 +1953,11 @@
           "at",
           "timestamp",
           false
+        ],
+        [
+          "entity_id",
+          "string",
+          true
         ]
       ],
       "natural_key": [
@@ -2175,6 +2195,121 @@
           "updated_at",
           "timestamp",
           false
+        ],
+        [
+          "entity_id",
+          "string",
+          true
+        ],
+        [
+          "currency",
+          "string",
+          true
+        ],
+        [
+          "amount_minor",
+          "bigint",
+          true
+        ],
+        [
+          "transaction_date",
+          "date",
+          true
+        ],
+        [
+          "value_date",
+          "date",
+          true
+        ],
+        [
+          "reference",
+          "string",
+          true
+        ],
+        [
+          "reference_2",
+          "string",
+          true
+        ],
+        [
+          "reference_3",
+          "string",
+          true
+        ],
+        [
+          "description",
+          "string",
+          true
+        ],
+        [
+          "counterparty",
+          "string",
+          true
+        ],
+        [
+          "text_1",
+          "string",
+          true
+        ],
+        [
+          "text_2",
+          "string",
+          true
+        ],
+        [
+          "text_3",
+          "string",
+          true
+        ],
+        [
+          "text_4",
+          "string",
+          true
+        ],
+        [
+          "text_5",
+          "string",
+          true
+        ],
+        [
+          "text_6",
+          "string",
+          true
+        ],
+        [
+          "number_1",
+          "bigint",
+          true
+        ],
+        [
+          "number_2",
+          "bigint",
+          true
+        ],
+        [
+          "number_3",
+          "bigint",
+          true
+        ],
+        [
+          "number_4",
+          "bigint",
+          true
+        ],
+        [
+          "date_1",
+          "date",
+          true
+        ],
+        [
+          "date_2",
+          "date",
+          true
+        ],
+        [
+          "source_key",
+          "string",
+          true
         ]
       ],
       "natural_key": [

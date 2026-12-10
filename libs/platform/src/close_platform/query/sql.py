@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from close_contracts.query import Aggregate, Eq, Filter, In, Prefix, Range, Scalar, Sort
+from close_contracts.query import Aggregate, Eq, Filter, In, Prefix, QueryableTable, Range, Scalar, Sort
 from close_platform.query.engine import QueryPlan
 
 
@@ -71,6 +71,21 @@ def _aggregate_sql(a: Aggregate) -> str:
     return f"SUM({_q(a.column or '')}) AS {_q(a.name)}"
 
 
+def _source(table: QueryableTable, source: str) -> str:
+    """The table as the read path sees it (Stage 15b): a column stored as another type cast to its own, in a
+    subquery the rest of the query reads instead. Only registered column names and the source are text."""
+    if not any(c.stored for c in table.columns):
+        return source
+
+    def read(name: str, stored: str | None, type_: str) -> str:
+        if stored == "timestamp":
+            return f"UNIX_MICROS({_q(name)}) AS {_q(name)}"
+        return _q(name) if stored is None else f"CAST({_q(name)} AS {type_.upper()}) AS {_q(name)}"
+
+    columns = ", ".join(read(c.name, c.stored, c.type) for c in table.columns)
+    return f"(SELECT {columns} FROM {source}) AS {_q('presented')}"  # nosec B608 (registered names only)
+
+
 def render(plan: QueryPlan, identifier: str) -> RenderedSQL:
     spec, table = plan.spec, plan.table
     bind = _Binder()
@@ -78,7 +93,7 @@ def render(plan: QueryPlan, identifier: str) -> RenderedSQL:
     conditions = [f"({entity})", *(f"({_filter_sql(f, bind)})" for f in spec.filters)]
     if plan.after is not None and not spec.grouped:
         conditions.append(f"({_after_sql(spec.sort, plan.after, bind)})")
-    source = identifier if plan.version is None else f"{identifier} VERSION AS OF {int(plan.version)}"
+    source = _source(table, identifier if plan.version is None else f"{identifier} VERSION AS OF {int(plan.version)}")
     where = " AND ".join(conditions)
     if spec.grouped:
         select = ", ".join([*(_q(c) for c in spec.group_by), *(_aggregate_sql(a) for a in spec.aggregates)])

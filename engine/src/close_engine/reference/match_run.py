@@ -52,6 +52,7 @@ LIVE: Final = frozenset({"active", "pending", "confirmed"})  # groups items poin
 SUPPORTED: Final = STAND_IN_RULE_KINDS
 NO_CURRENCY: Final = "XXX"  # ISO 4217's code for no currency: a group across currencies
 REASON: Final = {"matched": "auto_rule", "suggested": "suggested", "in_transit": "in_transit"}
+SHOWN: Final = (*ITEM_FIELD_NAMES, "source_key")  # Stage 15b: an item row carries its version's fields
 OPENED: Final = {None: "first_seen", "in_transit": "transit_lapsed", "suggested": "suggestion_withdrawn"}
 
 
@@ -193,8 +194,8 @@ def _amounts(group: Group, result: Result, match_set: MatchSet) -> tuple[str, in
 class _Log:
     """The state log's rows, numbered per item in the order the run moved it."""
 
-    def __init__(self, match_set_id: str, run_id: str, at: datetime) -> None:
-        self.ms, self.run_id, self.at = match_set_id, run_id, at
+    def __init__(self, match_set_id: str, entity_id: str, run_id: str, at: datetime) -> None:
+        self.ms, self.entity_id, self.run_id, self.at = match_set_id, entity_id, run_id, at
         self.rows: list[dict[str, Any]] = []
         self.seq: Counter[str] = Counter()
 
@@ -211,6 +212,7 @@ class _Log:
                 "group_id": group_id,
                 "reason": reason,
                 "at": self.at,
+                "entity_id": self.entity_id,
             }
         )
 
@@ -280,8 +282,9 @@ class _Run:
         self.ours = {i: row for i, row in state.items.items() if self._entity(i) == entity_id or i in self.members}
         self._refuse_moves()
         self.out = Plan()
-        self.log = _Log(self.ms, run_id, at)
+        self.log = _Log(self.ms, entity_id, run_id, at)
         self.version: dict[str, int] = {}  # each member's version after the run
+        self.written: dict[str, Mapping[str, Any]] = {}  # the version rows this run writes, by item
         self.changed: set[str] = set()  # members whose content or role this match set last saw differently
         self.voiding: dict[str, str] = {}  # item -> reason, for items the match set no longer has
         self.void_version: dict[str, int] = {}  # their versions after the run
@@ -298,6 +301,12 @@ class _Run:
     def _entity(self, item_id: str) -> str | None:
         found = self.state.versions.get(item_id)
         return None if found is None else str(found["entity_id"])
+
+    def _shown(self, item_id: str) -> dict[str, Any]:
+        """The fields of the item's version after the run, which its row carries for the read path (Stage 15b): the
+        version this run writes, or else the latest one the match set's sources have."""
+        version = self.written.get(item_id) or self.state.versions.get(item_id) or {}
+        return {name: version.get(name) for name in SHOWN}
 
     def _refuse_moves(self) -> None:
         def moved(item_id: str) -> bool:
@@ -324,9 +333,11 @@ class _Run:
                 self.version[item_id] = 1 if latest is None else int(latest["item_version"]) + 1
                 table = self.found.tables[member.source_id]
                 item = self.everywhere[item_id]
-                self.out.item_versions.append(
-                    _version_row(item, self.version[item_id], table, hashed, void=False, run_id=self.run_id, at=self.at)
+                written = _version_row(
+                    item, self.version[item_id], table, hashed, void=False, run_id=self.run_id, at=self.at
                 )
+                self.out.item_versions.append(written)
+                self.written[item_id] = written
             before = self.ours.get(item_id)
             if before is not None and (
                 before["item_version"] != self.version[item_id] or before["role"] != member.role
@@ -345,7 +356,9 @@ class _Run:
             if latest["is_void"]:
                 self.void_version[item_id] = int(latest["item_version"])  # another match set voided it already
             else:
-                self.out.item_versions.append(_void_row(latest, self.run_id, self.at))
+                void = _void_row(latest, self.run_id, self.at)
+                self.out.item_versions.append(void)
+                self.written[item_id] = void
                 self.void_version[item_id] = int(latest["item_version"]) + 1
 
     def corrections(self) -> None:
@@ -436,6 +449,7 @@ class _Run:
                 "status": status,
                 "group_id": group_id,
                 "suggestion_group_id": suggestion,
+                **self._shown(item_id),
             }
         for item_id in self.voiding:
             row = self.ours[item_id]
@@ -446,12 +460,13 @@ class _Run:
                 "status": "voided",
                 "group_id": None,
                 "suggestion_group_id": None,
+                **self._shown(item_id),
             }
-        compared = ("data_source_id", "role", "item_version", "status", "group_id", "suggestion_group_id")
+        compared = ("data_source_id", "role", "item_version", "status", "group_id", "suggestion_group_id", *SHOWN)
         for item_id, row in sorted(self.final.items()):
             before = self.ours.get(item_id)
-            if before is not None and all(before[k] == row[k] for k in compared):
-                continue  # unchanged: nothing to write
+            if before is not None and all(before.get(k) == row[k] for k in compared):
+                continue  # unchanged: nothing to write (a row from before Stage 15b has no fields yet, so it is)
             self.out.items.append(
                 {
                     "match_set_id": self.ms,
@@ -489,6 +504,7 @@ class _Run:
                         "item_version": self.version[item_id],
                         "role": m.role,
                         "amount_minor": int(m.row[f"{m.role}.amount_minor"]),
+                        "entity_id": self.entity_id,
                     }
                 )
             self.out.groups.append(
@@ -506,6 +522,8 @@ class _Run:
                     "created_at": self.at,
                     "updated_run_id": self.run_id,
                     "updated_at": self.at,
+                    "entity_id": self.entity_id,
+                    "item_count": len(group.item_ids),
                 }
             )
         ended = [
@@ -513,20 +531,43 @@ class _Run:
             ("superseded", "superseded", self.superseded),
             ("superseded", "incomplete_run", self.orphans),
         ]
+        ending: set[str] = set()
         for status, reason, ids in ended:
             for group_id in ids:
                 earlier = state.groups.get(group_id)
                 if earlier is None:
                     raise RefusedError(f"group {group_id} is held by items but isn't a live group of {self.ms}")
+                ending.add(group_id)
                 self.out.groups.append(
                     {
                         **earlier,
+                        **self._group_size(group_id, earlier),
                         "status": status,
                         "reason_code": reason,
                         "updated_run_id": self.run_id,
                         "updated_at": self.at,
                     }
                 )
+        for group_id, row in sorted(state.groups.items()):  # live groups written before Stage 15b get their fields
+            members = state.members.get(group_id, ())
+            if (
+                group_id not in ending
+                and row["status"] in LIVE
+                and members
+                and all(self._entity(i) == self.entity_id for i in members)
+                and (row.get("entity_id") is None or row.get("item_count") is None)
+            ):
+                self.out.groups.append(
+                    {**row, **self._group_size(group_id, row), "updated_run_id": self.run_id, "updated_at": self.at}
+                )
+
+    def _group_size(self, group_id: str, row: Mapping[str, Any]) -> dict[str, Any]:
+        """A group's entity and member count (Stage 15b): the row's own, or else worked out from its members."""
+        count = row.get("item_count")
+        return {
+            "entity_id": row.get("entity_id") or self.entity_id,
+            "item_count": count if count is not None else len(self.state.members.get(group_id, ())),
+        }
 
     def timing(self) -> None:
         """A classification whenever an in-transit item's rule or expected clear date is new."""

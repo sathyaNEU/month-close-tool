@@ -7,11 +7,15 @@
    on the jobs emulator, and the run settles with the reference matcher's decisions: its digest is the one the plan
    worked out in memory on the same rows gives.
 4. A rerun matches nothing more and writes nothing. dave sees both runs; carol, with no entities, none.
+5. Stage 15b: the results read back through the read path are the plan's: every item with its status, amount and
+   date, the matches as the plan grouped the items, a group's members, and an item's moves.
 """
 
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -97,3 +101,34 @@ def test_a_match_set_runs_on_the_stack_as_the_reference_matcher_decides_and_a_re
     listed = dave.http.get(f"/api/v1/matching/runs?entity_id=US01&match_set_id={match_set.match_set_id}").json()
     assert [r["run_id"] for r in listed["items"]] == [again["run_id"], first["run_id"]]
     assert carol.http.get("/api/v1/matching/runs").status_code == 403  # no entities, no matching.read
+
+    base = f"/api/v1/matching/sets/{match_set.match_set_id}"
+    page = alice.http.get(f"{base}/items?entity_id=US01&page_size=500")
+    assert page.status_code == 200, page.text
+    items = page.json()
+    assert items["next_cursor"] is None
+    got = {i["item_id"]: (i["status"], i["amount_minor"], i["transaction_date"]) for i in items["items"]}
+    want = {i["item_id"]: (i["status"], i["amount_minor"], i["transaction_date"].isoformat()) for i in expected.items}
+    assert got == want
+    assert sum(t["items"] for t in items["totals"]) == len(want)
+    assert _matches(items["items"]) == _matches(expected.items)  # group ids name the run; the items they hold don't
+    one = next(i for i in items["items"] if i["status"] == "matched")
+    detail = dave.http.get(f"{base}/groups/{one['group_id']}?entity_id=US01")
+    assert detail.status_code == 200, detail.text
+    held = {i["item_id"] for i in items["items"] if i["group_id"] == one["group_id"]}
+    assert {m["item_id"] for m in detail.json()["members"]} == held
+    history = alice.http.get(f"{base}/items/{one['item_id']}/history?entity_id=US01")
+    assert history.status_code == 200, history.text
+    assert [(m["from_status"], m["to_status"], m["reason"]) for m in history.json()["moves"]] == [
+        (None, "matched", "auto_rule")
+    ]
+    assert carol.http.get(f"{base}/items?entity_id=US01").status_code in {403, 404}
+
+
+def _matches(items: Iterable[Mapping[str, Any]]) -> set[frozenset[str]]:
+    """The items each live group holds, as sets of item ids."""
+    held: defaultdict[str, set[str]] = defaultdict(set)
+    for item in items:
+        if item["group_id"]:
+            held[str(item["group_id"])].add(str(item["item_id"]))
+    return {frozenset(ids) for ids in held.values()}

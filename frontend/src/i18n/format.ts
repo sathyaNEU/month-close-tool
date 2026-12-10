@@ -100,3 +100,13 @@ export function formatAgo(isoTimestamp: string, now: Date = new Date()): string 
   }
   return format.format(0, "minute");
 }
+
+/** A currency's minor-unit exponent as ISO 4217 has it (2 for USD, 0 for JPY, 3 for KWD), from the browser's own
+ * currency data (Stage 15b); 2 for a code it doesn't know, such as XXX. */
+export function currencyExponent(currency: string): number {
+  try {
+    return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    return 2;
+  }
+}

@@ -17,7 +17,8 @@ export interface Answer<T> {
   status: number;
 }
 
-export type QueryValue = string | number | boolean | null | undefined;
+/** A query parameter's value; a list repeats the parameter, once per value (Stage 15b). */
+export type QueryValue = string | number | boolean | null | undefined | readonly string[];
 
 export interface Call {
   method?: "GET" | "POST" | "PUT";
@@ -46,7 +47,11 @@ const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
 function url(path: string, query: Record<string, QueryValue> = {}): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
+    if (typeof value === "object" && value !== null) {
+      for (const each of value) params.append(key, each);
+    } else if (value !== undefined && value !== null && value !== "") {
+      params.set(key, String(value));
+    }
   }
   const search = params.toString();
   return search ? `${path}?${search}` : path;

@@ -53,6 +53,10 @@ import type {
   SupportingRun,
   SupportingRunList,
   MatchingCatalog,
+  MatchingGroupDetail,
+  MatchingGroupPage,
+  MatchingItemHistory,
+  MatchingItemPage,
   MatchingRun,
   MatchingRunList,
   MatchSetLibrary,
@@ -82,6 +86,30 @@ const RC = "/api/v1/reconciliations"; // Stage 8c
 
 async function data<T>(answer: Promise<Answer<T>>): Promise<T> {
   return (await answer).data;
+}
+
+/** Which of a match set's items to list (Stage 15b): every condition given must hold; amounts in minor units. */
+export interface MatchingItemQuery {
+  entity_id: string;
+  status?: readonly string[];
+  role?: string;
+  currency?: string;
+  from_date?: string;
+  to_date?: string;
+  min_amount?: number;
+  max_amount?: number;
+  reference?: string;
+  sort?: "transaction_date" | "amount_minor" | "updated_at";
+  descending?: boolean;
+  page_size?: number;
+  cursor?: string;
+}
+
+export interface MatchingGroupQuery {
+  entity_id: string;
+  status?: readonly string[];
+  page_size?: number;
+  cursor?: string;
 }
 
 export const api = {
@@ -196,6 +224,25 @@ export const api = {
     ),
   matchingCatalog: (signal?: AbortSignal) => data(request<MatchingCatalog>("/api/v1/matching/catalog", { signal })),
   matchSets: (signal?: AbortSignal) => data(request<MatchSetLibrary>("/api/v1/matching/sets", { signal })),
+  // Stage 15b: a match set's results in an entity.
+  matchingItems: (matchSetId: string, query: MatchingItemQuery, signal?: AbortSignal) =>
+    data(request<MatchingItemPage>(`/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/items`, { query: { ...query }, signal })),
+  matchingGroups: (matchSetId: string, query: MatchingGroupQuery, signal?: AbortSignal) =>
+    data(request<MatchingGroupPage>(`/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/groups`, { query: { ...query }, signal })),
+  matchingGroup: (matchSetId: string, groupId: string, entityId: string, signal?: AbortSignal) =>
+    data(
+      request<MatchingGroupDetail>(
+        `/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/groups/${encodeURIComponent(groupId)}`,
+        { query: { entity_id: entityId }, signal },
+      ),
+    ),
+  matchingItemHistory: (matchSetId: string, itemId: string, entityId: string, signal?: AbortSignal) =>
+    data(
+      request<MatchingItemHistory>(
+        `/api/v1/matching/sets/${encodeURIComponent(matchSetId)}/items/${encodeURIComponent(itemId)}/history`,
+        { query: { entity_id: entityId }, signal },
+      ),
+    ),
   // Stage 8c-2: supporting-balances runs.
   supportingRuns: (entityId: string, cursor?: string, signal?: AbortSignal) =>
     data(request<SupportingRunList>("/api/v1/supporting/runs", { query: { entity_id: entityId, cursor }, signal })),

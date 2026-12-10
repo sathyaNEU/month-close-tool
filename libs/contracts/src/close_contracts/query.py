@@ -36,6 +36,8 @@ from typing import Final, Literal
 from close_contracts.tables import LogicalTable
 
 ColumnType = Literal["string", "bigint"]
+StoredType = Literal["date", "int", "timestamp"]  # Stage 15b: stored types the read path reads as one of its own
+READ_AS: Final[dict[str, ColumnType]] = {"date": "string", "int": "bigint", "timestamp": "bigint"}
 Scalar = str | int
 Row = dict[str, Scalar | None]
 
@@ -54,13 +56,21 @@ class QueryError(ValueError):
 
 @dataclass(frozen=True)
 class Column:
+    """A column as the read path sees it. ``stored`` names the table's own type when it isn't the read path's (Stage
+    15b): a ``date`` is read as its ISO string (``YYYY-MM-DD``, whose order is the dates' order), an ``int`` as a
+    bigint, and a ``timestamp`` as its microseconds since the epoch, which no session's time zone changes. The
+    executors convert it as they read, so specs, filters, cursors and results only ever hold the two types."""
+
     name: str
     type: ColumnType
     nullable: bool = False
+    stored: StoredType | None = None
 
     def __post_init__(self) -> None:
         if not _NAME_RE.fullmatch(self.name):
             raise ValueError(f"invalid column name {self.name!r}")
+        if self.stored is not None and self.type != READ_AS[self.stored]:
+            raise ValueError(f"{self.name!r}: a stored {self.stored} is read as a {self.type}, not as its own type")
 
 
 @dataclass(frozen=True)

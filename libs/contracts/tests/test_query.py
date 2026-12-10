@@ -28,6 +28,7 @@ from close_contracts.query import (
 from close_contracts.query_cursor import CursorCodec, CursorError
 from close_contracts.query_reference import evaluate, sort_key
 from close_contracts.queryable import QUERYABLE, RUN_MANIFESTS, queryable
+from close_contracts.table_schemas import REGISTRY
 from close_contracts.tables import Tables
 
 KEY = TABLE.key
@@ -50,10 +51,39 @@ def test_registry_holds_only_the_allowlisted_tables() -> None:
         "ledger.journal_lines",
         "ledger.journal_postings",
         "ledger.gl_rollup_lines",
+        "match.items",  # Stage 15b: matching results
+        "match.groups",
+        "match.group_items",
+        "match.item_state_log",
     }
     assert queryable("ops.run_manifests") is RUN_MANIFESTS
     with pytest.raises(QueryError, match="not a queryable table"):
         queryable("ops.writer_claims")
+
+
+def test_every_queryable_column_is_its_tables_column_read_as_one_of_the_read_paths_types() -> None:
+    """Stage 15b: a date is read as a string, an int and a timestamp as bigints; nothing else is converted."""
+    read_as = {
+        "string": ("string", None),
+        "bigint": ("bigint", None),
+        "date": ("string", "date"),
+        "int": ("bigint", "int"),
+        "timestamp": ("bigint", "timestamp"),
+    }
+    for key, table in QUERYABLE.items():
+        registered = {c.name: c.type for t, schema in REGISTRY.items() if t.key == key for c in schema.columns}
+        for column in table.columns:
+            assert column.name in registered, (key, column.name)
+            assert read_as.get(registered[column.name]) == (column.type, column.stored), (key, column.name)
+
+
+def test_a_stored_type_is_read_as_its_own_type_only() -> None:
+    assert Column("day", "string", stored="date").stored == "date"
+    assert Column("at", "bigint", stored="timestamp").stored == "timestamp"
+    with pytest.raises(ValueError, match="read as a bigint"):
+        Column("day", "bigint", stored="date")
+    with pytest.raises(ValueError, match="read as a string"):
+        Column("n", "string", stored="int")
 
 
 @pytest.mark.parametrize(

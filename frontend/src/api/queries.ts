@@ -14,6 +14,8 @@ import {
   type BatchVerb,
   type ConfigVerb,
   type JournalQuery,
+  type MatchingGroupQuery,
+  type MatchingItemQuery,
   type NewReconItem,
   type PeriodVerb,
   type ReconciliationQuery,
@@ -388,6 +390,38 @@ export const useMatchSetLibrary = () =>
     queryFn: ({ signal }) => api.matchSets(signal),
     refetchInterval: (query) =>
       query.state.data?.items.some((card) => card.last_runs.some((run) => run.status === "running")) ? 3_000 : false,
+  });
+
+/** A page of a match set's items in an entity (Stage 15b), the first with the totals of all the filter finds. */
+export const useMatchingItems = (matchSetId: string, query: MatchingItemQuery | undefined) =>
+  useQuery({
+    queryKey: ["matching-results", "items", matchSetId, query ?? null] as const,
+    queryFn: ({ signal }) => api.matchingItems(matchSetId, query ?? { entity_id: "" }, signal),
+    placeholderData: (previous) => previous, // keep the last page on screen while the next one loads
+    enabled: query !== undefined && query.entity_id !== "",
+  });
+
+/** A page of a match set's groups in an entity, the latest changed first (Stage 15b). */
+export const useMatchingGroups = (matchSetId: string, query: MatchingGroupQuery | undefined) =>
+  useQuery({
+    queryKey: ["matching-results", "groups", matchSetId, query ?? null] as const,
+    queryFn: ({ signal }) => api.matchingGroups(matchSetId, query ?? { entity_id: "" }, signal),
+    placeholderData: (previous) => previous,
+    enabled: query !== undefined && query.entity_id !== "",
+  });
+
+export const useMatchingGroup = (matchSetId: string, groupId: string, entityId: string | undefined) =>
+  useQuery({
+    queryKey: ["matching-results", "group", matchSetId, groupId, entityId ?? ""] as const,
+    queryFn: ({ signal }) => api.matchingGroup(matchSetId, groupId, entityId ?? "", signal),
+    enabled: Boolean(entityId),
+  });
+
+export const useMatchingItemHistory = (matchSetId: string, itemId: string, entityId: string | undefined) =>
+  useQuery({
+    queryKey: ["matching-results", "item", matchSetId, itemId, entityId ?? ""] as const,
+    queryFn: ({ signal }) => api.matchingItemHistory(matchSetId, itemId, entityId ?? "", signal),
+    enabled: Boolean(entityId),
   });
 
 /** What the builders offer (Stage 15c): it changes only with a release. */

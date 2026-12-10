@@ -105,5 +105,15 @@ export type MatchingRun = Schemas["MatchingRun"];
 export type MatchingRunList = Schemas["MatchingRunList"];
 export type MatchingCatalog = Schemas["MatchingCatalog"];
 export type CatalogTable = Schemas["CatalogTable"];
+// Stage 15b: a match set's results
+export type MatchingItem = Schemas["MatchingItem"];
+export type MatchingItemPage = Schemas["MatchingItemPage"];
+export type MatchingTotal = Schemas["MatchingTotal"];
+export type MatchingGroup = Schemas["MatchingGroup"];
+export type MatchingGroupPage = Schemas["MatchingGroupPage"];
+export type MatchingGroupDetail = Schemas["MatchingGroupDetail"];
+export type MatchingMember = Schemas["MatchingMember"];
+export type MatchingMove = Schemas["MatchingMove"];
+export type MatchingItemHistory = Schemas["MatchingItemHistory"];
 export type MatchSetCard = Schemas["MatchSetCard"];
 export type MatchSetLibrary = Schemas["MatchSetLibrary"];

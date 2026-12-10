@@ -15,6 +15,7 @@ import { conditionInWords, ruleInWords, timingInWords } from "../../matching/wor
 import { Play } from "../../ui/icons";
 import { Empty, Facts, Panel, RecordTable } from "../../ui/page";
 import { ConfigStatusTag } from "../admin/ConfigurationsPage";
+import { Results } from "./results";
 import { MATCHING, runColumns, VersionActions } from "./shared";
 
 function Rule({ rule, position }: { rule: PassRule; position: number }) {
@@ -197,6 +198,9 @@ export function MatchSetPage() {
         )}
         {workspace.entity !== undefined && active !== undefined && (
           <Runs matchSetId={configId} spec={spec} entity={workspace.entity} />
+        )}
+        {workspace.entity !== undefined && workspace.can("matching.read", workspace.entity) && (
+          <Results matchSetId={configId} entity={workspace.entity} />
         )}
         <Definition spec={spec} />
       </Stack>

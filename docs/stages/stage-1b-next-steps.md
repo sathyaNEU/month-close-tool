@@ -1,5 +1,26 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-10, night: 15c and 15b-1 built; gate 2b's small run sped up)
+
+- **15c built** ([stage-15c-summary.md](stage-15c-summary.md), [ADR-0032](../adr/0032-matching-builders.md)): the Matching module and its builders.
+  - The match set library, each match set's rules as sentences, Run now, the data sources and the runs.
+  - Data sources and match sets are built on screen, pass rules and conditions included, through the same maker-checker. Expressions are typed as text, with a field picker, and the JSON is a tab away.
+  - Gate 15c is defined.
+- **The shared run (9c to 13c) at 062bbdd** failed one step: gate 2b's small sample through the stack took 185 s and then 189 s, against 180 s. Everything in that run was about 20% slower than the same commit's earlier runs in this container (155 to 167 s).
+  - About 70 s of every datagen run, small or medium, was reading the landing tables back one at a time. The job now reads them four at a time; its totals and digests are unchanged. The budget stays as it is.
+- **15b planned** ([stage-15-plan.md](stage-15-plan.md), "15b decisions"): results through the read path, people's commands applied by the next run under the single writer, separation of duties, reason codes, comments and exceptions, in three parts with their own gates.
+- **15b-1 built** ([stage-15b1-summary.md](stage-15b1-summary.md), [ADR-0033](../adr/0033-matching-results.md)): a match set's results, on screen and through the API.
+  - The match set page lists its suggestions, matches and open items. A group and an item each have a page.
+  - Migration V012 gives the matching tables the fields and entity the read path needs, and the read path now reads stored dates, ints and timestamps.
+  - Gate 15b-1 is defined.
+- **The shared run at 062bbdd** passed the end-to-end suite, the browser suite, the load test and the security scans. Its step 44 (the engine's check on `close-dev`) was refused again, as recorded below: `close-dev`'s US01 ledger is still the first sample's, and it waits for your decision.
+- **Next:**
+  1. one shared run of every gate from 9c to 15b-1, on a fresh stack at the newest commit;
+  2. 15b-2: the people's commands.
+- **Waiting for you:**
+  - AI assistance (in scope, and which provider);
+  - how `close-dev` gets the current sample (a new catalog, you deleting the old ledger, or leaving it).
+
 ## Progress checkpoint (2026-12-10, evening: your answers; 15a and 14d built)
 
 - **Your answers** (recorded in [docs/plan/blackline-parity.md](../plan/blackline-parity.md), "Decided on 2026-12-10", the roadmap's changelog and CLAUDE.md rule 3):
