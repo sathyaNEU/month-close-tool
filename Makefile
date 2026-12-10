@@ -41,7 +41,7 @@ PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4
 UI_STACK_URL ?= http://devproxy:8088
 UI_E2E_ARGS ?=
 
-.PHONY: ui-demo lake-sample gate-8b gate-8a gate-7c gate-7b gate-7a gate-6-ref gate-4 gate-3-ref gate-2b gate-2a datagen-determinism datagen-stack test-reference help bootstrap secrets check-versions lint format typecheck vectors test-unit test-spark \
+.PHONY: ui-demo lake-sample spark-jars gate-8b gate-8a gate-7c gate-7b gate-7a gate-6-ref gate-4 gate-3-ref gate-2b gate-2a datagen-determinism datagen-stack test-reference help bootstrap secrets check-versions lint format typecheck vectors test-unit test-spark \
         wheel-smoke compose-up compose-down up-pg test-platform test-app test-emulator test-parity security ci \
         app-dist spark-dist images up down down-v smoke test-e2e lint-workflows scan read-benchmark uc-spike gate-0 \
         gate-1a \
@@ -89,6 +89,9 @@ test-unit: ## Pure-Python tests incl. the generator (contracts coverage >= 90%)
 
 test-reference: ## Pure-Python reference matcher: conditions, subset search, waterfall, template golden tests
 	$(RUN) pytest engine/tests/reference -q --cov=close_engine.reference --cov-branch --cov-fail-under=90 --cov-report=term $(PYTEST_ARGS)
+
+spark-jars: ## Resolve the host Spark sessions' packages once, trying again while Maven Central is busy (CI runs it first)
+	$(RUN) python tools/warm_spark_jars.py
 
 test-spark: ## Host Spark tests: shared vectors, digests, canaries, notebooks-as-scripts, S4 entrypoint parity
 	$(RUN) pytest engine/tests/spark engine/tests/notebooks engine/tests/s4 -q -m spark -rxX $(PYTEST_ARGS)

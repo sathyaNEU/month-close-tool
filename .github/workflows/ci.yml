@@ -61,6 +61,7 @@ jobs:
           java-version: "21"
       - run: uv sync --all-packages --locked
       - run: make secrets
+      - run: make spark-jars  # Maven Central answers a busy client with 429: resolved once, tried again, then cached
       - run: make test-unit test-reference test-spark wheel-smoke test-parity test-platform test-app test-emulator
       - name: show the test containers' logs
         if: failure()
