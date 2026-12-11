@@ -632,7 +632,7 @@ class Reconciliation(_Described):
     name: str
     account: str
     risk: Literal["low", "medium", "high"]
-    frequency: Literal["monthly", "quarterly"]
+    frequency: Literal["monthly", "quarterly", "daily"]  # Stage 17d-3: daily, with a day per business day
     preparer: str
     reviewer: str
     approver: str | None
@@ -679,6 +679,33 @@ class Reconciliation(_Described):
     statements: dict[str, str]  # what each sign-off affirms: prepare, review, approve
     statement_sha256: dict[str, str]  # each statement's SHA-256, which its sign-off sends as affirmed
     group_accounts: list[str]  # Stage 17d-1: more accounts reconciled with its own as one
+    calendar_code: str | None  # Stage 17d-3: a daily one's, the calendar its days were made from
+    calendar_version: int | None
+    days_total: int  # its business days (none unless it is daily)
+    days_open: int  # those neither certified by the rule nor explained: the month waits for them
+
+
+class ReconDay(_Described):
+    """A daily reconciliation's day (Stage 17d-3): its GL balance at the day's end and its supporting balance (a bank
+    day's statement balance, entered when it is explained; a match set's items open at the day's end, read), and
+    whether the matched rule certified it or its preparer explained it. ``reached``: the last read began after the
+    day ended, so its balances are the day's."""
+
+    day: str
+    gl_minor: int | None
+    gl_read_at: str | None
+    supporting_minor: int | None
+    supporting_note: str | None
+    matching_read: dict[str, Any] | None
+    status: Literal["open", "certified", "explained"]
+    explanation: str | None
+    explained_by: str | None
+    explained_at: str | None
+    certified_at: str | None
+    evidence: dict[str, Any] | None  # the rule's, certified or not: why it did or didn't
+    row_version: int
+    difference_minor: int | None
+    reached: bool
 
 
 class ReconMatchingItem(_Described):
@@ -780,6 +807,7 @@ class ReconEvent(_Described):
         "set_plan",  # Stage 17c-1
         "plan_done",
         "answer",  # Stage 17c-2
+        "explain_day",  # Stage 17d-3
     ]
     actor: str  # a user id, or ``system:auto-certification``
     at: str
@@ -877,6 +905,7 @@ class ReconciliationDetail(Reconciliation):
     ages: dict[str, AgeTotal]  # the listed items by age bucket
     schedule: ReconSchedule | None  # Stage 17b: a prepaid or accrual reconciliation's
     plans: list[ReconActionPlan]  # Stage 17c-1: its adjustments' action plans, closed ones too
+    days: list[ReconDay]  # Stage 17d-3: a daily one's business days, the first first
     history: list[ReconEvent]
 
 

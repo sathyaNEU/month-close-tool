@@ -105,6 +105,7 @@ export type GeneratedReconciliations = Schemas["GeneratedReconciliations"];
 export type RefreshedReconciliations = Schemas["RefreshedReconciliations"];
 export type ItemAdded = Schemas["ItemAdded"];
 export type ReconSchedule = Schemas["ReconSchedule"]; // Stage 17b: a prepaid or accrual reconciliation's schedule
+export type ReconDay = Schemas["ReconDay"]; // Stage 17d-3: a daily reconciliation's business day
 export type ReconScheduleLine = Schemas["ReconScheduleLine"];
 export type LineAdded = Schemas["LineAdded"];
 export type ReconTemplate = Reconciliation["template"];

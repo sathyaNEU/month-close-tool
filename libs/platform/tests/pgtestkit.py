@@ -46,6 +46,7 @@ TABLES = (
     ", journal_comments, journal_links"  # Stage 16d
     ", reconciliation_schedule_lines"  # Stage 17b
     ", reconciliation_action_plans"  # Stage 17c-1
+    ", reconciliation_days"  # Stage 17d-3
 )
 
 

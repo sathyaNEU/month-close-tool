@@ -1,7 +1,7 @@
 // Reconciliations for the UI's tests (Stage 17b): a detail as the server answers it, and schedule lines, each with
 // only what a test changes given.
 
-import type { ReconciliationDetail, ReconItem, ReconSchedule, ReconScheduleLine } from "../api/types";
+import type { ReconciliationDetail, ReconDay, ReconItem, ReconSchedule, ReconScheduleLine } from "../api/types";
 
 export function recOf(fields: Partial<ReconciliationDetail> = {}): ReconciliationDetail {
   return {
@@ -64,8 +64,39 @@ export function recOf(fields: Partial<ReconciliationDetail> = {}): Reconciliatio
     statements: {},
     statement_sha256: {},
     group_accounts: [],
+    calendar_code: null,
+    calendar_version: null,
+    days_total: 0,
+    days_open: 0,
+    days: [],
     history: [],
     ...fields,
+  };
+}
+
+/** Stage 17d-3: a daily reconciliation's day, open and read after it ended unless the test says otherwise; its
+ * evidence as the server's free-form object. */
+export function dayOf(
+  fields: Partial<Omit<ReconDay, "evidence">> & { evidence?: Record<string, unknown> | null } = {},
+): ReconDay {
+  const { evidence = null, ...rest } = fields;
+  return {
+    day: "2026-09-01",
+    gl_minor: 50_500n,
+    gl_read_at: "2026-10-02T09:00:00Z",
+    supporting_minor: null,
+    supporting_note: null,
+    matching_read: null,
+    status: "open",
+    explanation: null,
+    explained_by: null,
+    explained_at: null,
+    certified_at: null,
+    row_version: 2,
+    difference_minor: null,
+    reached: true,
+    ...rest,
+    evidence: evidence as ReconDay["evidence"],
   };
 }
 

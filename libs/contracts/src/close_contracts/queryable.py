@@ -63,6 +63,7 @@ JOURNAL_LINES: Final = QueryableTable(  # Stage 7b: the trial balance and drill-
         Column("functional_amount_minor", "bigint"),  # Stage 7c: the line in its entity's functional currency
         Column("functional_currency", "string"),
         Column("line_kind", "string", nullable=True),  # entry or fx_rounding; null on lines posted before 7c
+        Column("accounting_date", "string", stored="date"),  # Stage 17d-3: a day's GL balance
     ),
     entity_column="entity_id",
     unique_key=("journal_id", "line_no"),  # a journal posts once, so its lines are unique
@@ -101,6 +102,23 @@ GL_ROLLUP_LINES: Final = QueryableTable(  # Stage 8a: the engine's journals, sum
     ),
     entity_column="entity_id",
     unique_key=("rollup_line_id",),
+)
+
+SUBLEDGER_LINES: Final = QueryableTable(  # Stage 17d-3: the GL rollups' detail, dated, for a day's GL balance
+    table=Tables.LEDGER_SUBLEDGER_LINES,
+    # Only what a balance needs: never a line's dimensions, descriptions or event, which can carry personal data's
+    # tokens. Each GL rollup line sums its subledger lines, so the period's lines tie to the rollups.
+    columns=(
+        Column("line_id", "string"),
+        Column("entity_id", "string"),
+        Column("period", "string"),
+        Column("account", "string"),
+        Column("accounting_date", "string", stored="date"),
+        Column("side", "string"),
+        Column("functional_amount_minor", "bigint"),
+    ),
+    entity_column="entity_id",
+    unique_key=("line_id",),
 )
 
 # ---------------------------------------------------------------- Stage 15b: matching results
@@ -213,6 +231,7 @@ QUERYABLE: Final[Mapping[str, QueryableTable]] = {
         JOURNAL_LINES,
         JOURNAL_POSTINGS,
         GL_ROLLUP_LINES,
+        SUBLEDGER_LINES,
         MATCH_ITEMS,
         MATCH_GROUPS,
         MATCH_GROUP_ITEMS,

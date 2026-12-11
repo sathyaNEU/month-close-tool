@@ -4,7 +4,7 @@
 // the entities, the match sets and the people's roles included.
 
 export const RISKS = ["low", "medium", "high"] as const;
-export const FREQUENCIES = ["monthly", "quarterly"] as const;
+export const FREQUENCIES = ["monthly", "quarterly", "daily"] as const; // Stage 17d-3: daily
 export const SOURCES = ["entered", "stored_value", "seller_payables", "psp_balance", "match_set", "schedule"] as const;
 export const TEMPLATES = ["standard", "bank", "prepaid", "accrual"] as const;
 export const RULES = ["zero_balance", "no_activity", "within_tolerance_of_last", "matched"] as const;
@@ -135,6 +135,7 @@ export type ProfileProblem =
   | "matching"
   | "schedule"
   | "bank_entered"
+  | "daily"
   | "matched_needs_match_set"
   | "stale_only_matched"
   | "stale_days"
@@ -163,6 +164,7 @@ export function profileProblems(p: ProfileSpec): ProfileProblem[] {
   add("matching", (p.supporting === "match_set") !== (p.matching !== null) || p.matching?.match_set_id === "");
   add("schedule", (p.template === "prepaid" || p.template === "accrual") !== (p.supporting === "schedule"));
   add("bank_entered", p.template === "bank" && p.supporting !== "entered");
+  add("daily", p.frequency === "daily" && p.template !== "bank" && p.supporting !== "match_set"); // Stage 17d-3
   add("matched_needs_match_set", p.auto_certify === "matched" && p.supporting !== "match_set");
   add("stale_only_matched", p.stale_after_days !== null && p.auto_certify !== "matched");
   add("stale_days", p.stale_after_days !== null && (p.stale_after_days < 1 || p.stale_after_days > 3650));

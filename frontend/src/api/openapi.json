@@ -4306,6 +4306,38 @@
         "title": "ExplainBody",
         "type": "object"
       },
+      "ExplainDayBody": {
+        "additionalProperties": false,
+        "description": "A daily reconciliation's day explained by its preparer (Stage 17d-3).",
+        "properties": {
+          "explanation": {
+            "description": "Why the day stands as it does.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "supporting_minor": {
+            "anyOf": [
+              {
+                "maximum": 1e+18,
+                "minimum": -1e+18,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A bank day's statement closing balance, in minor units; a match set gives its own.",
+            "title": "Supporting Minor"
+          }
+        },
+        "required": [
+          "explanation"
+        ],
+        "title": "ExplainDayBody",
+        "type": "object"
+      },
       "ExtractBody": {
         "additionalProperties": false,
         "properties": {
@@ -5187,6 +5219,28 @@
             ],
             "title": "Auto Rule"
           },
+          "calendar_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Code"
+          },
+          "calendar_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Version"
+          },
           "certified_at": {
             "anyOf": [
               {
@@ -5234,6 +5288,14 @@
             ],
             "title": "Current"
           },
+          "days_open": {
+            "title": "Days Open",
+            "type": "integer"
+          },
+          "days_total": {
+            "title": "Days Total",
+            "type": "integer"
+          },
           "entity_id": {
             "title": "Entity Id",
             "type": "string"
@@ -5241,7 +5303,8 @@
           "frequency": {
             "enum": [
               "monthly",
-              "quarterly"
+              "quarterly",
+              "daily"
             ],
             "title": "Frequency",
             "type": "string"
@@ -5590,6 +5653,10 @@
           "statements",
           "statement_sha256",
           "group_accounts",
+          "calendar_code",
+          "calendar_version",
+          "days_total",
+          "days_open",
           "item_id"
         ],
         "title": "ItemAdded",
@@ -8959,6 +9026,28 @@
             ],
             "title": "Auto Rule"
           },
+          "calendar_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Code"
+          },
+          "calendar_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Version"
+          },
           "certified_at": {
             "anyOf": [
               {
@@ -9006,6 +9095,14 @@
             ],
             "title": "Current"
           },
+          "days_open": {
+            "title": "Days Open",
+            "type": "integer"
+          },
+          "days_total": {
+            "title": "Days Total",
+            "type": "integer"
+          },
           "entity_id": {
             "title": "Entity Id",
             "type": "string"
@@ -9013,7 +9110,8 @@
           "frequency": {
             "enum": [
               "monthly",
-              "quarterly"
+              "quarterly",
+              "daily"
             ],
             "title": "Frequency",
             "type": "string"
@@ -9362,6 +9460,10 @@
           "statements",
           "statement_sha256",
           "group_accounts",
+          "calendar_code",
+          "calendar_version",
+          "days_total",
+          "days_open",
           "line_id"
         ],
         "title": "LineAdded",
@@ -12739,6 +12841,28 @@
             ],
             "title": "Auto Rule"
           },
+          "calendar_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Code"
+          },
+          "calendar_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Version"
+          },
           "certified_at": {
             "anyOf": [
               {
@@ -12786,6 +12910,14 @@
             ],
             "title": "Current"
           },
+          "days_open": {
+            "title": "Days Open",
+            "type": "integer"
+          },
+          "days_total": {
+            "title": "Days Total",
+            "type": "integer"
+          },
           "entity_id": {
             "title": "Entity Id",
             "type": "string"
@@ -12793,7 +12925,8 @@
           "frequency": {
             "enum": [
               "monthly",
-              "quarterly"
+              "quarterly",
+              "daily"
             ],
             "title": "Frequency",
             "type": "string"
@@ -13142,6 +13275,10 @@
           "statements",
           "statement_sha256",
           "group_accounts",
+          "calendar_code",
+          "calendar_version",
+          "days_total",
+          "days_open",
           "plan_id"
         ],
         "title": "PlanSet",
@@ -13879,6 +14016,173 @@
         "title": "ReconChecklistQuestion",
         "type": "object"
       },
+      "ReconDay": {
+        "additionalProperties": false,
+        "description": "A daily reconciliation's day (Stage 17d-3): its GL balance at the day's end and its supporting balance (a bank\nday's statement balance, entered when it is explained; a match set's items open at the day's end, read), and\nwhether the matched rule certified it or its preparer explained it. ``reached``: the last read began after the\nday ended, so its balances are the day's.",
+        "properties": {
+          "certified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certified At"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "difference_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference Minor"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "explained_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explained At"
+          },
+          "explained_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explained By"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
+          "gl_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Minor"
+          },
+          "gl_read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gl Read At"
+          },
+          "matching_read": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matching Read"
+          },
+          "reached": {
+            "title": "Reached",
+            "type": "boolean"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "certified",
+              "explained"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "supporting_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Minor"
+          },
+          "supporting_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting Note"
+          }
+        },
+        "required": [
+          "day",
+          "gl_minor",
+          "gl_read_at",
+          "supporting_minor",
+          "supporting_note",
+          "matching_read",
+          "status",
+          "explanation",
+          "explained_by",
+          "explained_at",
+          "certified_at",
+          "evidence",
+          "row_version",
+          "difference_minor",
+          "reached"
+        ],
+        "title": "ReconDay",
+        "type": "object"
+      },
       "ReconEvent": {
         "additionalProperties": false,
         "properties": {
@@ -13902,7 +14206,8 @@
               "settle_line",
               "set_plan",
               "plan_done",
-              "answer"
+              "answer",
+              "explain_day"
             ],
             "title": "Action",
             "type": "string"
@@ -14775,6 +15080,28 @@
             ],
             "title": "Auto Rule"
           },
+          "calendar_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Code"
+          },
+          "calendar_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Version"
+          },
           "certified_at": {
             "anyOf": [
               {
@@ -14822,6 +15149,14 @@
             ],
             "title": "Current"
           },
+          "days_open": {
+            "title": "Days Open",
+            "type": "integer"
+          },
+          "days_total": {
+            "title": "Days Total",
+            "type": "integer"
+          },
           "entity_id": {
             "title": "Entity Id",
             "type": "string"
@@ -14829,7 +15164,8 @@
           "frequency": {
             "enum": [
               "monthly",
-              "quarterly"
+              "quarterly",
+              "daily"
             ],
             "title": "Frequency",
             "type": "string"
@@ -15173,7 +15509,11 @@
           "checklist_gaps",
           "statements",
           "statement_sha256",
-          "group_accounts"
+          "group_accounts",
+          "calendar_code",
+          "calendar_version",
+          "days_total",
+          "days_open"
         ],
         "title": "Reconciliation",
         "type": "object"
@@ -15315,6 +15655,28 @@
             ],
             "title": "Auto Rule"
           },
+          "calendar_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Code"
+          },
+          "calendar_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Version"
+          },
           "certified_at": {
             "anyOf": [
               {
@@ -15362,6 +15724,21 @@
             ],
             "title": "Current"
           },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ReconDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "days_open": {
+            "title": "Days Open",
+            "type": "integer"
+          },
+          "days_total": {
+            "title": "Days Total",
+            "type": "integer"
+          },
           "entity_id": {
             "title": "Entity Id",
             "type": "string"
@@ -15369,7 +15746,8 @@
           "frequency": {
             "enum": [
               "monthly",
-              "quarterly"
+              "quarterly",
+              "daily"
             ],
             "title": "Frequency",
             "type": "string"
@@ -15759,12 +16137,17 @@
           "statements",
           "statement_sha256",
           "group_accounts",
+          "calendar_code",
+          "calendar_version",
+          "days_total",
+          "days_open",
           "previous",
           "period_end",
           "items",
           "ages",
           "schedule",
           "plans",
+          "days",
           "history"
         ],
         "title": "ReconciliationDetail",
@@ -15907,6 +16290,28 @@
             ],
             "title": "Auto Rule"
           },
+          "calendar_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Code"
+          },
+          "calendar_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Version"
+          },
           "certified_at": {
             "anyOf": [
               {
@@ -15954,6 +16359,14 @@
             ],
             "title": "Current"
           },
+          "days_open": {
+            "title": "Days Open",
+            "type": "integer"
+          },
+          "days_total": {
+            "title": "Days Total",
+            "type": "integer"
+          },
           "entity_id": {
             "title": "Entity Id",
             "type": "string"
@@ -15961,7 +16374,8 @@
           "frequency": {
             "enum": [
               "monthly",
-              "quarterly"
+              "quarterly",
+              "daily"
             ],
             "title": "Frequency",
             "type": "string"
@@ -16325,6 +16739,10 @@
           "statements",
           "statement_sha256",
           "group_accounts",
+          "calendar_code",
+          "calendar_version",
+          "days_total",
+          "days_open",
           "oldest_item_days",
           "open_plans",
           "overdue_plans"
@@ -41513,6 +41931,102 @@
         },
         "summary": "Get Reconciliation",
         "x-close-access": "journal.read"
+      }
+    },
+    "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}/days/{day}:explain": {
+      "post": {
+        "description": "Its preparer explains one open day of a daily reconciliation (Stage 17d-3): a bank day with the statement's\nclosing balance for it. Only a day whose balances were read after it ended, while the reconciliation is open.",
+        "operationId": "explain_reconciliation_day_api_v1_reconciliations__entity_id___period___profile_id__days__day__explain_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExplainDayBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation",
+                  "title": "Response Explain Reconciliation Day Api V1 Reconciliations  Entity Id   Period   Profile Id  Days  Day  Explain Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Reconciliation Day",
+        "x-close-access": "close.prepare"
       }
     },
     "/api/v1/reconciliations/{entity_id}/{period}/{profile_id}/items": {

@@ -13,20 +13,25 @@
   inside the read path's 1,000-group limit.
 - **The roll-forward** reads each period's opening independently, so its check that each period opens at the
   previous period's close is a real one: a line in an odd period, or a null amount, breaks it.
+- **What the ledger dates in a period** (Stage 17d-3, :func:`dated`), for a day's GL balance: the GL's detail, the
+  subledger lines each rollup line sums and the posted journals' lines, by account and accounting date from the
+  period's first day, and by account before it (prior-period adjustments). Accounts are read a few at a time, so
+  account by day by side stays within the read path's group limit.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Final
 
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.identity import Principal
 from close_app.readpath import run_query
-from close_contracts.query import Aggregate, Eq, Filter, QuerySpec, Range
-from close_contracts.queryable import GL_ROLLUP_LINES, JOURNAL_LINES
+from close_contracts.query import Aggregate, Eq, Filter, In, QuerySpec, Range
+from close_contracts.queryable import GL_ROLLUP_LINES, JOURNAL_LINES, SUBLEDGER_LINES
 
 SOURCES: Final = (
     (GL_ROLLUP_LINES.key, "functional_debit_minor", "functional_credit_minor"),
@@ -176,6 +181,88 @@ def roll_forward(ctx: AppContext, p: Principal, entity_id: str, first: str, last
             )
         out.append({"period": period, "accounts": rows})
     return {"entity_id": entity_id, "periods": out, "ties": not breaks, "breaks": breaks}
+
+
+# ---------------------------------------------------------------------------------------------- dated (Stage 17d-3)
+
+ACCOUNTS_PER_READ: Final = GROUP_LIMIT // (31 * 2)  # account x day x side: a month's days, both sides, within the limit
+
+
+@dataclass
+class Dated:
+    """What the ledger's detail dates in a period, for some accounts (Stage 17d-3): the net movement by account and
+    accounting date from the period's first day, and before it; and how many lines it read."""
+
+    by_day: dict[str, dict[date, int]] = field(default_factory=dict)
+    before: dict[str, int] = field(default_factory=dict)
+    lines: int = 0
+
+    def add(self, account: str, on: date | None, net: int, lines: int) -> None:
+        if on is None:
+            self.before[account] = self.before.get(account, 0) + net
+        else:
+            days = self.by_day.setdefault(account, {})
+            days[on] = days.get(on, 0) + net
+        self.lines += lines
+
+    def total(self, account: str) -> int:
+        """The account's net movement in the period, as its detail has it."""
+        return self.before.get(account, 0) + sum(self.by_day.get(account, {}).values())
+
+    def days_of(self, accounts: Sequence[str]) -> dict[date, int]:
+        """Several accounts' movement by day, summed (a group's)."""
+        out: dict[date, int] = {}
+        for account in accounts:
+            for on, net in self.by_day.get(account, {}).items():
+                out[on] = out.get(on, 0) + net
+        return out
+
+
+def _day(value: Any) -> date:
+    return value if isinstance(value, date) else date.fromisoformat(str(value))
+
+
+def dated(
+    ctx: AppContext, p: Principal, entity_id: str, period: str, *, first_day: date, accounts: Sequence[str]
+) -> Dated:
+    """The period's subledger and posted journal lines for ``accounts``, in the functional currency: by account, day
+    and side from ``first_day``, and by account before it."""
+    out = Dated()
+    wanted = sorted(set(accounts))
+    start = first_day.isoformat()
+    for i in range(0, len(wanted), ACCOUNTS_PER_READ):
+        chunk = tuple(wanted[i : i + ACCOUNTS_PER_READ])
+        for since, by in (
+            (Range("accounting_date", start, None), ("accounting_date",)),
+            (Range("accounting_date", None, start), ()),
+        ):
+            where = (Eq("period", period), In("account", chunk), since)
+            subledger = QuerySpec(
+                SUBLEDGER_LINES.key,
+                filters=where,
+                group_by=("account", *by, "side"),
+                aggregates=(Aggregate("sum", "amount", "functional_amount_minor"), Aggregate("count", "lines")),
+                limit=GROUP_LIMIT,
+            )
+            for row in run_query(ctx, subledger, p, [entity_id]).rows:
+                amount = int(row["amount"] or 0)
+                net = amount if row["side"] == "DR" else -amount
+                out.add(str(row["account"]), _day(row["accounting_date"]) if by else None, net, int(row["lines"] or 0))
+            journals = QuerySpec(
+                JOURNAL_LINES.key,
+                filters=where,
+                group_by=("account", *by),
+                aggregates=(
+                    Aggregate("sum", "debits", "debit_minor"),
+                    Aggregate("sum", "credits", "credit_minor"),
+                    Aggregate("count", "lines"),
+                ),
+                limit=GROUP_LIMIT,
+            )
+            for row in run_query(ctx, journals, p, [entity_id]).rows:
+                net = int(row["debits"] or 0) - int(row["credits"] or 0)
+                out.add(str(row["account"]), _day(row["accounting_date"]) if by else None, net, int(row["lines"] or 0))
+    return out
 
 
 def trial_balance_rows(groups: Iterable[tuple[str, Movement]]) -> list[dict[str, Any]]:

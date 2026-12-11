@@ -24,6 +24,10 @@ reconciliation.
   supporting balance is its schedule's (:func:`schedule_balance`): a prepaid line amortizes straight-line
   (:func:`amortized_by`), and an accrual is open until the month it settles (:func:`accrual_open`). A bank
   reconciliation's is the statement's closing balance, entered.
+- **Daily reconciliations** (Stage 17d-3): a bank or match-set profile may be ``daily``, due every month with a day for
+  each business day. A day's GL balance is the period's closing less what is dated after it
+  (:func:`day_end_balances`); a match set's items open at each day's end follow from those open the day before the
+  period, those dated in it, and those cleared in it (:func:`open_each_day`).
 """
 
 from __future__ import annotations
@@ -41,7 +45,7 @@ from close_contracts.config.journal_workflow import CURRENCY
 from close_contracts.config.journaling import ACCOUNT_CODE, ENTITY, NAME
 
 Risk = Literal["low", "medium", "high"]
-Frequency = Literal["monthly", "quarterly"]
+Frequency = Literal["monthly", "quarterly", "daily"]  # Stage 17d-3: daily, with a reconciliation day per business day
 # Entered by the preparer, or computed by the supporting-balances job (8c-2): the stored-value roll-forward (template
 # 8), the open seller payables and the payment providers' balances (template 12); or read from a match set's items
 # open at the period's end (Stage 15e-3).
@@ -107,7 +111,7 @@ class ReconProfile(_Strict):
     account: str = Field(pattern=ACCOUNT_CODE)
     entities: tuple[str, ...] = Field(default=(), max_length=50)  # empty: every entity in the entity set
     risk: Risk = "medium"
-    frequency: Frequency = "monthly"  # quarterly: due in each quarter's last month
+    frequency: Frequency = "monthly"  # quarterly: due in each quarter's last month; daily (17d-3): every month
     preparer: str = Field(pattern=PRINCIPAL)
     reviewer: str = Field(pattern=PRINCIPAL)
     approver: str | None = Field(default=None, pattern=PRINCIPAL)  # high risk: approves after the reviewer
@@ -139,6 +143,8 @@ class ReconProfile(_Strict):
             raise ValueError("a prepaid or accrual template's supporting balance is its schedule, and only theirs")
         if self.template == "bank" and self.supporting != "entered":
             raise ValueError("a bank reconciliation's supporting balance is the statement's, entered")
+        if self.frequency == "daily" and self.template != "bank" and self.supporting != "match_set":
+            raise ValueError("a daily reconciliation is a bank reconciliation or one a match set supports")
         if self.auto_certify == "matched" and self.supporting != "match_set":
             raise ValueError("only a reconciliation supported by a match set is certified by its matching")
         if self.stale_after_days is not None and self.auto_certify != "matched":
@@ -166,8 +172,9 @@ class ReconProfile(_Strict):
         return not self.entities or entity_id in self.entities
 
     def due_in(self, period: str) -> bool:
-        """Whether a reconciliation is due in ``period`` (YYYY-MM): every month, or each quarter's last month."""
-        return self.frequency == "monthly" or int(period[5:]) % 3 == 0
+        """Whether a reconciliation is due in ``period`` (YYYY-MM): every month (a daily one's days with it), or each
+        quarter's last month."""
+        return self.frequency != "quarterly" or int(period[5:]) % 3 == 0
 
     def tolerance(self, currency: str) -> int:
         return self.tolerance_minor.get(currency, 0)
@@ -359,13 +366,39 @@ def auto_certifies(
 
 def _matched(evidence: dict[str, Any], matching: Mapping[str, Any] | None) -> tuple[bool, dict[str, Any]]:
     """The matched rule, once the difference is explained: the match set's latest run read the period's data, and
-    every item still open from the period's end is young enough to be in transit."""
+    every item still open from the period's end is young enough to be in transit. A day's (Stage 17d-3) is the same
+    at the day's end: ``matching["ended"]`` names what ended, "the day" (by default "the period")."""
     if matching is None:
         return False, evidence | {"reason": "the match set hasn't been read for this reconciliation"}
     oldest, stale = matching.get("oldest_open_days"), int(matching["stale_after_days"])
+    ended = str(matching.get("ended") or "the period")
     evidence |= {"run_id": matching.get("run_id"), "oldest_open_days": oldest, "stale_after_days": stale}
     if not matching.get("after_period_end"):
-        return False, evidence | {"reason": "the match set's latest run settled before the period ended"}
+        return False, evidence | {"reason": f"the match set's latest run settled before {ended} ended"}
     if oldest is not None and int(oldest) > stale:
-        return False, evidence | {"reason": f"an item still open was {oldest} days old when the period ended"}
+        return False, evidence | {"reason": f"an item still open was {oldest} days old when {ended} ended"}
     return True, evidence
+
+
+# ---------------------------------------------------------------------------------------------- days (Stage 17d-3)
+
+
+def day_end_balances(closing_minor: int, dated_minor: Mapping[date, int], days: Sequence[date]) -> list[int]:
+    """Each day's closing balance: the period's closing balance less the net of what is dated after the day.
+    ``dated_minor`` is the period's net movement by accounting date (from its first day; what is dated before it counts
+    from the first day, so it needn't be given), and ``days`` the days wanted, in any order."""
+    return [closing_minor - sum(net for on, net in dated_minor.items() if on > day) for day in days]
+
+
+def open_each_day(
+    opening_minor: int, dated_minor: Mapping[date, int], cleared_minor: Mapping[date, int], days: Sequence[date]
+) -> list[int]:
+    """What a match set's side holds open at each day's end: what was open the day before the period started, plus
+    what is dated in the period by the day, less what cleared in it by the day. Each dated item is open from its
+    transaction date to the day its match cleared (never before its own date), so these sums are exact."""
+    return [
+        opening_minor
+        + sum(net for on, net in dated_minor.items() if on <= day)
+        - sum(net for on, net in cleared_minor.items() if on <= day)
+        for day in days
+    ]

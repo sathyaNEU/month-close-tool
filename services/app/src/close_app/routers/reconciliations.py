@@ -65,7 +65,7 @@ from close_app.api_models import (
     described,
 )
 from close_app.authz import Action, access
-from close_app.close import matching_support, recon_plans, reconciliations, supporting
+from close_app.close import matching_support, recon_days, recon_plans, reconciliations, supporting
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.guard import Caller, require
@@ -175,6 +175,19 @@ class SignOffBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     affirmed: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class ExplainDayBody(BaseModel):
+    """A daily reconciliation's day explained by its preparer (Stage 17d-3)."""
+
+    model_config = ConfigDict(extra="forbid")
+    explanation: str = Field(min_length=1, max_length=2000, description="Why the day stands as it does.")
+    supporting_minor: int | None = Field(
+        default=None,
+        ge=-MAX_MINOR,
+        le=MAX_MINOR,
+        description="A bank day's statement closing balance, in minor units; a match set gives its own.",
+    )
 
 
 class SettleBody(BaseModel):
@@ -313,12 +326,21 @@ def generate_reconciliations(
 ) -> Any:
     where = reconciliations.target(body.entity_id, body.period)
     require(p, Action.PERIOD_MANAGE, [body.entity_id], target=where)
+    ctx = _ctx(request)
+    payload = body.model_dump(mode="json")
+    if (stored := idempotency.replay(ctx.engine, request, p.user_id, payload)) is not None:
+        return stored
+    with ctx.engine.connect() as conn:  # Stage 17d-3: a daily profile's days come from the entity's calendar
+        daily = reconciliations.needs_calendar(conn, body.entity_id, body.period)
+    calendar = recon_days.calendar_for(ctx, body.entity_id, body.period) if daily else None  # outside the transaction
 
     def effect(tx: Connection) -> tuple[int, dict[str, Any], str | None]:
-        out = reconciliations.generate(tx, body.entity_id, body.period, p=p, request_id=request_id_var.get())
+        out = reconciliations.generate(
+            tx, body.entity_id, body.period, p=p, request_id=request_id_var.get(), calendar=calendar
+        )
         return 201, out, where
 
-    return idempotency.run_once(_ctx(request).engine, request, p.user_id, body.model_dump(mode="json"), effect)
+    return idempotency.run_once(ctx.engine, request, p.user_id, payload, effect)
 
 
 @router.post(
@@ -898,6 +920,45 @@ def answer_reconciliation_checklist(
         payload=body.model_dump(mode="json"),
         step=lambda tx: reconciliations.answer_checklist(
             tx, entity_id, period, profile_id, answers, p=p, request_id=request_id_var.get()
+        ),
+    )
+
+
+@router.post(
+    f"{ONE}/days/{{day}}:explain",
+    openapi_extra=access(Action.CLOSE_PREPARE),
+    name="explain_reconciliation_day",
+    responses=described(Reconciliation),
+)
+def explain_reconciliation_day(
+    request: Request,
+    p: Caller,
+    *,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    day: date,
+    body: ExplainDayBody,
+    idempotency_key: IdempotencyKey = None,  # noqa: ARG001
+) -> Any:
+    """Its preparer explains one open day of a daily reconciliation (Stage 17d-3): a bank day with the statement's
+    closing balance for it. Only a day whose balances were read after it ended, while the reconciliation is open."""
+    return _move(
+        request,
+        p,
+        where=(entity_id, period, profile_id),
+        action=Action.CLOSE_PREPARE,
+        payload={"day": day.isoformat(), **body.model_dump(mode="json")},
+        step=lambda tx: reconciliations.explain_day(
+            tx,
+            entity_id,
+            period,
+            profile_id,
+            day,
+            p=p,
+            explanation=body.explanation,
+            supporting_minor=body.supporting_minor,
+            request_id=request_id_var.get(),
         ),
     )
 

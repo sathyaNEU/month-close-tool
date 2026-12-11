@@ -333,6 +333,15 @@ export const api = {
         idempotencyKey: key,
       }),
     ),
+  // Stage 17d-3: a daily reconciliation's day explained by its preparer
+  explainDay: (entityId: string, period: string, profileId: string, day: string, body: DayExplanation, key: string) =>
+    data(
+      request<Reconciliation>(`${RC}/${entityId}/${period}/${profileId}/days/${day}:explain`, {
+        method: "POST",
+        body,
+        idempotencyKey: key,
+      }),
+    ),
   // Stage 17c-1: required adjustments' action plans
   setActionPlan: (entityId: string, period: string, profileId: string, itemId: string, plan: NewActionPlan,
     key: string) =>
@@ -881,6 +890,11 @@ export interface NewReconItem {
   arose_on: string;
   expected_clear_on?: string;
   journal_id?: string;
+}
+/** Stage 17d-3: a day explained: why it stands as it does, and a bank day's statement balance. */
+export interface DayExplanation {
+  explanation: string;
+  supporting_minor?: bigint;
 }
 /** Stage 17c-2: a checklist question's answer: yes, no or na (not applicable), with a comment, needed for no. */
 export interface ChecklistAnswer {

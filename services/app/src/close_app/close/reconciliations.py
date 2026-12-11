@@ -57,12 +57,12 @@ from sqlalchemy import Connection, RowMapping, text
 
 from close_app import audit, close_configs
 from close_app.authz import Action, holds
-from close_app.close import gate, matching_support, supporting
+from close_app.close import gate, matching_support, recon_days, supporting
 from close_app.context import AppContext
 from close_app.errors import Problem
 from close_app.identity import Principal
 from close_app.journals import periods, store
-from close_app.ledger.balances import balances
+from close_app.ledger.balances import Dated, balances, dated
 from close_contracts.config.reconciliation import (
     AGE_BUCKETS,
     MAX_SCHEDULE_LINES,
@@ -94,7 +94,7 @@ FIELDS: Final = (
     "supporting_note", "supporting_run_id", "prepared_by", "prepared_at", "reviewed_by", "reviewed_at", "approved_by",
     "approved_at", "certified_at", "auto_evidence", "generated_by", "generated_at", "row_version", "matching_support",
     "matching_read", "tolerance_bps", "stale_after_days", "template", "checklist", "checklist_answers", "statements",
-    "group_accounts",
+    "group_accounts", "calendar_code", "calendar_version",
 )  # fmt: skip
 ITEM_FIELDS: Final = (
     "item_id", "kind", "description", "reference", "amount_minor", "arose_on", "expected_clear_on", "journal_id",
@@ -125,9 +125,9 @@ _INSERT: Final = text(
     "INSERT INTO reconciliations (entity_id, period, profile_id, profiles_id, profiles_version, name, account, risk, "
     "frequency, preparer, reviewer, approver, supporting_source, currency, tolerance_minor, auto_rule, instructions, "
     "status, generated_by, matching_support, tolerance_bps, stale_after_days, template, checklist, statements, "
-    "group_accounts) VALUES (:e, :p, :r, :pid, :pv, :name, :account, :risk, :freq, :prep, :rev, :appr, :src, :cur, "
-    ":tol, :auto, :ins, 'open', :by, CAST(:ms AS jsonb), :bps, :stale, :tpl, CAST(:checklist AS jsonb), "
-    "CAST(:statements AS jsonb), :group) "
+    "group_accounts, calendar_code, calendar_version) VALUES (:e, :p, :r, :pid, :pv, :name, :account, :risk, :freq, "
+    ":prep, :rev, :appr, :src, :cur, :tol, :auto, :ins, 'open', :by, CAST(:ms AS jsonb), :bps, :stale, :tpl, "
+    "CAST(:checklist AS jsonb), CAST(:statements AS jsonb), :group, :cal, :calv) "
     "ON CONFLICT (entity_id, period, profile_id) DO NOTHING RETURNING profile_id"
 )
 _PREVIOUS: Final = text(  # the latest earlier certified reconciliation of the profile
@@ -244,6 +244,10 @@ _SUPPORTS: Final = text(  # the match sets the period's reconciliations (or one)
     "SELECT DISTINCT matching_support FROM reconciliations WHERE entity_id = :e AND period = :p "
     "AND supporting_source = 'match_set' AND (CAST(:r AS text) IS NULL OR profile_id = :r)"
 )
+_DAILY: Final = text(  # Stage 17d-3: the period's daily reconciliations (or one), whose days a refresh reads too
+    "SELECT account, group_accounts, matching_support FROM reconciliations WHERE entity_id = :e AND period = :p "
+    "AND frequency = 'daily' AND (CAST(:r AS text) IS NULL OR profile_id = :r)"
+)
 _LATEST_MATCHING_RUN: Final = text(
     "SELECT run_id, settled_at FROM matching_runs WHERE match_set_id = :ms AND entity_id = :e AND status = 'succeeded' "
     "ORDER BY settled_at DESC, run_id DESC LIMIT 1"
@@ -285,13 +289,17 @@ _REASSIGNED: Final = text(
 )
 _LIST: Final = text(
     "SELECT r.*, coalesce(s.total, 0) AS items_minor, coalesce(s.n, 0) AS item_count, s.oldest, "
-    "coalesce(a.open, 0) AS open_plans, coalesce(a.overdue, 0) AS overdue_plans "
+    "coalesce(a.open, 0) AS open_plans, coalesce(a.overdue, 0) AS overdue_plans, "
+    "coalesce(d.total, 0) AS days_total, coalesce(d.open, 0) AS days_open "
     "FROM reconciliations r LEFT JOIN LATERAL (SELECT sum(i.amount_minor) AS total, count(*) AS n, "
     "min(i.arose_on) AS oldest FROM reconciliation_items i WHERE i.entity_id = r.entity_id AND i.period = r.period "
     "AND i.profile_id = r.profile_id AND i.removed_at IS NULL) s ON true "
     "LEFT JOIN LATERAL (SELECT count(*) AS open, count(*) FILTER (WHERE x.due_on < current_date) AS overdue "
     "FROM reconciliation_action_plans x WHERE x.entity_id = r.entity_id AND x.period = r.period "
     "AND x.profile_id = r.profile_id AND x.status = 'open') a ON true "
+    "LEFT JOIN LATERAL (SELECT count(*) AS total, count(*) FILTER (WHERE y.status = 'open') AS open "
+    "FROM reconciliation_days y WHERE y.entity_id = r.entity_id AND y.period = r.period "
+    "AND y.profile_id = r.profile_id) d ON true "
     "WHERE r.entity_id = :e AND r.period = :p "
     "AND (CAST(:st AS text) IS NULL OR r.status = :st) "
     "AND (CAST(:risk AS text) IS NULL OR r.risk = :risk) "
@@ -361,7 +369,13 @@ def allowed(row: RowMapping) -> tuple[int, str]:
 
 
 def as_json(
-    row: RowMapping, *, items_minor: int, item_count: int, p: Principal | None = None, at: Moment | None = None
+    row: RowMapping,
+    *,
+    items_minor: int,
+    item_count: int,
+    p: Principal | None = None,
+    at: Moment | None = None,
+    days: tuple[int, int] = (0, 0),
 ) -> dict[str, Any]:
     out = {k: _plain(row[k]) for k in FIELDS}
     gl, supporting = row["gl_minor"], row["supporting_minor"]
@@ -378,13 +392,15 @@ def as_json(
         "allowance_from": allowed_from,
         "within_tolerance": None if left is None else within(left, allows),
         "current": None if read is None or at is None else gate.read_current(read, at.ledger_changed),
+        "days_total": days[0],  # Stage 17d-3: a daily reconciliation's business days, and those still open
+        "days_open": days[1],
     }
     if p is not None and at is not None:
-        out["allowed_actions"] = allowed_actions(p, row, left, at)
+        out["allowed_actions"] = allowed_actions(p, row, left, at, days_open=days[1])
     return out
 
 
-def allowed_actions(p: Principal, row: RowMapping, left: int | None, at: Moment) -> list[str]:
+def allowed_actions(p: Principal, row: RowMapping, left: int | None, at: Moment, *, days_open: int = 0) -> list[str]:
     """What the caller may do to the reconciliation now, by the rules its steps check, so a client offers only those.
     The steps still check every rule; a move someone else makes first can still refuse one of these."""
     if not at.takes_entries:
@@ -399,7 +415,7 @@ def allowed_actions(p: Principal, row: RowMapping, left: int | None, at: Moment)
         if status == "open":
             out.append("edit")
             answered = not checklist_gaps(row["checklist"] or [], row["checklist_answers"] or {})
-            if current and left is not None and within(left, allowed(row)[0]) and answered:
+            if current and left is not None and within(left, allowed(row)[0]) and answered and not days_open:
                 out.append("prepare")
     if reviews and status == "prepared" and row["reviewer"] == me:
         out += [*(["review"] if current and row["prepared_by"] != me else []), "send_back"]
@@ -432,7 +448,8 @@ def _items_total(tx: Connection, row: RowMapping) -> tuple[int, int]:
 def answer(tx: Connection, row: RowMapping, p: Principal) -> dict[str, Any]:
     """A reconciliation as a move answers with it."""
     total, n = _items_total(tx, row)
-    return as_json(row, items_minor=total, item_count=n, p=p, at=moment(tx, row["entity_id"], row["period"]))
+    at = moment(tx, row["entity_id"], row["period"])
+    return as_json(row, items_minor=total, item_count=n, p=p, at=at, days=recon_days.counts(tx, row))
 
 
 def item_json(item: RowMapping, period_end: date) -> dict[str, Any]:
@@ -454,6 +471,7 @@ def detail(tx: Connection, p: Principal, entity_id: str, period: str, profile_id
         item_count=len(listed),
         p=p,
         at=moment(tx, entity_id, period),
+        days=recon_days.counts(tx, row),
     )
     ages = {b: {"count": 0, "amount_minor": 0} for b in AGE_BUCKETS}
     for i in listed:
@@ -471,6 +489,7 @@ def detail(tx: Connection, p: Principal, entity_id: str, period: str, profile_id
         "items": [item_json(i, end) for i in items],
         "ages": ages,
         "schedule": schedule_json(tx, row),  # Stage 17b
+        "days": recon_days.of(tx, row),  # Stage 17d-3
         "history": history(tx, entity_id, period, profile_id),
     }
 
@@ -514,7 +533,8 @@ def page(
     _, end = periods.bounds(period)
     items = []
     for r in rows[:limit]:
-        out = as_json(r, items_minor=int(r["items_minor"]), item_count=int(r["item_count"]), p=p, at=at)
+        days = (int(r["days_total"]), int(r["days_open"]))  # Stage 17d-3
+        out = as_json(r, items_minor=int(r["items_minor"]), item_count=int(r["item_count"]), p=p, at=at, days=days)
         out["oldest_item_days"] = None if r["oldest"] is None else age_days(r["oldest"], end)
         out["open_plans"], out["overdue_plans"] = int(r["open_plans"]), int(r["overdue_plans"])  # Stage 17c-1
         items.append(out)
@@ -624,8 +644,49 @@ def _open_for_preparer(
 # ---------------------------------------------------------------------------------------------- generating
 
 
-def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, request_id: str | None) -> dict[str, Any]:
-    """Generate the reconciliations the active profiles make due for the entity in the period, carrying items."""
+def _carried(tx: Connection, key: dict[str, Any], template: str, by: str) -> dict[str, Any]:
+    """What a new reconciliation takes from its profile's previous certified one: its items still listed (with their
+    open action plans, Stage 17c-1) and its schedule's lines (Stage 17b), whose balance it then records."""
+    previous = tx.execute(_PREVIOUS, key).mappings().first()
+    n = 0 if previous is None else tx.execute(_CARRY, key | {"prev": previous["period"], "by": by}).rowcount
+    plans = 0
+    if n:  # the carried adjustments' open plans go with them
+        earlier = [r[0] for r in tx.execute(_CARRY_PLANS, key | {"by": by})]
+        if earlier:
+            tx.execute(_PLANS_CARRIED, {"by": by, "p": key["p"], "ids": earlier})
+        plans = len(earlier)
+    lines = 0
+    if template in SCHEDULED:  # its schedule, and the balance it gives
+        if previous is not None:
+            lines = _carry_lines(tx, key, previous["period"], template, by)
+        _scheduled(tx, one(tx, key["e"], key["p"], key["r"]))
+    return {
+        "carried_items": n,
+        "carried_lines": lines,
+        "carried_plans": plans,
+        "carried_from": None if previous is None else previous["period"],
+    }
+
+
+def needs_calendar(conn: Connection, entity_id: str, period: str) -> bool:
+    """Whether a profile the active set makes due in the period is daily (Stage 17d-3), so generating needs the
+    entity's calendar, read before the transaction."""
+    found = close_configs.active_recon_profiles(conn)
+    return found is not None and any(x.frequency == "daily" for x in found[0].due(entity_id, period))
+
+
+def generate(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    *,
+    p: Principal,
+    request_id: str | None,
+    calendar: recon_days.Calendar | None = None,
+) -> dict[str, Any]:
+    """Generate the reconciliations the active profiles make due for the entity in the period, carrying items; a daily
+    one with a day for each business day of ``calendar`` (Stage 17d-3). A daily profile activated after the calendar
+    was read (so none was) waits for the next generation, as one activated after this one would."""
     _turn(tx, entity_id, period)
     found = close_configs.active_recon_profiles(tx)
     if found is None:
@@ -638,9 +699,14 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
     if entity is None:
         raise _invalid("The entity isn't in the active entity set", entity_id)
     made: list[str] = []
+    waiting: list[str] = []
     carried = carried_lines = 0
     for profile in due:
         key = {"e": entity_id, "p": period, "r": profile.profile_id}
+        daily = calendar if profile.frequency == "daily" else None
+        if profile.frequency == "daily" and calendar is None:  # activated since the calendar was read (or not)
+            waiting.append(profile.profile_id)
+            continue
         created = tx.execute(
             _INSERT,
             key
@@ -667,34 +733,21 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
                 "ins": profile.instructions,
                 "by": p.user_id,
                 "ms": None if profile.matching is None else json.dumps(profile.matching.model_dump(mode="json")),
+                "cal": None if daily is None else daily.code,  # Stage 17d-3
+                "calv": None if daily is None else daily.version,
             },
         ).first()
         if created is None:  # generated already, by an earlier version or a concurrent request
             continue
-        previous = tx.execute(_PREVIOUS, key).mappings().first()
-        n = 0 if previous is None else tx.execute(_CARRY, key | {"prev": previous["period"], "by": p.user_id}).rowcount
-        carried += n
-        plans = 0
-        if n:  # Stage 17c-1: the carried adjustments' open plans go with them
-            earlier = [r[0] for r in tx.execute(_CARRY_PLANS, key | {"by": p.user_id})]
-            if earlier:
-                tx.execute(_PLANS_CARRIED, {"by": p.user_id, "p": period, "ids": earlier})
-            plans = len(earlier)
-        lines = 0
-        if profile.template in SCHEDULED:  # Stage 17b: its schedule, and the balance it gives
-            if previous is not None:
-                lines = _carry_lines(tx, key, previous["period"], profile.template, p.user_id)
-            _scheduled(tx, one(tx, entity_id, period, profile.profile_id))
-        carried_lines += lines
+        if daily is not None:  # Stage 17d-3: its days, one per business day
+            recon_days.make(tx, key, daily.days)
+        took = _carried(tx, key, profile.template, p.user_id)
+        carried += took["carried_items"]
+        carried_lines += took["carried_lines"]
         made.append(profile.profile_id)
-        detail = {
-            "profiles_id": profiles_id,
-            "version": version,
-            "carried_items": n,
-            "carried_lines": lines,
-            "carried_plans": plans,
-            "carried_from": None if previous is None else previous["period"],
-        }
+        detail = {"profiles_id": profiles_id, "version": version, **took}
+        if daily is not None:
+            detail |= {"calendar": daily.code, "calendar_version": daily.version, "days": len(daily.days)}
         _event(
             tx,
             {"entity_id": entity_id, "period": period, "profile_id": profile.profile_id},
@@ -702,6 +755,9 @@ def generate(tx: Connection, entity_id: str, period: str, *, p: Principal, reque
             p.user_id,
             detail=detail,
         )
+    if not made and waiting:
+        why = f"{', '.join(waiting[:5])} became due while generating: generate again"
+        raise _conflict("The business calendar wasn't read", why)
     if not made:
         raise _conflict("The period's reconciliations are generated", f"every one due for {entity_id} in {period}")
     payload = {
@@ -741,6 +797,10 @@ class GlRead:
     accounts: dict[str, tuple[int, int, int]]  # account -> (closing, net activity, lines in the period)
     # Stage 15e-3: each match set and side a reconciliation reads its supporting balance from, as read then
     matching: Mapping[tuple[str, str], matching_support.MatchingRead] = field(default_factory=dict)
+    # Stage 17d-3: what the ledger dates in the period for daily reconciliations' accounts, and their match sets'
+    # items open at each day's end
+    dated: Dated | None = None
+    matching_days: Mapping[tuple[str, str], matching_support.MatchingDays] = field(default_factory=dict)
 
     def balance(self, account: str) -> tuple[int, int, int]:
         return self.accounts.get(account, (0, 0, 0))
@@ -757,11 +817,21 @@ def read_gl(ctx: AppContext, p: Principal, entity_id: str, period: str, profile_
     with ctx.engine.connect() as conn:
         started: datetime = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
         supports = [r[0] for r in conn.execute(_SUPPORTS, {"e": entity_id, "p": period, "r": profile_id})]
+        daily = list(conn.execute(_DAILY, {"e": entity_id, "p": period, "r": profile_id}).mappings())
     found = balances(ctx, p, entity_id, period)
-    _, end = periods.bounds(period)
+    start, end = periods.bounds(period)
     matching = {
         matching_support.key(s): matching_support.read(ctx, p, entity_id, end, s)
         for s in {json.dumps(s, sort_keys=True): s for s in supports}.values()
+    }
+    # Stage 17d-3: the days' reads, at the month's versions
+    accounts_daily = sorted({a for r in daily for a in (r["account"], *(r["group_accounts"] or []))})
+    on_days = dated(ctx, p, entity_id, period, first_day=start, accounts=accounts_daily) if daily else None
+    matching_days = {
+        k: matching_support.read_days(
+            ctx, p, entity_id, s, first_day=start, last_day=end, version=matching[k].version if k in matching else None
+        )
+        for k, s in recon_days.supports_of(daily).items()
     }
     accounts = {
         str(a["account"]): (
@@ -771,7 +841,7 @@ def read_gl(ctx: AppContext, p: Principal, entity_id: str, period: str, profile_
         )
         for a in found["accounts"]
     }
-    return GlRead(started, accounts, matching)
+    return GlRead(started, accounts, matching, on_days, matching_days)
 
 
 def refreshable(conn: Connection, entity_id: str, period: str, profile_id: str | None, *, p: Principal) -> None:
@@ -846,6 +916,9 @@ def _record(
         supporting_moved = _scheduled(tx, row, detail)
     else:
         supporting_moved = _computed(tx, row, detail) if row["supporting_source"] != "entered" else False
+    if row["frequency"] == "daily":  # Stage 17d-3: its days, read with it
+        detail["days"] = _days(tx, row, read, gl, activity)
+        supporting_moved = supporting_moved or detail["days"]["moved"] > 0
     if row["status"] != "open" and (gl != row["gl_minor"] or supporting_moved):
         tx.execute(_RESET, _key(row))
         detail["reset_from"] = row["status"]
@@ -915,6 +988,22 @@ def _matched(tx: Connection, row: RowMapping, read: GlRead, detail: dict[str, An
     return row["supporting_minor"] is not None and value != row["supporting_minor"]
 
 
+def _days(tx: Connection, row: RowMapping, read: GlRead, gl: int, activity: int) -> dict[str, Any]:
+    """Record the refresh's read on a daily reconciliation's days (Stage 17d-3)."""
+    support = row["matching_support"] if row["supporting_source"] == "match_set" else None
+    month = None if support is None else read.matching.get(matching_support.key(support))
+    found = recon_days.DaysRead(
+        started=read.started,
+        accounts=(row["account"], *(row["group_accounts"] or [])),
+        closing_minor=gl,
+        activity_minor=activity,
+        dated=read.dated,
+        matching=None if support is None else read.matching_days.get(matching_support.key(support)),
+        oldest_open=None if month is None else month.oldest_open,
+    )
+    return recon_days.record(tx, _reload(tx, row), found)
+
+
 def matching_evidence(row: RowMapping) -> dict[str, Any] | None:
     """What the matched rule checks (Stage 17a), from the reconciliation's last read of its match set: the latest run,
     whether it settled after the period's end, and the age then of the oldest item still open."""
@@ -937,6 +1026,9 @@ def matching_evidence(row: RowMapping) -> dict[str, Any] | None:
 def _try_rule(tx: Connection, row: RowMapping) -> tuple[bool, dict[str, Any]]:
     """Try an open reconciliation's auto-certification rule on its recorded balances, certifying it if it holds."""
     rule = row["auto_rule"]
+    days, days_open = recon_days.counts(tx, row)
+    if days_open:  # Stage 17d-3: the month waits for its days
+        return False, {"rule": rule, "reason": f"{days_open} of its {days} days are open"}
     total, _ = _items_total(tx, row)
     previous = tx.execute(_PREVIOUS, _key(row)).mappings().first()
     supporting, source = row["supporting_minor"], "entered" if row["supporting_source"] == "entered" else "computed"
@@ -1453,6 +1545,41 @@ def answer_checklist(
     return new
 
 
+def explain_day(
+    tx: Connection,
+    entity_id: str,
+    period: str,
+    profile_id: str,
+    day: date,
+    *,
+    p: Principal,
+    explanation: str,
+    supporting_minor: int | None,
+    request_id: str | None,
+) -> RowMapping:
+    """Its preparer explains one open day of a daily reconciliation while it is open (Stage 17d-3): a bank day with
+    the statement's closing balance for it. The history keeps the day's balances as explained."""
+    row = _open_for_preparer(tx, entity_id, period, profile_id, p=p, verb="explain a day of")
+    before, now = recon_days.explain(
+        tx, row, day, by=p.user_id, explanation=explanation.strip(), supporting_minor=supporting_minor
+    )
+    tx.execute(_TOUCH, _key(row))
+    new = _reload(tx, row)
+    gl, supporting = now["gl_minor"], now["supporting_minor"]
+    detail = {
+        "day": day.isoformat(),
+        "gl_minor": gl,
+        "supporting_minor": supporting,
+        "difference_minor": None if gl is None or supporting is None else gl - supporting,
+        "was": before["status"],
+    }
+    _event(tx, new, "explain_day", p.user_id, note=explanation.strip(), detail=detail)
+    _audit(
+        tx, p.user_id, "explain_day", new, request_id, day=day.isoformat(), difference_minor=detail["difference_minor"]
+    )
+    return new
+
+
 def _affirmed(row: RowMapping, step: str, affirmed: str | None) -> dict[str, Any]:
     """Check the sign-off affirmed the reconciliation's statement for ``step``, if it has one (Stage 17c-2); what the
     history records of it."""
@@ -1487,6 +1614,10 @@ def prepare(
         raise _conflict("The checklist isn't answered", f"answer {', '.join(gaps)}, and say why for every no")
     if row["gl_read_at"] is None:
         raise _conflict("Refresh the GL balance first")
+    days, days_open = recon_days.counts(tx, row)
+    if days_open:  # Stage 17d-3
+        why = f"{days_open} of its {days} days are open: each is certified by its rule or explained"
+        raise _conflict("The reconciliation's days aren't done", why)
     if row["supporting_minor"] is None and row["supporting_source"] != "entered":
         why = f"start a supporting-balances run for {entity_id}, then refresh"
         raise _conflict("No supporting-balances run has computed its balance", why)

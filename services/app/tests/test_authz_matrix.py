@@ -433,6 +433,7 @@ RECONCILIATION_ROWS: list[tuple[str, str, Rule, Any]] = [  # Stage 8c: assigned 
     ("POST", RCO + "/plans/{plan_id}:done", in_us01(CLOSE_PREPARERS), {"note": "matrix"}),
     ("GET", RC + "/action-plans", in_us01(READERS), None),
     ("POST", RCO + ":answer", in_us01(CLOSE_PREPARERS), {"answers": [{"question_id": "q", "answer": "yes"}]}),
+    ("POST", RCO + "/days/{day}:explain", in_us01(CLOSE_PREPARERS), {"explanation": "matrix"}),  # Stage 17d-3
     ("POST", RCO + ":prepare", in_us01(CLOSE_PREPARERS), None),
     ("POST", RCO + ":review", in_us01(CLOSE_REVIEWERS), None),
     ("POST", RCO + ":approve", in_us01(CLOSE_REVIEWERS), None),
@@ -806,6 +807,7 @@ def _close_world(engine: Engine) -> dict[str, str]:
         "item_id": str(item_id),
         "line_id": str(uuid.UUID(int=17)),  # Stage 17b: the preparer's refusal comes before the line is looked for
         "plan_id": str(plan_id),  # Stage 17c-1
+        "day": "2026-09-01",  # Stage 17d-3: the preparer's refusal comes before the day is looked for
         "supporting_run_id": str(supporting_run),
         "erasure_id": str(erasure_id),
     }

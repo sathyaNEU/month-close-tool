@@ -26,8 +26,27 @@ A reconciliation profile named one account. Accounts that are reconciled togethe
 - **Problems are told as they are made,** by the contract's own rules for a profile and for the set. The server still checks the chart, the entities, the match sets and the people's roles on save and activation, and the builder shows its refusals.
 - **Its messages travel with it.** A page loaded on demand may keep its own messages (`messagesOf`), so the shell, whose size is budgeted, doesn't carry them. The builder is the first to do so; the shell's catalog keeps the words other pages share.
 
+### Daily reconciliations (17d-3)
+
+- **Which profiles:** `frequency: daily`, for a bank reconciliation or one a match set supports; due every month, as a monthly one is. The contract refuses it for any other.
+- **Days from the calendar.** The month's reconciliation is generated with a day for each business day of the entity's calendar in the period, read through the read path's calendar lookup before the transaction. The calendar's code and version stay on the reconciliation. Without a calendar for the entity, or one that doesn't cover the period, generating refuses. A daily profile activated after the calendar was read waits for the next generation.
+- **A day's GL balance** is the period's closing balance less what the ledger dates after the day. What is dated comes from the GL's detail through the read path: the subledger lines each GL rollup line sums, and the posted journals' lines, in the functional currency, by account, day and side. The period's lines dated before its first day (prior-period adjustments) count from it.
+  - The read path gains `ledger.subledger_lines` with only a line's id, entity, period, account, accounting date, side and functional amount, never its dimensions, descriptions or event; `ledger.journal_lines` gains its accounting date. On Databricks the app already reads the `ledger` schema.
+  - **A read is recorded only when it ties:** the period's detail sums to the GL's activity for the reconciliation's accounts. A journaling run caught half-written leaves the days as they were, and the refresh's history says why.
+- **A match set's day** holds the side's items open at the day's end, from five grouped reads at the version the month's read pinned: what was open the day before the period, the still-unmatched and the matched items dated in the period by day, and the matched ones by the day they cleared. An item is open from its date until its match cleared, so the sums are exact.
+  - To group by the clearing date, which is nullable, the query contract now lets a nullable column group when the spec filters on it: a filter's value is never null, so no group has a null key. Spark, the warehouse's SQL and the reference agree.
+- **A day is done** when the matched rule certifies it (the match set's latest run settled after the day, the difference within the allowance, no item still open older than the profile's limit at the day's end), or its preparer explains it, with the statement's balance for a bank day.
+  - A day is explained only by the reconciliation's preparer, while the reconciliation is open, on balances read after the day ended.
+  - A refresh that finds a done day's balances moved opens it again, and a signed-off month with it.
+- **The month waits for its days:** it isn't prepared, and its rule doesn't certify it, while a day is open.
+- **Recorded:** `reconciliation_days` (migration 0039), insert-only for the day and its reconciliation, never deleted; the event `explain_day` in the history and the audit chain; and reconciliation_days.csv in the evidence pack.
+- **The sample stays as it is.** A daily profile there would need a calendar and day reads in every test that generates the sample. The stack and browser tests add their own to the active set.
+
 ## Consequences
 
 - Accounts reconciled together have one reconciliation, one supporting balance and one sign-off.
 - A group's accounts are reconciled only through it: each can't have a profile of its own in the same entity.
 - Profiles are built and reviewed on screen, without editing JSON, and every field a profile has is reachable from the form.
+- A cash or clearing account can be reconciled each business day. With a match set and the matched rule, most days certify themselves, so a preparer explains only the days that differ, while the month is still open.
+- A refresh of a daily reconciliation costs more reads: per chunk of 16 accounts, four of the ledger's detail, and per match set five more. The days of a month share them.
+- The ledger's detail lines are now readable through the app's typed specs, so the read path's allowlist covers one more table (threat T93).

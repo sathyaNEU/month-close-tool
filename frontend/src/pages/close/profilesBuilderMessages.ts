@@ -44,6 +44,7 @@ export const PROFILES_BUILDER = {
   "problem.matching": "A supporting balance from a match set names the match set, and only then.",
   "problem.schedule": "A prepaid or accrual template's supporting balance is its schedule, and only theirs.",
   "problem.bank_entered": "A bank reconciliation's supporting balance is the statement's, entered.",
+  "problem.daily": "A daily reconciliation is a bank reconciliation or one a match set supports.",
   "problem.matched_needs_match_set": "Only a profile supported by a match set is certified by its matching.",
   "problem.stale_only_matched": "The oldest open item's limit belongs to the matching rule.",
   "problem.stale_days": "The limit is 1 to 3,650 days.",

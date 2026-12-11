@@ -52,6 +52,7 @@ TABLES = {
     "journal_links",
     "reconciliation_schedule_lines",  # Stage 17b
     "reconciliation_action_plans",  # Stage 17c-1
+    "reconciliation_days",  # Stage 17d-3
 }  # fmt: skip
 
 
@@ -174,6 +175,10 @@ def test_up_down_up_is_clean_and_keeps_the_privilege_rules(engine: Engine, admin
         "UPDATE reconciliation_action_plans SET owner = 'someone'",  # Stage 17c-1: a plan's owner, due date...
         "UPDATE reconciliation_action_plans SET action = 'rewritten'",  # ...and what it said stay as set
         "DELETE FROM reconciliation_action_plans",  # ...and it is closed, never deleted
+        "UPDATE reconciliation_days SET day = '2026-01-02'",  # Stage 17d-3: a day stays the day it was made for...
+        "UPDATE reconciliation_days SET profile_id = 'other'",  # ...of the reconciliation it was made with...
+        "DELETE FROM reconciliation_days",  # ...and is never deleted
+        "TRUNCATE reconciliation_days",
     ):
         with pytest.raises(ProgrammingError, match="permission denied"), engine.begin() as tx:
             tx.execute(text(statement))

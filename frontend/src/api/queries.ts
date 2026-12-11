@@ -31,6 +31,7 @@ import {
   type NewReconItem,
   type ActionPlanQuery,
   type ChecklistAnswer,
+  type DayExplanation,
   type NewActionPlan,
   type NewScheduleLine,
   type NewView,
@@ -534,7 +535,25 @@ export function useReconciliationChanges(entityId: string, period: string) {
       api.answerChecklist(entityId, period, profileId, answers, newId()),
     onSuccess: refresh,
   });
-  return { generate, refreshAll, move, addItem, moveItem, addLine, moveLine, setPlan, completePlan, answer };
+  // Stage 17d-3: a daily reconciliation's day explained
+  const explainDay = useMutation({
+    mutationFn: ({ profileId, day, body }: { profileId: string; day: string; body: DayExplanation }) =>
+      api.explainDay(entityId, period, profileId, day, body, newId()),
+    onSuccess: refresh,
+  });
+  return {
+    generate,
+    refreshAll,
+    move,
+    addItem,
+    moveItem,
+    addLine,
+    moveLine,
+    setPlan,
+    completePlan,
+    answer,
+    explainDay,
+  };
 }
 
 /** An entity's supporting-balances runs, refreshed while one is working (Stage 8c-2). */

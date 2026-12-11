@@ -151,7 +151,7 @@ What's missing is mostly around that core:
 
 - **17d-1, account groups** (detailed here).
 - **17d-2, the profiles builder:** the profile set's profiles in a grid, each edited in a form beside the JSON, every field 17a to 17d-1 added included, under maker-checker as now.
-- **17d-3, daily reconciliations:** for bank and match-set profiles, one reconciliation day per business day of the entity's calendar, each with that day's balances, certified by the matched rule or explained by the preparer. The month's reconciliation waits for its days. This needs a day-end GL balance from the read path.
+- **17d-3, daily reconciliations** (detailed below): for bank and match-set profiles, one reconciliation day per business day of the entity's calendar, each with that day's balances, certified by the matched rule or explained by the preparer. The month's reconciliation waits for its days. This needs a day-end GL balance from the read path.
 - **17d-4, quantity reconciliations:** a profile that measures units, its book side read from a registered table and its supporting side entered, its tolerance in units.
 
 **17d-1, account groups.**
@@ -177,6 +177,59 @@ What's missing is mostly around that core:
   - its checklist's questions, and its instructions.
 - **Problems are shown as they are made,** by the contract's rules (people, risk and approver, the supporting source and template, the rules, the group, the checklist) and the set's (ids, and an account twice in an entity). The server checks the chart, the entities, the match sets and the people's roles on save, as it does now.
 - **Tests:** Vitest for the specification's reading, defaults and problems, and the builder on screen (a sample set laid out and written back unchanged; a profile added and edited); a browser test with axe (a profile set built on screen and saved as a draft); gate 17d2.
+
+**17d-3, daily reconciliations** (detailed 2026-12-10, before building it).
+
+- **Which profiles:** a profile's frequency may be `daily`, for a bank reconciliation (the statement's balance each day) or one a match set supports (its items open at each day's end). A daily profile is due every month, as a monthly one is.
+- **Its days:** the month's reconciliation is generated as now, with a *reconciliation day* for each business day of the entity's calendar in the period.
+  - The calendar is read through the read path's calendar lookup before the transaction, as close checklists read it. Its code and version are kept on the reconciliation.
+  - With no calendar, or one that doesn't cover the period, generating refuses and names it.
+- **A day's GL balance** is the period's closing balance less what the ledger dates after that day.
+  - What is dated comes from the GL's detail, through the read path:
+    - the subledger lines the journaling job writes (each GL rollup line is the sum of its lines, and every line has its accounting date);
+    - the posted journals' lines.
+  - Both are read in the functional currency by account, day and side: those of the period dated on or after its first day by day, and those dated before it (prior-period adjustments, which count from the first day) by account alone.
+  - The read path gains one table, `ledger.subledger_lines`, with only its line id, entity, period, account, accounting date, side and functional amount: never its dimensions, descriptions or events. `ledger.journal_lines` gains its accounting date.
+  - **A read is recorded only when it ties:** the period's detail sums to the GL's activity (the rollups and journals) for each account. Otherwise the days keep their last read, and the refresh says why.
+- **A day's supporting balance:**
+  - **bank:** the statement's closing balance for the day, entered by the preparer when they explain the day;
+  - **match set:** the side's items open at the day's end. Five grouped reads, at the version the month's read pinned, give every day at once:
+    - the items open the day before the period starts;
+    - the still-unmatched items dated in the period, by day;
+    - the matched items dated in the period, by day;
+    - the matched items by the day they cleared.
+- **A day is done** when the matched rule certifies it, or the preparer explains it.
+  - **The rule certifies a day** when the match set's latest run settled after the day, the difference is within the allowance, and no item still open is older than the profile's limit at the day's end.
+  - **The preparer explains a day** with a note, plus the statement's balance for a bank day. Only a day that ended before the last read can be explained, and only while the month's reconciliation is open.
+  - A refresh that finds a done day's balances moved opens it again, and the month with it if it was prepared.
+- **The month waits for its days:** it isn't prepared, and its rule doesn't certify it, while a day is open.
+- **Migration 0039:**
+  - `reconciliation_days`: one row per business day, with its balances and read, its status (open, certified or explained), the explanation, and the rule's evidence;
+  - the reconciliation's calendar code and version;
+  - the `daily` frequency;
+  - the event `explain_day`.
+- **The API:** a reconciliation carries its `days` (each day's balances, difference, status, and explanation or evidence) and their counts. The period's list carries `days_total` and `days_open`. POST `.../days/{day}:explain` is new.
+- **On screen:**
+  - the reconciliation page has a days panel: each business day's GL and supporting balances, the difference and the status, and a form to explain an open day;
+  - the list shows the days done;
+  - the profiles builder offers the daily frequency.
+- **The evidence pack** gains reconciliation_days.csv.
+- **Tests:**
+  - **The contract:** daily only for bank or match-set profiles; the day-end and open-each-day sums.
+  - **The app:**
+    - days generated from the calendar, and generating refused without one;
+    - the day-end GL from the detail, with prior-period lines counted from the first day, and a read that doesn't tie not recorded;
+    - a match set's days certified by the rule, and refused for a late run or a stale item;
+    - a bank day explained with its statement's balance;
+    - the month refused while a day is open, and a moved day opened again.
+  - **The read path:** the new table's columns, and a Spark test of the day read.
+  - **Vitest** for the days panel.
+  - **A stack test:** a daily reconciliation's days read on Spark from the stack's ledger and a match set.
+  - **A browser test with axe:** a daily bank reconciliation's day explained on screen.
+  - **Gate 17d3.**
+- **The sample stays as it is:** a daily profile there would need a calendar and day reads in every test that generates the sample. The stack and browser tests add their own daily profile to the active set, as the 15e-3 stack test does.
+
+> **17d-3 as built (2026-12-11):** [ADR-0047](../adr/0047-reconciliation-groups-daily-quantities-builder.md) records it ([stage-17d3-summary.md](stage-17d3-summary.md)). Grouping the matched items by the day they cleared needed one change to the query contract: a nullable column may group when the spec filters on it, since a filter's value is never null. A daily profile activated after the calendar was read waits for the next generation, rather than failing it. The idempotency replay's sample set gains a daily bank profile of its own.
 
 ## Gates (outline)
 

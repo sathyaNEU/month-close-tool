@@ -377,6 +377,11 @@ function Rows({ entity, period, rows, exponent }: {
                 {t("recs.stale")}
               </Badge>
             )}
+            {data.days_total > 0 && ( // Stage 17d-3: a daily reconciliation's days done
+              <Badge size="xs" color={data.days_open === 0 ? "teal" : "gray"} variant="light" radius="sm" tt="none">
+                {t("recs.daysDone", { done: data.days_total - data.days_open, total: data.days_total })}
+              </Badge>
+            )}
           </Group>
         ),
     },

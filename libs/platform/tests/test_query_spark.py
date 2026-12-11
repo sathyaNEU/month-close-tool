@@ -184,7 +184,8 @@ STORED = StructType(
 
 def test_stored_dates_ints_and_timestamps_are_read_as_the_read_paths_types(spark: SparkSession, tmp_path: Path) -> None:
     """The DataFrame backend and the rendered SQL read a date as its ISO string, an int as a bigint and a timestamp as
-    its microseconds since the epoch, whatever the session's time zone: filters, order and groups as the reference."""
+    its microseconds since the epoch, whatever the session's time zone: filters, order and groups as the reference;
+    a nullable date grouped once a filter leaves its nulls out (Stage 17d-3)."""
     start = datetime(2026, 7, 1, 23, 30, 15, 250_000, tzinfo=UTC)
     stored = [
         (
@@ -235,6 +236,13 @@ def test_stored_dates_ints_and_timestamps_are_read_as_the_read_paths_types(spark
             group_by=("due",),
             aggregates=(Aggregate("count", "rows"),),
             filters=(Prefix("day", "2026-07"),),
+        ),
+        QuerySpec(  # Stage 17d-3: a nullable date groups once a filter leaves its nulls out, as a day's reads do
+            READ_AS.key,
+            (),
+            group_by=("day", "n"),
+            aggregates=(Aggregate("count", "rows"), Aggregate("sum", "total", "at")),
+            filters=(Range("day", "2026-07-01", None),),
         ),
     ]
     everyone = frozenset({"US01", "EU01"})

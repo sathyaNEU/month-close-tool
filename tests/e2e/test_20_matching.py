@@ -547,8 +547,9 @@ def _journaling_ready(alice: User, dave: User) -> None:
 
 
 def _profiles_with(alice: User, dave: User, profile: dict[str, Any]) -> None:
-    """The active reconciliation profiles (the sample's if none are) with ``profile`` in place of an earlier run's, as
-    their next version: one set is active at a time, and the browser suite's sample data keeps the one it finds."""
+    """The active reconciliation profiles (the sample's if none are) with ``profile`` in place of an earlier run's (of
+    its id's prefix: ``e2e_ms_``, or 17d-3's ``e2e_day_``), as their next version: one set is active at a time, and
+    the browser suite's sample data keeps the one it finds."""
     body = _sample("reconciliation-profiles-sample_reconciliations")
     spec, effective = body["spec"], date.fromisoformat(body["effective_from"])
     for config in alice.http.get(RECON_PROFILES).json()["items"]:
@@ -558,7 +559,8 @@ def _profiles_with(alice: User, dave: User, profile: dict[str, Any]) -> None:
                 url = f"{RECON_PROFILES}/{v['config_id']}/versions/{v['version']}"
                 spec = alice.http.get(url).json()["spec"]
                 effective = date.fromisoformat(v["effective_from"]) + timedelta(days=1)  # a new version starts later
-    spec["profiles"] = [p for p in spec["profiles"] if not p["profile_id"].startswith("e2e_ms_")] + [profile]
+    prefix = profile["profile_id"].rsplit("_", 1)[0] + "_"
+    spec["profiles"] = [p for p in spec["profiles"] if not p["profile_id"].startswith(prefix)] + [profile]
     _make_active(alice, dave, "reconciliation-profiles", {"effective_from": effective.isoformat(), "spec": spec})
 
 
@@ -691,3 +693,50 @@ def test_a_reconciliation_counts_a_match_sets_items_open_at_its_end() -> None:
     cancelled = _post(alice, f"{url}:cancel", etag=alice.http.get(url).headers["ETag"])
     assert cancelled.status_code == 200, cancelled.text
     assert _links(alice, ms, p2) == [("journal", False, None)]
+
+
+def test_a_daily_reconciliations_days_are_read_on_spark() -> None:
+    """Stage 17d-3: a daily reconciliation of the payouts not yet in the bank (a profile of its own, on a free account)
+    has a day for each of October's business days on US01's calendar in the lake. A refresh reads each day's GL
+    balance from the ledger's detail and the payouts open at each day's end, through Spark Connect; the month waits for
+    its days, and a day is explained by its preparer."""
+    alice, dave = User("alice"), User("dave")
+    suffix = uuid.uuid4().hex[:8]
+    _journaling_ready(alice, dave)
+    ms, payouts, _ = _late_credit(alice, dave, f"d{suffix}")
+    profile_id = f"e2e_day_{suffix}"
+    _profiles_with(alice, dave, {
+        "profile_id": profile_id, "name": "Stripe payouts not yet in the bank, each business day", "account": "1130",
+        "entities": ["US01"], "frequency": "daily", "risk": "medium", "preparer": "1001", "reviewer": "1004",
+        "approver": None, "auto_certify": "matched", "stale_after_days": 3650, "supporting": "match_set",
+        "tolerance_minor": {}, "instructions": "", "matching": {"match_set_id": ms, "side": "a", "negate": False},
+    })  # fmt: skip
+    if dave.http.get(f"/api/v1/periods/US01/{OCTOBER}").status_code == 404:
+        assert _post(dave, "/api/v1/periods", {"entity_id": "US01", "period": OCTOBER}).status_code == 201
+    made = _post(dave, "/api/v1/reconciliations", {"entity_id": "US01", "period": OCTOBER})
+    assert made.status_code == 201, made.text
+    assert profile_id in made.json()["generated"]
+    one = f"/api/v1/reconciliations/US01/{OCTOBER}/{profile_id}"
+
+    month = _refreshed(alice, one)
+    found = alice.http.get(one).json()
+    days = found["days"]
+    weekdays = [d for d in range(1, 32) if date(2026, 10, d).weekday() < 5]
+    assert 20 <= len(days) <= len(weekdays) == 22  # October's weekdays, less US_FED's holidays in it
+    assert all(date.fromisoformat(d["day"]).weekday() < 5 for d in days)
+    assert (found["calendar_code"], found["days_total"]) == ("US_FED", len(days))
+    refreshed = [e for e in found["history"] if e["action"] == "refresh"][-1]["detail"]["days"]
+    assert refreshed["gl"] == "read", refreshed  # the ledger's detail ties to its GL for 1130
+    assert all(d["gl_minor"] is not None and d["reached"] for d in days)
+    if month["activity_minor"] == 0:  # nothing dated in October: every day's balance is the month's
+        assert {d["gl_minor"] for d in days} == {month["gl_minor"]}
+    total = sum(int(p["amount_minor"]) for p in payouts)
+    assert {d["supporting_minor"] for d in days} == {total}  # tiny's payouts are July's, open all October
+    assert {d["matching_read"]["open_items"] for d in days} == {3}
+    assert month["days_open"] == sum(1 for d in days if d["status"] == "open")
+    first = days[0]
+    if first["status"] == "open":  # unless the GL holds exactly the payouts, the day differs, and is explained
+        assert _post(alice, f"{one}:prepare").status_code == 409  # the month waits for its days
+        explained = _post(alice, f"{one}/days/{first['day']}:explain", {"explanation": "Payouts in transit."})
+        assert explained.status_code == 200, explained.text
+        assert explained.json()["days_open"] == month["days_open"] - 1

@@ -1,5 +1,14 @@
 # Where we are, and what happens next (resume note)
 
+## Progress checkpoint (2026-12-11, past midnight: 17d-3 built)
+
+- **17d-3 built** ([stage-17d3-summary.md](stage-17d3-summary.md), [ADR-0047](../adr/0047-reconciliation-groups-daily-quantities-builder.md)): a bank or match-set profile can be daily, with a day for each business day of the entity's calendar. Each day's GL balance comes from the ledger's detail lines, and its supporting balance from the statement or the match set. The matched rule certifies days, the preparer explains the rest, and the month waits for them.
+  - Migration 0039. The read path gains the ledger's detail lines (only what a balance needs; threat T93), and a filtered nullable column may group.
+  - Gate 17d3.
+- **Running now:** the shared gates run of 15e-2 to 16e-1 at 21affa2.
+- **Next:** that run's reports; a shared run of 16e2 to 17d3; then 17d-4, quantity reconciliations, detailed first.
+- **Waiting for you:** as below.
+
 ## Progress checkpoint (2026-12-10, late night: 17d-2 built)
 
 - **17d-2 built** ([stage-17d2-summary.md](stage-17d2-summary.md), [ADR-0047](../adr/0047-reconciliation-groups-daily-quantities-builder.md)): reconciliation profiles built on screen, every field in a form beside the JSON, problems shown as they are made. The builder's words load with it, keeping the shell within its budget. Gate 17d2.

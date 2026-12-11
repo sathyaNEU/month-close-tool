@@ -6406,6 +6406,100 @@ def _gate_17d2() -> Gate:
 GATES["17d2"] = _gate_17d2()
 
 
+def _adr_17d3(_: dict[str, StepResult]) -> tuple[bool, str]:
+    adr = REPO / "docs/adr/0047-reconciliation-groups-daily-quantities-builder.md"
+    content = adr.read_text(encoding="utf-8") if adr.exists() else ""
+    recorded = "### Daily reconciliations (17d-3)" in content
+    return recorded, f"ADR-0047 {'records' if recorded else 'does not record'} 17d-3's decisions"
+
+
+_17D3_CRITERIA: list[tuple[str, Callable[[dict[str, StepResult]], tuple[bool, str]]]] = [
+    (
+        "A daily reconciliation is a bank one or one a match set supports, due every month; a day's GL balance is the "
+        "period's closing less what is dated after it; a side's items open at each day's end are the opening and "
+        "what is dated less what cleared; the matched rule says when a day, not the period, ended",
+        lambda _: _tests(
+            "unit",
+            "test_reconciliation::test_a_daily_reconciliation_is_a_bank_one",
+            "test_reconciliation::test_a_days_gl_balance_is_the_closing",
+            "test_reconciliation::test_a_sides_items_open_at_each_days_end",
+            "test_reconciliation::test_the_matched_rule_says_what_ended_for_a_day",
+            at_least=4,
+        ),
+    ),
+    (
+        "The read path reads the ledger's detail lines with only their account, date, side and functional amount, "
+        "and a posted journal line's date; a nullable column groups once a filter leaves its nulls out, on Spark and "
+        "in the warehouse's SQL as in the reference",
+        lambda _: _combine(
+            _tests(
+                "unit",
+                "test_registry_holds_only_the_allowlisted_tables",
+                "test_a_nullable_column_groups_once_a_filter_leaves_its_nulls_out",
+                "test_every_queryable_column_is_its_tables_column",
+                at_least=3,
+            ),
+            _tests("platform", "test_stored_dates_ints_and_timestamps"),
+        ),
+    ),
+    (
+        "A daily profile's reconciliation has a day for each business day of the entity's calendar, and generating "
+        "refuses without one; a day's GL balance comes from the ledger's detail, prior-period lines from the first "
+        "day, and a read that doesn't tie isn't recorded; a match set's days are certified by the matched rule, and "
+        "left open for a late run, a stale item or a difference; a bank day is explained with its statement's "
+        "balance, only once read after it ended; the month waits for its days, and a moved day is open again; the "
+        "evidence pack holds each day; migration 0039 goes down and up again",
+        lambda _: _combine(
+            _tests("app", "test_reconciliation_days::", at_least=7),
+            _tests("app", "test_up_down_up_is_clean_and_keeps_the_privilege_rules"),
+        ),
+    ),
+    (
+        "Explaining a day is in the access matrix, and replays without a second effect",
+        lambda _: _tests(
+            "app",
+            "test_authz_matrix::test_the_matrix_covers_every_operation",
+            "test_every_post_replays_byte_identically_without_a_second_effect",
+            at_least=2,
+        ),
+    ),
+    (
+        "On screen, each day's balances, difference and state, the days done counted, and an open day explained by "
+        "its preparer: a bank day with its statement's balance, a match set's without one",
+        lambda r: _combine(_vitest(r, at_least=185), _vitest_file(r, "src/pages/close/days.test.tsx")),
+    ),
+    (
+        "On the stack, a daily reconciliation's days read through Spark Connect from the ledger and a match set, the "
+        "month waiting for them",
+        lambda _: _tests("e2e", "test_a_daily_reconciliations_days_are_read_on_spark"),
+    ),
+    (
+        "In the browser with axe: a daily bank reconciliation's GL balances read, and an open day explained with the "
+        "statement's balance",
+        lambda _: _browser_tests(
+            "a daily reconciliation's day is explained by its preparer with the statement's balance"
+        ),
+    ),
+    ("ADR-0047 records 17d-3's decisions", _adr_17d3),
+]
+
+
+def _gate_17d3() -> Gate:
+    regression = [
+        (name if name.startswith("Regression (") else f"Regression (17d-2): {name}", check)
+        for name, check in GATES["17d2"].criteria
+    ]
+    return Gate(
+        number="17d3",
+        title="Stage 17d-3: daily reconciliations",
+        steps=_12a_steps("17d3"),
+        criteria=[*_17D3_CRITERIA, *regression],
+    )
+
+
+GATES["17d3"] = _gate_17d3()
+
+
 def _environment(head: str, clean: bool) -> list[tuple[str, str]]:
     """The machine, and the commit as the run found it when it started (a commit made during the run is not it)."""
 

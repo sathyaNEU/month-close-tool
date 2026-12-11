@@ -115,7 +115,8 @@
           "default": "monthly",
           "enum": [
             "monthly",
-            "quarterly"
+            "quarterly",
+            "daily"
           ],
           "title": "Frequency",
           "type": "string"

@@ -23,9 +23,11 @@ from close_contracts.config.reconciliation import (
     amortized_in,
     auto_certifies,
     checklist_gaps,
+    day_end_balances,
     last_month,
     month_after,
     months_from,
+    open_each_day,
     previous_period,
     schedule_balance,
     statement_sha256,
@@ -353,3 +355,47 @@ def test_a_group_reconciles_more_accounts_as_one() -> None:
         profiles_id="groups", name="G", profiles=(profile(group=["1130"], entities=["US01"]), elsewhere)
     )
     assert len(both.profiles) == 2  # one entity each
+
+
+def test_a_daily_reconciliation_is_a_bank_one_or_one_a_match_set_supports() -> None:
+    """Stage 17d-3: due every month, as a monthly one is; a day for each business day."""
+    bank = profile(frequency="daily", template="bank")
+    matched = profile(frequency="daily", supporting="match_set", matching={"match_set_id": "ms_1", "side": "a"})
+    assert bank.due_in("2026-01")  # every month, not each quarter's last
+    assert matched.due_in("2026-02")
+    for fields in ({}, {"supporting": "psp_balance"}, {"template": "accrual", "supporting": "schedule"}):
+        with pytest.raises(ValidationError, match="a daily reconciliation is a bank reconciliation"):
+            profile(frequency="daily", **fields)
+
+
+def test_a_days_gl_balance_is_the_closing_less_what_is_dated_after_it() -> None:
+    """Stage 17d-3: what is dated before the period's first day counts from it; days in any order."""
+    on = date.fromisoformat
+    dated = {on("2026-09-03"): 3_000, on("2026-09-15"): 6_000, on("2026-09-21"): -2_000}
+    days = [on("2026-09-01"), on("2026-09-03"), on("2026-09-14"), on("2026-09-21"), on("2026-09-30")]
+    assert day_end_balances(57_500, dated, days) == [50_500, 53_500, 53_500, 57_500, 57_500]
+    assert day_end_balances(100, {}, [on("2026-09-01")]) == [100]
+
+
+def test_a_sides_items_open_at_each_days_end_are_the_opening_and_whats_dated_less_whats_cleared() -> None:
+    """Stage 17d-3: an item is open from its date to the day its match cleared."""
+    on = date.fromisoformat
+    days = [on("2026-09-09"), on("2026-09-10"), on("2026-09-11"), on("2026-09-14"), on("2026-09-22")]
+    dated = {on("2026-09-10"): 2_000, on("2026-09-22"): 300}
+    cleared = {on("2026-09-14"): 2_000}
+    assert open_each_day(1_000, dated, cleared, days) == [1_000, 3_000, 3_000, 1_000, 1_300]
+
+
+def test_the_matched_rule_says_what_ended_for_a_day() -> None:
+    """Stage 17d-3: a day's rule reads as the day's, not the period's."""
+    day = {"run_id": "r", "after_period_end": False, "oldest_open_days": None, "stale_after_days": 30}
+    ok, evidence = auto_certifies(
+        "matched", gl_minor=1, supporting_minor=1, unexplained_minor=0, tolerance_minor=0, activity_minor=0,
+        lines=0, previous=None, matching=day | {"ended": "the day"},
+    )  # fmt: skip
+    assert (ok, evidence["reason"]) == (False, "the match set's latest run settled before the day ended")
+    ok, evidence = auto_certifies(
+        "matched", gl_minor=1, supporting_minor=1, unexplained_minor=0, tolerance_minor=0, activity_minor=0,
+        lines=0, previous=None, matching=day | {"after_period_end": True, "oldest_open_days": 31},
+    )  # fmt: skip
+    assert (ok, evidence["reason"]) == (False, "an item still open was 31 days old when the period ended")

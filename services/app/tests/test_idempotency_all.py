@@ -385,11 +385,13 @@ def _reconciliations(r: Replayer, client: TestClient, ctx: AppContext, fake: Fak
     through every move."""
     base, config_id = "/api/v1/reconciliation-profiles", "sample_reconciliations"
     body = _journaling_body("reconciliation-profiles", config_id)
+    body["spec"]["profiles"].append(DAILY)  # Stage 17d-3: a daily bank reconciliation, on an account no other has
     active = _flow(r, base, config_id, body["spec"], body["effective_from"])
     _versions_and_rejection(r, "reconciliation-profiles", config_id, body, 2)
     rc, october = "/api/v1/reconciliations", {"entity_id": "US01", "period": "2026-10"}
     made = r.post(rc, rc, ADMIN, october)
-    monthly = ["carrier_accrual", "cash_operating", "psp_clearing", "seller_payables", "stored_value", "suspense"]
+    monthly = ["carrier_accrual", "cash_operating", "daily_payouts", "psp_clearing", "seller_payables", "stored_value",
+               "suspense"]  # fmt: skip
     assert sorted(made["generated"]) == monthly  # the quarterly reserve isn't due in October
     refreshed = r.post(f"{rc}:refresh", f"{rc}:refresh", ADMIN, october, writes=2)  # the reads; suspense certified
     assert refreshed["auto_certified"] == ["suspense"]
@@ -426,9 +428,30 @@ def _reconciliations(r: Replayer, client: TestClient, ctx: AppContext, fake: Fak
     move("psp_clearing", "reassign", ADMIN, {"approver": APPROVER})
     _schedule(r)
     _handoffs(r)
+    _days(r)
     _journal_rule(r)  # before the profiles it reads are retired
     retire = {"effective_to": "2027-01-01"}
     r.post(f"{base}{V}:retire", f"{base}/{config_id}/versions/1:retire", APPROVER, retire, active["etag"])
+
+
+DAILY = {  # Stage 17d-3
+    "profile_id": "daily_payouts", "name": "Payout provider account to its daily statement", "account": "1130",
+    "entities": ["US01"], "frequency": "daily", "template": "bank", "risk": "medium", "preparer": "1001",
+    "reviewer": "1004",
+}  # fmt: skip
+
+
+def _days(r: Replayer) -> None:
+    """Stage 17d-3: the daily bank reconciliation's first day of October explained with its statement's balance, read
+    after the day ended by the period's refresh."""
+    rc = "/api/v1/reconciliations"
+    explained = r.post(
+        rc + "/{entity_id}/{period}/{profile_id}/days/{day}:explain",
+        f"{rc}/US01/2026-10/daily_payouts/days/2026-10-01:explain",
+        "1001",
+        {"explanation": "Agrees with the provider's statement.", "supporting_minor": 0},
+    )
+    assert (explained["days_total"], explained["days_open"]) == (21, 20)  # October on US_FED: Columbus Day out
 
 
 def _journal_rule(r: Replayer) -> None:

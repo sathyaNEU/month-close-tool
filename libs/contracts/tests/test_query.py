@@ -51,6 +51,7 @@ def test_registry_holds_only_the_allowlisted_tables() -> None:
         "ledger.journal_lines",
         "ledger.journal_postings",
         "ledger.gl_rollup_lines",
+        "ledger.subledger_lines",  # Stage 17d-3: a day's GL balance
         "match.items",  # Stage 15b: matching results
         "match.groups",
         "match.group_items",
@@ -187,6 +188,24 @@ def test_nullable_columns_cannot_order_or_group() -> None:
         validate(QuerySpec(KEY, ("note", "id"), sort=(Sort("note"), Sort("id"))), t)
     with pytest.raises(QueryError, match="nullable"):
         validate(QuerySpec(KEY, group_by=("note",), aggregates=(Aggregate("count", "n"),)), t)
+
+
+def test_a_nullable_column_groups_once_a_filter_leaves_its_nulls_out() -> None:
+    """Stage 17d-3: a filter's value is never null, so a filtered column has no null group."""
+    t = QueryableTable(
+        table=Tables.OPS_SMOKE_RESULTS,
+        columns=(Column("entity_id", "string"), Column("id", "bigint"), Column("note", "string", nullable=True)),
+        entity_column="entity_id",
+        unique_key=("id",),
+    )
+    count = (Aggregate("count", "n"),)
+    for f in (Range("note", "a", None), Eq("note", "x"), In("note", ("x", "y")), Prefix("note", "x")):
+        validate(QuerySpec(KEY, filters=(f,), group_by=("note",), aggregates=count), t)
+    rows = [{"entity_id": "E1", "id": 1, "note": None}, {"entity_id": "E1", "id": 2, "note": "b"}]
+    spec = QuerySpec(KEY, filters=(Range("note", "a", None),), group_by=("note",), aggregates=count)
+    assert evaluate(spec, t, rows, entities=frozenset({"E1"})) == [{"note": "b", "n": 1}]
+    with pytest.raises(QueryError, match="nullable"):  # a filter on another column leaves the nulls in
+        validate(QuerySpec(KEY, filters=(Eq("entity_id", "E1"),), group_by=("note",), aggregates=count), t)
 
 
 @given(specs())

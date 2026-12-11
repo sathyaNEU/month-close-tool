@@ -1,6 +1,7 @@
 // One account reconciliation (Stage 8c; Closewise's design since Stage 14): its balances and the unexplained
 // difference, its reconciling items and their ages, its sign-offs and history, and the moves open to the signed-in
 // person, as the server lists them. Stage 17b: a bank reconciliation's layout, and a prepaid or accrual one's schedule.
+// Stage 17d-3: a daily reconciliation's business days.
 
 import {
   Anchor,
@@ -45,6 +46,7 @@ import { formatDate, formatDateTime, formatMoney, formatPeriod, parseAmount } fr
 import { t } from "../../i18n/i18n";
 import { Empty, Facts, Notice, Panel, RecordTable, type Fact, type TableColumn } from "../../ui/page";
 import { ChecklistPanel, StatementDialog } from "./ReconciliationChecklist";
+import { DaysPanel } from "./ReconciliationDays";
 import { DoneForm, PlanForm, PlanSummary } from "./ReconciliationPlans";
 import { AddLine, BankPanel, SchedulePanel } from "./ReconciliationSchedule";
 import { finishable, plannable, planOf } from "./plans";
@@ -75,7 +77,8 @@ export function ReconciliationPage() {
     changes.moveLine.isPending ||
     changes.setPlan.isPending ||
     changes.completePlan.isPending ||
-    changes.answer.isPending;
+    changes.answer.isPending ||
+    changes.explainDay.isPending;
   // Stage 15e-3: a refresh of a reconciliation supported by a match set reads its items too, and says so
   const fromMatching = r.supporting_source === "match_set";
   const move = (verb: ReconVerb, body?: object) => {
@@ -184,6 +187,18 @@ export function ReconciliationPage() {
           <Grid.Col span={{ base: 12, lg: 8 }}>
             <Stack gap="lg">
               {r.template === "bank" && <BankPanel rec={r} exponent={exponent} />}
+              {r.frequency === "daily" && (
+                <DaysPanel
+                  rec={r}
+                  exponent={exponent}
+                  editable={allowed.has("edit")}
+                  busy={busy}
+                  error={changes.explainDay.error}
+                  onExplain={(day, body, done) => {
+                    changes.explainDay.mutate({ profileId, day, body }, { onSuccess: done });
+                  }}
+                />
+              )}
               {allowed.has("edit") && r.supporting_source === "entered" && (
                 <Support
                   rec={r}

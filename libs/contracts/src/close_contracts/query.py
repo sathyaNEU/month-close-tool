@@ -297,9 +297,12 @@ def _validate_grouped(spec: QuerySpec, t: QueryableTable) -> None:
         raise QueryError("a grouped query has no columns or sort (it is ordered by its group columns)")
     if len(set(spec.group_by)) != len(spec.group_by):
         raise QueryError("group_by columns must be distinct")
+    # Stage 17d-3: a filter's value is never null, so a filter on a nullable column leaves its nulls out, and no group
+    # has a null key: such a column may group (a match's clearing date, say, once a range names the days).
+    filtered = {f.column for f in spec.filters}
     for name in spec.group_by:
-        if t.column(name).nullable:
-            raise QueryError(f"group_by column {name!r} is nullable")
+        if t.column(name).nullable and name not in filtered:
+            raise QueryError(f"group_by column {name!r} is nullable: filter it to group by it")
     if spec.limit > MAX_GROUPS:
         raise QueryError(f"grouped results hold at most {MAX_GROUPS} groups")
     names = [a.name for a in spec.aggregates]
